@@ -1,0 +1,752 @@
+package com.example.service
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.SharedPreferences
+import android.graphics.Color
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.example.R
+import com.example.data.FloatingMode
+import com.example.data.HandlePosition
+import com.example.data.LauncherSettings
+import com.example.data.LauncherStorage
+import kotlin.math.abs
+import kotlin.math.hypot
+
+/**
+ * Rootless AccessibilityService + Invisible Gesture Overlay for AeroLauncher.
+ *
+ * Highlights:
+ * - Invisible Gesture Zone (0% visual clutter by default!) at Bottom-Right Corner (swipe UP)
+ *   or Bottom-Left / Right / Left / Bottom — nothing visible on screen until you swipe!
+ * - Registers systemGestureExclusionRects on API 29+ so Android Back/Home gestures never conflict.
+ * - Turbo Event-Driven Smart Recents Auto-Float: polls every 50ms and clicks the 3-dot menu and
+ *   "Floating window" the instant they appear (~0.35-0.5s total).
+ */
+class FloatingWindowAccessibilityService : AccessibilityService() {
+
+    private lateinit var windowManager: WindowManager
+    private lateinit var storage: LauncherStorage
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var settings: LauncherSettings = LauncherSettings()
+    private var currentForegroundApp: String? = null
+    private var lastContentCheckMs: Long = 0L
+    private var handleView: View? = null
+    private var releasePillView: View? = null
+    private var releasePillCard: LinearLayout? = null
+    private var previewDotView: View? = null
+    private var isArmed: Boolean = false
+    private var isAutomationRunning: Boolean = false
+
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        settings = storage.loadSettings()
+        when (key) {
+            LauncherStorage.KEY_PREVIEW_TAP_TRIGGER -> {
+                mainHandler.post { showLivePreviewTapDot() }
+            }
+            LauncherStorage.KEY_FLOAT_LAUNCH_TRIGGER -> {
+                val targetPkg = storage.getFloatTargetPackage()
+                if (!targetPkg.isNullOrBlank()) {
+                    mainHandler.post { triggerNativeFloatAfterHomeLaunch(targetPkg) }
+                }
+            }
+            else -> {
+                mainHandler.post { updateHandleVisibility(forceRecreate = true) }
+            }
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        storage = LauncherStorage(this)
+        settings = storage.loadSettings()
+        storage.prefs.registerOnSharedPreferenceChangeListener(prefsListener)
+        syncForegroundAppFromWindows()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null || isAutomationRunning) return
+
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                val eventPkg = event.packageName?.toString()?.takeIf { it.isNotBlank() }
+                syncForegroundAppFromWindows(fallbackEventPkg = eventPkg)
+            }
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                val now = System.currentTimeMillis()
+                if (now - lastContentCheckMs >= 450L) {
+                    lastContentCheckMs = now
+                    if (handleView == null || currentForegroundApp == null) {
+                        syncForegroundAppFromWindows(
+                            fallbackEventPkg = event.packageName?.toString()?.takeIf { it.isNotBlank() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onInterrupt() {
+        mainHandler.post { hideAllOverlays() }
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        cleanup()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        cleanup()
+        super.onDestroy()
+    }
+
+    private fun cleanup() {
+        if (::storage.isInitialized) {
+            storage.prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
+        }
+        mainHandler.removeCallbacksAndMessages(null)
+        hideAllOverlays()
+    }
+
+    private fun syncForegroundAppFromWindows(fallbackEventPkg: String? = null) {
+        val detectedAppPkg = detectActiveApplicationPackage() ?: fallbackEventPkg
+        if (detectedAppPkg.isNullOrBlank()) return
+        if (isTransientOverlayPackage(detectedAppPkg)) return
+
+        if (detectedAppPkg == packageName || isHomeOrRecentsPackage(detectedAppPkg)) {
+            if (currentForegroundApp != null || handleView != null) {
+                currentForegroundApp = null
+                mainHandler.post { hideOverlays() }
+            }
+            return
+        }
+
+        val changed = currentForegroundApp != detectedAppPkg
+        currentForegroundApp = detectedAppPkg
+        if (changed || handleView == null) {
+            mainHandler.post { updateHandleVisibility(forceRecreate = false) }
+        }
+    }
+
+    private fun detectActiveApplicationPackage(): String? {
+        val allWindows = runCatching { windows }.getOrNull().orEmpty()
+        val activeAppWindow = allWindows
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .sortedByDescending { if (it.isActive) 1000 + it.layer else it.layer }
+            .firstOrNull()
+
+        val pkgFromWindows = activeAppWindow?.root?.packageName?.toString()
+        if (!pkgFromWindows.isNullOrBlank()) return pkgFromWindows
+        return rootInActiveWindow?.packageName?.toString()
+    }
+
+    private fun isTransientOverlayPackage(pkg: String): Boolean {
+        if (pkg == "com.android.systemui" || pkg == "android") return true
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+        val imePackages = imm?.enabledInputMethodList?.map { it.packageName }.orEmpty()
+        return pkg in imePackages
+    }
+
+    private fun isHomeOrRecentsPackage(pkg: String): Boolean {
+        if (pkg == packageName) return true
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val homePackages = packageManager.queryIntentActivities(homeIntent, 0)
+            .mapNotNull { it.activityInfo?.packageName }
+        return pkg in homePackages
+    }
+
+    private fun updateHandleVisibility(forceRecreate: Boolean) {
+        val shouldShow = settings.floatingHandleEnabled &&
+            currentForegroundApp != null &&
+            !isAutomationRunning &&
+            Settings.canDrawOverlays(this)
+
+        if (!shouldShow) {
+            hideOverlays()
+            return
+        }
+
+        if (forceRecreate) {
+            removeHandleView()
+        }
+        if (handleView == null) {
+            attachHandleView()
+        }
+    }
+
+    private fun hideOverlays() {
+        removeReleasePillView()
+        removeHandleView()
+    }
+
+    private fun hideAllOverlays() {
+        hideOverlays()
+        removePreviewDotView()
+    }
+
+    private fun overlayWindowType(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachHandleView() {
+        if (handleView != null || !Settings.canDrawOverlays(this)) return
+
+        val pos = settings.handlePosition
+        val isHorizontal = pos == HandlePosition.BOTTOM ||
+            pos == HandlePosition.BOTTOM_RIGHT ||
+            pos == HandlePosition.BOTTOM_LEFT
+
+        val lengthPx = dp(settings.handleSizeDp)
+        val touchThicknessPx = dp(if (isHorizontal) 22f else 24f)
+        val container = FrameLayout(this)
+
+        // When Invisible Mode is ON, draw ZERO visual bar on screen—100% clean display!
+        if (!settings.invisibleHandle) {
+            val pillThicknessPx = dp(4.5f)
+            val pillLengthPx = (lengthPx * 0.68f).toInt().coerceAtLeast(dp(38f))
+            val pill = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(99f).toFloat()
+                    val alphaByte = (settings.handleOpacity * 255f).toInt().coerceIn(30, 235)
+                    setColor(Color.argb(alphaByte, 248, 250, 252))
+                    setStroke(dp(0.8f), Color.argb((alphaByte * 0.65f).toInt(), 18, 22, 30))
+                }
+            }
+            val pillLp = when (pos) {
+                HandlePosition.BOTTOM, HandlePosition.BOTTOM_RIGHT, HandlePosition.BOTTOM_LEFT ->
+                    FrameLayout.LayoutParams(pillLengthPx, pillThicknessPx).apply {
+                        gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+                        bottomMargin = dp(5f)
+                    }
+                HandlePosition.RIGHT -> FrameLayout.LayoutParams(pillThicknessPx, pillLengthPx).apply {
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                    marginEnd = dp(3f)
+                }
+                HandlePosition.LEFT -> FrameLayout.LayoutParams(pillThicknessPx, pillLengthPx).apply {
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                    marginStart = dp(3f)
+                }
+            }
+            container.addView(pill, pillLp)
+        }
+
+        // Exclude this tiny gesture strip from Android 10+ System Back/Edge Gestures
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            container.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                if (v.width > 0 && v.height > 0) {
+                    v.systemGestureExclusionRects = listOf(Rect(0, 0, v.width, v.height))
+                }
+            }
+        }
+
+        val params = WindowManager.LayoutParams(
+            if (isHorizontal) lengthPx else touchThicknessPx,
+            if (isHorizontal) touchThicknessPx else lengthPx,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = when (pos) {
+                HandlePosition.BOTTOM_RIGHT -> Gravity.BOTTOM or Gravity.END
+                HandlePosition.BOTTOM_LEFT -> Gravity.BOTTOM or Gravity.START
+                HandlePosition.BOTTOM -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                HandlePosition.RIGHT -> Gravity.END or Gravity.CENTER_VERTICAL
+                HandlePosition.LEFT -> Gravity.START or Gravity.CENTER_VERTICAL
+            }
+            when (pos) {
+                HandlePosition.BOTTOM_RIGHT, HandlePosition.BOTTOM_LEFT -> {
+                    x = dp(6f)
+                    y = 0
+                }
+                HandlePosition.BOTTOM -> y = 0
+                HandlePosition.RIGHT, HandlePosition.LEFT -> y = -dp(56f)
+            }
+        }
+
+        var startX = 0f
+        var startY = 0f
+        val thresholdPx = dp(54f).toFloat()
+
+        container.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = event.rawX
+                    startY = event.rawY
+                    isArmed = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - startX
+                    val dy = startY - event.rawY // positive when swiping UP
+                    val dragDistance = when (pos) {
+                        HandlePosition.BOTTOM_RIGHT -> maxOf(dy, -dx)
+                        HandlePosition.BOTTOM_LEFT -> maxOf(dy, dx)
+                        HandlePosition.BOTTOM -> dy
+                        HandlePosition.RIGHT -> maxOf(-dx, dy)
+                        HandlePosition.LEFT -> maxOf(dx, dy)
+                    }
+
+                    if (dragDistance > dp(14f)) {
+                        ensureReleasePillAttached()
+                        val nowArmed = dragDistance >= thresholdPx
+                        if (nowArmed != isArmed) {
+                            isArmed = nowArmed
+                            updateReleasePillVisual(nowArmed)
+                            if (nowArmed) {
+                                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            }
+                        }
+                    } else if (abs(dragDistance) < dp(10f) && releasePillView != null) {
+                        isArmed = false
+                        updateReleasePillVisual(false)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val shouldLaunch = event.actionMasked == MotionEvent.ACTION_UP && isArmed
+                    isArmed = false
+                    removeReleasePillView()
+                    if (shouldLaunch) {
+                        triggerFloatingWindowForCurrentApp()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        runCatching {
+            windowManager.addView(container, params)
+            handleView = container
+        }
+    }
+
+    private fun ensureReleasePillAttached() {
+        if (releasePillView != null || !Settings.canDrawOverlays(this)) return
+
+        val wrapper = FrameLayout(this).apply {
+            setPadding(dp(20f), dp(42f), dp(20f), dp(8f))
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(34f), dp(16f), dp(34f), dp(16f))
+            background = createPillBackground(armed = false)
+        }
+
+        val iconRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val windowGlyph = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(5f).toFloat()
+                setColor(Color.parseColor("#E6FFFFFF"))
+            }
+        }
+        val badgeGlyph = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(3f).toFloat()
+                setColor(Color.parseColor("#5CC8FF"))
+            }
+        }
+        val glyphBox = FrameLayout(this).apply {
+            addView(windowGlyph, FrameLayout.LayoutParams(dp(22f), dp(24f), Gravity.START or Gravity.BOTTOM))
+            addView(badgeGlyph, FrameLayout.LayoutParams(dp(12f), dp(10f), Gravity.END or Gravity.TOP))
+        }
+        iconRow.addView(glyphBox, LinearLayout.LayoutParams(dp(28f), dp(26f)))
+
+        val titleView = TextView(this).apply {
+            text = getString(R.string.floating_release_title)
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8f), 0, 0)
+        }
+
+        val subtitleView = TextView(this).apply {
+            text = getString(R.string.floating_release_subtitle)
+            setTextColor(Color.parseColor("#DCE6F2"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(2f), 0, 0)
+        }
+
+        card.addView(iconRow)
+        card.addView(titleView)
+        card.addView(subtitleView)
+        wrapper.addView(
+            card,
+            FrameLayout.LayoutParams(
+                dp(236f),
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL
+            )
+        )
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        }
+
+        runCatching {
+            windowManager.addView(wrapper, params)
+            releasePillView = wrapper
+            releasePillCard = card
+            card.alpha = 1f
+            card.translationY = 0f
+        }
+    }
+
+    private fun updateReleasePillVisual(armed: Boolean) {
+        val card = releasePillCard ?: return
+        card.background = createPillBackground(armed)
+        val scale = if (armed) 1.05f else 0.98f
+        card.scaleX = scale
+        card.scaleY = scale
+    }
+
+    private fun createPillBackground(armed: Boolean): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(24f).toFloat()
+            setColor(
+                if (armed) Color.parseColor("#E04A4E57") else Color.parseColor("#CC424242")
+            )
+            setStroke(
+                dp(if (armed) 1.6f else 1f),
+                if (armed) Color.parseColor("#E6FFFFFF") else Color.parseColor("#88FFFFFF")
+            )
+        }
+    }
+
+    private fun triggerFloatingWindowForCurrentApp() {
+        val targetPkg = currentForegroundApp ?: return
+        hideOverlays()
+
+        when (settings.floatingMode) {
+            FloatingMode.SMART_RECENTS -> runTurboRecentsAutoFloat(useHomeFirst = !settings.fastDirectRecents)
+            FloatingMode.ANDROID_FREEFORM -> {
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                mainHandler.postDelayed(
+                    { FreeformLauncher.launchInFloatingWindow(applicationContext, targetPkg) },
+                    180L
+                )
+            }
+        }
+    }
+
+    private fun triggerNativeFloatAfterHomeLaunch(packageName: String) {
+        if (isAutomationRunning) return
+        currentForegroundApp = packageName
+        isAutomationRunning = true
+        hideOverlays()
+        mainHandler.postDelayed({
+            runTurboRecentsAutoFloat(useHomeFirst = true)
+        }, 520L)
+    }
+
+    /**
+     * Turbo Event-Driven Smart Recents Auto-Float:
+     * - Polls every 50ms for the 3-dot button and "Floating window" menu item instead of waiting
+     *   long static delays, making Realme UI's native floating window pop in ~0.35-0.5s.
+     */
+    private fun runTurboRecentsAutoFloat(useHomeFirst: Boolean) {
+        isAutomationRunning = true
+        hideOverlays()
+
+        if (useHomeFirst) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            mainHandler.postDelayed({
+                performGlobalAction(GLOBAL_ACTION_RECENTS)
+                pollAndClickMoreButton(elapsedMs = 0L)
+            }, 220L)
+        } else {
+            performGlobalAction(GLOBAL_ACTION_RECENTS)
+            pollAndClickMoreButton(elapsedMs = 0L)
+        }
+    }
+
+    private fun pollAndClickMoreButton(elapsedMs: Long) {
+        val maxWait = settings.recentsDelayMs.toLong().coerceIn(160L, 850L)
+        val step = if (elapsedMs == 0L) 150L else 50L
+        mainHandler.postDelayed({
+            val nextElapsed = elapsedMs + step
+            val clickedNode = tryClickRecentsMoreButton()
+            when {
+                clickedNode -> pollAndClickFloatingOption(attempt = 0)
+                nextElapsed >= maxWait -> {
+                    // Fallback coordinate tap on the 3-dot button
+                    val dm = resources.displayMetrics
+                    val tapX = dm.widthPixels * settings.fallbackTapXPercent
+                    val tapY = dm.heightPixels * settings.fallbackTapYPercent
+                    dispatchTapGesture(tapX, tapY)
+                    pollAndClickFloatingOption(attempt = 0)
+                }
+                else -> pollAndClickMoreButton(nextElapsed)
+            }
+        }, step)
+    }
+
+    private fun pollAndClickFloatingOption(attempt: Int) {
+        val delay = if (attempt == 0) 130L else 55L
+        mainHandler.postDelayed({
+            val clicked = tryClickFloatingMenuItem()
+            when {
+                clicked -> {
+                    isAutomationRunning = false
+                    mainHandler.postDelayed({ syncForegroundAppFromWindows() }, 400L)
+                }
+                attempt == 4 -> {
+                    // Fallback tap for Realme UI / ColorOS when Recents popup hides Accessibility nodes.
+                    // In Realme Recents, "Floating window" is the 2nd menu item below the 3-dot button (~56% X, ~26% Y).
+                    val dm = resources.displayMetrics
+                    val menuX = dm.widthPixels * (settings.fallbackTapXPercent - 0.17f).coerceIn(0.42f, 0.72f)
+                    val menuY = dm.heightPixels * (settings.fallbackTapYPercent + 0.12f).coerceIn(0.20f, 0.42f)
+                    dispatchTapGesture(menuX, menuY)
+                    isAutomationRunning = false
+                    mainHandler.postDelayed({ syncForegroundAppFromWindows() }, 450L)
+                }
+                attempt < 8 -> pollAndClickFloatingOption(attempt + 1)
+                else -> {
+                    isAutomationRunning = false
+                    mainHandler.postDelayed({ syncForegroundAppFromWindows() }, 400L)
+                }
+            }
+        }, delay)
+    }
+
+    private fun collectActiveRoots(): List<AccessibilityNodeInfo> {
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        runCatching {
+            windows?.forEach { window ->
+                window.root?.let { roots.add(it) }
+            }
+        }
+        if (roots.isEmpty()) {
+            rootInActiveWindow?.let { roots.add(it) }
+        }
+        return roots
+    }
+
+    private fun tryClickRecentsMoreButton(): Boolean {
+        val dm = resources.displayMetrics
+        val screenW = dm.widthPixels.toFloat().coerceAtLeast(1f)
+        val screenH = dm.heightPixels.toFloat().coerceAtLeast(1f)
+        val preferredX = screenW * settings.fallbackTapXPercent
+        val preferredY = screenH * settings.fallbackTapYPercent
+
+        val keywords = listOf("more", "menu", "option", "three", "overflow")
+        val candidates = mutableListOf<Pair<AccessibilityNodeInfo, Float>>()
+
+        val roots = collectActiveRoots()
+        for (root in roots) {
+            traverseNodes(root) { node ->
+                val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
+                val text = node.text?.toString()?.lowercase().orEmpty()
+                val viewId = node.viewIdResourceName?.lowercase().orEmpty()
+
+                val matches = keywords.any { kw ->
+                    desc.contains(kw) || text.contains(kw) || viewId.contains(kw)
+                }
+                if (matches && node.isVisibleToUser) {
+                    val rect = Rect()
+                    node.getBoundsInScreen(rect)
+                    val cx = rect.exactCenterX()
+                    val cy = rect.exactCenterY()
+                    if (rect.width() > 8 && rect.height() > 8 &&
+                        cy in (screenH * 0.08f)..(screenH * 0.28f) &&
+                        cx in (screenW * 0.56f)..(screenW * 0.90f)
+                    ) {
+                        val dist = hypot(cx - preferredX, cy - preferredY)
+                        candidates.add(node to dist)
+                    }
+                }
+            }
+        }
+
+        val best = candidates.minByOrNull { it.second }?.first ?: return false
+        return clickNodeOrClickableParent(best)
+    }
+
+    private fun tryClickFloatingMenuItem(): Boolean {
+        val keywords = listOf("floating window", "flexible window", "mini window", "float", "ভাসমান")
+        val roots = collectActiveRoots()
+        for (root in roots) {
+            var matched: AccessibilityNodeInfo? = null
+            traverseNodes(root) { node ->
+                if (matched != null) return@traverseNodes
+                val text = node.text?.toString()?.lowercase().orEmpty()
+                val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
+                if (keywords.any { kw -> text.contains(kw) || desc.contains(kw) }) {
+                    matched = node
+                }
+            }
+            val target = matched
+            if (target != null && clickNodeOrClickableParent(target)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun clickNodeOrClickableParent(node: AccessibilityNodeInfo): Boolean {
+        var current: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (current != null && depth < 6) {
+            if (current.isClickable && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                return true
+            }
+            current = current.parent
+            depth++
+        }
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        if (!rect.isEmpty) {
+            dispatchTapGesture(rect.exactCenterX(), rect.exactCenterY())
+            return true
+        }
+        return false
+    }
+
+    private fun traverseNodes(
+        node: AccessibilityNodeInfo?,
+        visitor: (AccessibilityNodeInfo) -> Unit
+    ) {
+        if (node == null) return
+        visitor(node)
+        for (i in 0 until node.childCount) {
+            traverseNodes(node.getChild(i), visitor)
+        }
+    }
+
+    private fun dispatchTapGesture(x: Float, y: Float) {
+        val path = Path().apply {
+            moveTo(x.coerceAtLeast(1f), y.coerceAtLeast(1f))
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 45L)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        runCatching { dispatchGesture(gesture, null, null) }
+    }
+
+    private fun showLivePreviewTapDot() {
+        removePreviewDotView()
+        if (!Settings.canDrawOverlays(this)) return
+
+        val dm = resources.displayMetrics
+        val dotSize = dp(38f)
+        val targetX = (dm.widthPixels * settings.fallbackTapXPercent - dotSize / 2f).toInt()
+        val targetY = (dm.heightPixels * settings.fallbackTapYPercent - dotSize / 2f).toInt()
+
+        val outer = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#555CC8FF"))
+                setStroke(dp(2f), Color.parseColor("#FF5CC8FF"))
+            }
+        }
+        val centerDot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.WHITE)
+            }
+        }
+        outer.addView(centerDot, FrameLayout.LayoutParams(dp(8f), dp(8f), Gravity.CENTER))
+
+        val params = WindowManager.LayoutParams(
+            dotSize,
+            dotSize,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = targetX
+            y = targetY
+        }
+
+        runCatching {
+            windowManager.addView(outer, params)
+            previewDotView = outer
+            mainHandler.postDelayed({ removePreviewDotView() }, 3500L)
+        }
+    }
+
+    private fun removeHandleView() {
+        handleView?.let { view ->
+            runCatching { windowManager.removeView(view) }
+        }
+        handleView = null
+    }
+
+    private fun removeReleasePillView() {
+        releasePillView?.let { view ->
+            runCatching { windowManager.removeView(view) }
+        }
+        releasePillView = null
+        releasePillCard = null
+    }
+
+    private fun removePreviewDotView() {
+        previewDotView?.let { view ->
+            runCatching { windowManager.removeView(view) }
+        }
+        previewDotView = null
+    }
+
+    private fun dp(value: Float): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value,
+            resources.displayMetrics
+        ).toInt()
+    }
+}

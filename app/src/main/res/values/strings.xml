@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AeroLauncher</string>
+    <string name="accessibility_service_label">AeroLauncher Floating Window</string>
+    <string name="accessibility_service_description">Detects the foreground app to display a subtle swipe handle that pops the active app into a floating window without root.</string>
+    <string name="floating_release_title">Release</string>
+    <string name="floating_release_subtitle">Floating window</string>
+    <string name="action_launch_floating">Launch in Floating Window</string>
+    <string name="action_app_info">App Info</string>
+    <string name="action_add_to_folder">Add / Move to Folder</string>
+    <string name="action_add_to_dock">Add to Dock</string>
+    <string name="action_remove_from_dock">Remove from Dock</string>
+    <string name="action_move_page">Move to Page</string>
+    <string name="action_uninstall">Uninstall</string>
+    <string name="folder_enlarge">Enlarge folder</string>
+    <string name="folder_shrink">Shrink folder</string>
+    <string name="folder_rename">Rename folder</string>
+    <string name="folder_manage_apps">Manage apps</string>
+    <string name="folder_remove">Remove folder</string>
+    <string name="settings_title">AeroLauncher Settings</string>
+    <string name="drawer_search_hint">Search installed apps…</string>
+    <string name="empty_folder_hint">Tap Manage to add apps</string>
+    <string name="default_folder_name">Folder</string>
+    <string name="grant_overlay">Grant Overlay Permission</string>
+    <string name="open_accessibility">Open Accessibility Settings</string>
+    <string name="check_freeform">Check Freeform Support</string>
+    <string name="set_default_home">Set as Default Home</string>
+</resources>

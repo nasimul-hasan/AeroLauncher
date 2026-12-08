@@ -1,0 +1,757 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
+import com.example.data.AppEntry
+import com.example.data.DesktopItem
+import com.example.ui.detectLauncherTileGestures
+import com.example.ui.theme.FolderGlassBorder
+import com.example.ui.theme.FolderGlassSurface
+import com.example.ui.theme.LabelShadowColor
+import com.example.ui.theme.ObsidianCard
+import com.example.ui.theme.SkyAccent
+import com.example.ui.theme.TextPrimary
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
+
+val HOME_ICON_SIZE = 54.dp
+val HOME_ICON_CORNER = 14.dp
+val HOME_LABEL_GAP = 4.dp
+val HOME_LABEL_HEIGHT = 15.dp
+val HOME_TILE_VISUAL_HEIGHT = HOME_ICON_SIZE + HOME_LABEL_GAP + HOME_LABEL_HEIGHT
+
+data class TileDragCallbacks(
+    val onDragStart: (fingerRootPos: Offset, grabOffsetInTile: Offset, tileBounds: Rect) -> Unit,
+    val onDragMove: (fingerRootPos: Offset) -> Unit,
+    val onDragEnd: () -> Unit,
+    val onDragCancel: () -> Unit
+)
+
+@Composable
+fun wallpaperTextStyle(base: TextStyle): TextStyle {
+    return base.copy(
+        color = TextPrimary,
+        shadow = Shadow(
+            color = LabelShadowColor,
+            offset = Offset(0f, 1.5f),
+            blurRadius = 3.5f
+        )
+    )
+}
+
+@Composable
+fun AppIconImage(
+    packageName: String,
+    label: String,
+    iconProvider: (String) -> ImageBitmap?,
+    size: Dp,
+    cornerRadius: Dp = HOME_ICON_CORNER,
+    modifier: Modifier = Modifier
+) {
+    val bitmap = remember(packageName) { iconProvider(packageName) }
+    val shape = RoundedCornerShape(cornerRadius)
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = label,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .size(size)
+                .clip(shape)
+        )
+    } else {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+                .size(size)
+                .clip(shape)
+                .background(ObsidianCard)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Android,
+                contentDescription = label,
+                tint = TextPrimary.copy(alpha = 0.85f),
+                modifier = Modifier.size(size * 0.56f)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun AppIconTile(
+    app: AppEntry,
+    iconProvider: (String) -> ImageBitmap?,
+    showLabel: Boolean = true,
+    iconSize: Dp = HOME_ICON_SIZE,
+    topInset: Dp = 0.dp,
+    showFolderMergeRing: Boolean = false,
+    isMergeRingReady: Boolean = false,
+    dragCallbacks: TileDragCallbacks? = null,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val dragThresholdPx = remember(density) { with(density) { 12.dp.toPx() } }
+    var tileBounds by remember { mutableStateOf<Rect?>(null) }
+
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnLongClick by rememberUpdatedState(onLongClick)
+    val currentDragCallbacks by rememberUpdatedState(dragCallbacks)
+
+    val gestureModifier = if (dragCallbacks != null) {
+        Modifier
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    tileBounds = coords.boundsInRoot()
+                }
+            }
+            .pointerInput(app.packageName) {
+                detectLauncherTileGestures(
+                    dragThresholdPx = dragThresholdPx,
+                    getTileRootBounds = { tileBounds },
+                    onTap = { currentOnClick() },
+                    onLongPressMenu = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        currentOnLongClick()
+                    },
+                    onDragStart = { fingerPos, grabOffset, bounds ->
+                        currentDragCallbacks?.onDragStart?.invoke(fingerPos, grabOffset, bounds)
+                    },
+                    onDragMove = { fingerPos ->
+                        currentDragCallbacks?.onDragMove?.invoke(fingerPos)
+                    },
+                    onDragEnd = {
+                        currentDragCallbacks?.onDragEnd?.invoke()
+                    },
+                    onDragCancel = {
+                        currentDragCallbacks?.onDragCancel?.invoke()
+                    }
+                )
+            }
+    } else {
+        Modifier.combinedClickable(
+            onClick = onClick,
+            onLongClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onLongClick()
+            }
+        )
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = if (showLabel) Arrangement.Top else Arrangement.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .then(gestureModifier)
+            .padding(horizontal = 2.dp)
+            .testTag("app_tile_${app.packageName}")
+    ) {
+        if (showLabel && topInset > 0.dp) {
+            Spacer(modifier = Modifier.height(topInset))
+        }
+        Box(contentAlignment = Alignment.Center) {
+            if (showFolderMergeRing) {
+                val ringShape = RoundedCornerShape(HOME_ICON_CORNER + 4.dp)
+                Box(
+                    modifier = Modifier
+                        .size(iconSize + 10.dp)
+                        .clip(ringShape)
+                        .background(
+                            if (isMergeRingReady) FolderGlassSurface
+                            else Color(0x45FFFFFF)
+                        )
+                        .border(
+                            width = if (isMergeRingReady) 1.8.dp else 1.2.dp,
+                            color = if (isMergeRingReady) SkyAccent else Color(0xAAFFFFFF),
+                            shape = ringShape
+                        )
+                )
+            }
+            AppIconImage(
+                packageName = app.packageName,
+                label = app.label,
+                iconProvider = iconProvider,
+                size = iconSize,
+                cornerRadius = HOME_ICON_CORNER
+            )
+        }
+        if (showLabel) {
+            Spacer(modifier = Modifier.height(HOME_LABEL_GAP))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(HOME_LABEL_HEIGHT)
+            ) {
+                Text(
+                    text = app.label,
+                    style = wallpaperTextStyle(
+                        MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 13.sp
+                        )
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun CompactFolderTile(
+    folder: DesktopItem.FolderItem,
+    appMap: Map<String, AppEntry>,
+    iconProvider: (String) -> ImageBitmap?,
+    topInset: Dp = 0.dp,
+    isDropTargetHighlighted: Boolean = false,
+    dragCallbacks: TileDragCallbacks? = null,
+    onOpenFolder: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val dragThresholdPx = remember(density) { with(density) { 12.dp.toPx() } }
+    var tileBounds by remember { mutableStateOf<Rect?>(null) }
+
+    val currentOnOpen by rememberUpdatedState(onOpenFolder)
+    val currentOnLongClick by rememberUpdatedState(onLongClick)
+    val currentDragCallbacks by rememberUpdatedState(dragCallbacks)
+
+    val gestureModifier = if (dragCallbacks != null) {
+        Modifier
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    tileBounds = coords.boundsInRoot()
+                }
+            }
+            .pointerInput(folder.id) {
+                detectLauncherTileGestures(
+                    dragThresholdPx = dragThresholdPx,
+                    getTileRootBounds = { tileBounds },
+                    onTap = { currentOnOpen() },
+                    onLongPressMenu = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        currentOnLongClick()
+                    },
+                    onDragStart = { fingerPos, grabOffset, bounds ->
+                        currentDragCallbacks?.onDragStart?.invoke(fingerPos, grabOffset, bounds)
+                    },
+                    onDragMove = { fingerPos ->
+                        currentDragCallbacks?.onDragMove?.invoke(fingerPos)
+                    },
+                    onDragEnd = {
+                        currentDragCallbacks?.onDragEnd?.invoke()
+                    },
+                    onDragCancel = {
+                        currentDragCallbacks?.onDragCancel?.invoke()
+                    }
+                )
+            }
+    } else {
+        Modifier.combinedClickable(
+            onClick = onOpenFolder,
+            onLongClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onLongClick()
+            }
+        )
+    }
+
+    val shape = RoundedCornerShape(HOME_ICON_CORNER)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Top,
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .then(gestureModifier)
+            .padding(horizontal = 2.dp)
+            .testTag("compact_folder_${folder.id}")
+    ) {
+        if (topInset > 0.dp) {
+            Spacer(modifier = Modifier.height(topInset))
+        }
+        Box(
+            modifier = Modifier
+                .size(HOME_ICON_SIZE)
+                .clip(shape)
+                .background(FolderGlassSurface)
+                .then(
+                    if (isDropTargetHighlighted) {
+                        Modifier.border(1.8.dp, SkyAccent, shape)
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(5.dp)
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.5.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                for (r in 0 until 3) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        for (c in 0 until 3) {
+                            val idx = r * 3 + c
+                            val pkg = folder.appPackages.getOrNull(idx)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
+                            ) {
+                                if (pkg != null) {
+                                    AppIconImage(
+                                        packageName = pkg,
+                                        label = appMap[pkg]?.label ?: pkg,
+                                        iconProvider = iconProvider,
+                                        size = 13.dp,
+                                        cornerRadius = 3.5.dp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(HOME_LABEL_GAP))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(HOME_LABEL_HEIGHT)
+        ) {
+            Text(
+                text = folder.name,
+                style = wallpaperTextStyle(
+                    MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp
+                    )
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+/**
+ * Realme UI / ColorOS 2x2 Large Folder Card (Exact Pixel Alignment):
+ * - Top edge aligns flush with Row N icons; bottom edge aligns flush with Row N+1 icons;
+ *   left/right edges align flush with Column C and Column C+1 icons.
+ * - Folder label sits on the exact same horizontal baseline as Row N+1 app labels.
+ * - Translucent medium-gray (#B3787878), 24dp corner radius, NO harsh visible border.
+ * - Generous 3x3 inner icon grid (10dp padding, 6dp spacing) with zero dead space.
+ * - Direct launch for icons 0..7 (and icon 8 if <=9 apps); 9th overflow cluster / empty space opens folder.
+ * - Supports 12.dp drag-handoff anywhere on the folder card or mini icons to move the 2x2 folder smoothly.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun LargeFolderCard(
+    folder: DesktopItem.FolderItem,
+    appMap: Map<String, AppEntry>,
+    iconProvider: (String) -> ImageBitmap?,
+    cellWidth: Dp,
+    cellHeight: Dp,
+    topInset: Dp,
+    isDropTargetHighlighted: Boolean = false,
+    dragCallbacks: TileDragCallbacks? = null,
+    onLaunchApp: (String) -> Unit,
+    onOpenFolder: () -> Unit,
+    onLongClickFolder: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val dragThresholdPx = remember(density) { with(density) { 12.dp.toPx() } }
+    var cardBounds by remember { mutableStateOf<Rect?>(null) }
+
+    val currentOnOpenFolder by rememberUpdatedState(onOpenFolder)
+    val currentOnLongClickFolder by rememberUpdatedState(onLongClickFolder)
+    val currentOnLaunchApp by rememberUpdatedState(onLaunchApp)
+    val currentDragCallbacks by rememberUpdatedState(dragCallbacks)
+
+    val shape = RoundedCornerShape(24.dp)
+    val hasOverflow = folder.appPackages.size > 9
+
+    val horizontalInset = ((cellWidth - HOME_ICON_SIZE) / 2f).coerceIn(4.dp, 12.dp)
+    val maxAllowedCardHeight = (cellHeight * 2 - topInset - HOME_LABEL_GAP - HOME_LABEL_HEIGHT)
+        .coerceAtLeast(110.dp)
+    val alignedCardHeight = (cellHeight + HOME_ICON_SIZE).coerceAtMost(maxAllowedCardHeight)
+
+    fun Modifier.folderDragGesture(key: Any, onTapAction: () -> Unit): Modifier {
+        if (dragCallbacks == null) {
+            return this.combinedClickable(
+                onClick = onTapAction,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    currentOnLongClickFolder()
+                }
+            )
+        }
+        return this.pointerInput(folder.id, key) {
+            detectLauncherTileGestures(
+                dragThresholdPx = dragThresholdPx,
+                getTileRootBounds = { cardBounds },
+                onTap = onTapAction,
+                onLongPressMenu = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    currentOnLongClickFolder()
+                },
+                onDragStart = { fingerPos, _, bounds ->
+                    val grabInCard = (fingerPos - bounds.topLeft)
+                    currentDragCallbacks?.onDragStart?.invoke(fingerPos, grabInCard, bounds)
+                },
+                onDragMove = { fingerPos ->
+                    currentDragCallbacks?.onDragMove?.invoke(fingerPos)
+                },
+                onDragEnd = {
+                    currentDragCallbacks?.onDragEnd?.invoke()
+                },
+                onDragCancel = {
+                    currentDragCallbacks?.onDragCancel?.invoke()
+                }
+            )
+        }
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Top,
+        modifier = modifier
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    cardBounds = coords.boundsInRoot()
+                }
+            }
+            .padding(horizontal = horizontalInset)
+            .testTag("large_folder_${folder.id}")
+    ) {
+        if (topInset > 0.dp) {
+            Spacer(modifier = Modifier.height(topInset))
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(alignedCardHeight)
+                .clip(shape)
+                .background(FolderGlassSurface)
+                .then(
+                    if (isDropTargetHighlighted) {
+                        Modifier.border(1.8.dp, SkyAccent, shape)
+                    } else {
+                        Modifier
+                    }
+                )
+                .folderDragGesture(key = "card_bg", onTapAction = { currentOnOpenFolder() })
+                .padding(10.dp)
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                for (r in 0 until 3) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        for (c in 0 until 3) {
+                            val idx = r * 3 + c
+                            BoxWithConstraints(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
+                            ) {
+                                val slotIconSize = min(maxWidth, maxHeight)
+                                when {
+                                    idx == 8 && hasOverflow -> {
+                                        val overflowApps = folder.appPackages.drop(8).take(4)
+                                        val miniCorner = (slotIconSize * 0.24f).coerceIn(8.dp, 12.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(slotIconSize)
+                                                .clip(RoundedCornerShape(miniCorner))
+                                                .background(Color(0x2EFFFFFF))
+                                                .folderDragGesture(
+                                                    key = "more_slot",
+                                                    onTapAction = { currentOnOpenFolder() }
+                                                )
+                                                .padding(3.dp)
+                                                .testTag("large_folder_more_${folder.id}")
+                                        ) {
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                modifier = Modifier.fillMaxSize()
+                                            ) {
+                                                for (mr in 0 until 2) {
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .fillMaxWidth()
+                                                    ) {
+                                                        for (mc in 0 until 2) {
+                                                            val subPkg = overflowApps.getOrNull(mr * 2 + mc)
+                                                            BoxWithConstraints(
+                                                                contentAlignment = Alignment.Center,
+                                                                modifier = Modifier
+                                                                    .weight(1f)
+                                                                    .fillMaxSize()
+                                                            ) {
+                                                                if (subPkg != null) {
+                                                                    val subSize = min(maxWidth, maxHeight)
+                                                                    AppIconImage(
+                                                                        packageName = subPkg,
+                                                                        label = appMap[subPkg]?.label ?: subPkg,
+                                                                        iconProvider = iconProvider,
+                                                                        size = subSize,
+                                                                        cornerRadius = 4.dp
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    idx < folder.appPackages.size -> {
+                                        val pkg = folder.appPackages[idx]
+                                        val appLabel = appMap[pkg]?.label ?: pkg
+                                        val iconCorner = (slotIconSize * 0.24f).coerceIn(8.dp, 12.dp)
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(slotIconSize)
+                                                .clip(RoundedCornerShape(iconCorner))
+                                                .folderDragGesture(
+                                                    key = "slot_$idx",
+                                                    onTapAction = { currentOnLaunchApp(pkg) }
+                                                )
+                                                .testTag("large_folder_app_${folder.id}_$idx")
+                                        ) {
+                                            AppIconImage(
+                                                packageName = pkg,
+                                                label = appLabel,
+                                                iconProvider = iconProvider,
+                                                size = slotIconSize,
+                                                cornerRadius = iconCorner
+                                            )
+                                        }
+                                    }
+
+                                    else -> {
+                                        Spacer(modifier = Modifier.fillMaxSize())
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(HOME_LABEL_GAP))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(HOME_LABEL_HEIGHT)
+                .folderDragGesture(key = "folder_label", onTapAction = { currentOnOpenFolder() })
+        ) {
+            Text(
+                text = folder.name,
+                style = wallpaperTextStyle(
+                    MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp
+                    )
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+fun ClockDateHeader(
+    onCreateFolderClick: () -> Unit,
+    onOpenSettingsClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(15_000L)
+        }
+    }
+
+    val timeFormat = remember { SimpleDateFormat("h:mm", Locale.getDefault()) }
+    val amPmFormat = remember { SimpleDateFormat("a", Locale.getDefault()) }
+    val dateFormat = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()) }
+    val date = remember(nowMillis) { Date(nowMillis) }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("clock_date_header")
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = timeFormat.format(date),
+                    style = wallpaperTextStyle(
+                        MaterialTheme.typography.displayMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 42.sp
+                        )
+                    )
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = amPmFormat.format(date).uppercase(Locale.getDefault()),
+                    style = wallpaperTextStyle(
+                        MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    ),
+                    modifier = Modifier.padding(bottom = 7.dp)
+                )
+            }
+            Text(
+                text = dateFormat.format(date),
+                style = wallpaperTextStyle(
+                    MaterialTheme.typography.titleSmall.copy(
+                        color = TextPrimary.copy(alpha = 0.92f)
+                    )
+                )
+            )
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = onCreateFolderClick,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x5522262E))
+                    .border(0.8.dp, FolderGlassBorder, CircleShape)
+                    .testTag("header_new_folder_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CreateNewFolder,
+                    contentDescription = "New Folder",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            IconButton(
+                onClick = onOpenSettingsClick,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x5522262E))
+                    .border(0.8.dp, FolderGlassBorder, CircleShape)
+                    .testTag("header_settings_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = "Launcher Settings",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+    }
+}

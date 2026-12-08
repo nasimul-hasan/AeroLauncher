@@ -1,0 +1,565 @@
+package com.example.viewmodel
+
+import android.app.Application
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AppEntry
+import com.example.data.AppRepository
+import com.example.data.DesktopItem
+import com.example.data.FloatingMode
+import com.example.data.GridPacker
+import com.example.data.LauncherSettings
+import com.example.data.LauncherStorage
+import com.example.data.MAX_DOCK_APPS
+import com.example.data.PersistedLayout
+import com.example.data.SystemPermissionStatus
+import com.example.service.FreeformLauncher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Immutable
+data class LauncherUiState(
+    val isLoading: Boolean = true,
+    val installedApps: List<AppEntry> = emptyList(),
+    val appMap: Map<String, AppEntry> = emptyMap(),
+    val items: List<DesktopItem> = emptyList(),
+    val dockPackages: List<String> = emptyList(),
+    val pageCount: Int = 1,
+    val iconCacheVersion: Int = 0,
+    val settings: LauncherSettings = LauncherSettings(),
+    val permissionStatus: SystemPermissionStatus = SystemPermissionStatus(),
+    val expandedFolderId: String? = null,
+    val isDrawerOpen: Boolean = false,
+    val isSettingsOpen: Boolean = false,
+    val drawerQuery: String = "",
+    val statusToast: String? = null
+)
+
+class LauncherViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val appContext = application.applicationContext
+    private val storage = LauncherStorage(appContext)
+    private val repository = AppRepository(appContext)
+
+    private val _uiState = MutableStateFlow(LauncherUiState())
+    val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
+
+    init {
+        refreshAll()
+    }
+
+    fun refreshAll() {
+        viewModelScope.launch {
+            val settings = withContext(Dispatchers.IO) { storage.loadSettings() }
+            val apps = withContext(Dispatchers.IO) { repository.loadInstalledApps() }
+            val appMap = apps.associateBy { it.packageName }
+            val layout = withContext(Dispatchers.IO) {
+                val saved = storage.loadLayout()
+                val reconciled = if (saved == null) {
+                    val defaultDock = repository.pickDefaultDockApps(apps)
+                    GridPacker.packInitialApps(
+                        apps = apps,
+                        dockPackages = defaultDock,
+                        showClockHeader = settings.showClockHeader
+                    )
+                } else {
+                    GridPacker.reconcileWithInstalledApps(
+                        layout = saved,
+                        installedApps = apps,
+                        showClockHeader = settings.showClockHeader,
+                        appDrawerEnabled = settings.appDrawerEnabled
+                    )
+                }
+                storage.saveLayout(reconciled)
+                reconciled
+            }
+
+            // Pre-warm Page 0 + Dock icons off the main thread BEFORE showing the desktop so
+            // the very first frame renders at full 60/120fps with zero synchronous PackageManager jank!
+            val priorityPackages = buildSet {
+                addAll(layout.dockPackages)
+                layout.items.filter { it.page == 0 }.forEach { item ->
+                    when (item) {
+                        is DesktopItem.AppShortcut -> add(item.packageName)
+                        is DesktopItem.FolderItem -> addAll(item.appPackages.take(12))
+                    }
+                }
+            }
+            repository.preloadIcons(priorityPackages)
+
+            val perms = FreeformLauncher.queryPermissionStatus(appContext)
+
+            _uiState.update { current ->
+                current.copy(
+                    isLoading = false,
+                    installedApps = apps,
+                    appMap = appMap,
+                    items = layout.items,
+                    dockPackages = layout.dockPackages,
+                    pageCount = layout.pageCount,
+                    iconCacheVersion = current.iconCacheVersion + 1,
+                    settings = settings,
+                    permissionStatus = perms
+                )
+            }
+
+            // Pre-warm all remaining app icons in the background so swiping to Page 2/3/Drawer is instant!
+            launch(Dispatchers.Default) {
+                val remaining = apps.map { it.packageName }.filterNot { it in priorityPackages }
+                if (remaining.isNotEmpty()) {
+                    repository.preloadIcons(remaining)
+                    _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
+                }
+            }
+        }
+    }
+
+    fun refreshPermissions() {
+        val perms = FreeformLauncher.queryPermissionStatus(appContext)
+        _uiState.update { it.copy(permissionStatus = perms) }
+    }
+
+    fun getAppIcon(packageName: String): ImageBitmap? = repository.getAppIcon(packageName)
+
+    fun launchApp(packageName: String) {
+        _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false) }
+        repository.launchApp(packageName)
+    }
+
+    fun launchAppFloating(packageName: String) {
+        _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false) }
+        val state = _uiState.value
+        val accessibilityReady = FreeformLauncher.isAccessibilityServiceEnabled(appContext)
+        if (state.settings.floatingMode == FloatingMode.SMART_RECENTS && accessibilityReady) {
+            if (repository.launchApp(packageName)) {
+                storage.triggerFloatAfterLaunch(packageName)
+            }
+        } else {
+            FreeformLauncher.launchInFloatingWindow(appContext, packageName)
+        }
+    }
+
+    fun openAppInfo(packageName: String) {
+        repository.openAppInfo(packageName)
+    }
+
+    fun uninstallApp(packageName: String) {
+        repository.uninstallApp(packageName)
+    }
+
+    fun openFolder(folderId: String) {
+        _uiState.update { it.copy(expandedFolderId = folderId) }
+    }
+
+    fun closeFolder() {
+        _uiState.update { it.copy(expandedFolderId = null) }
+    }
+
+    fun setDrawerOpen(open: Boolean) {
+        _uiState.update {
+            it.copy(
+                isDrawerOpen = open,
+                drawerQuery = if (!open) "" else it.drawerQuery
+            )
+        }
+    }
+
+    fun updateDrawerQuery(query: String) {
+        _uiState.update { it.copy(drawerQuery = query) }
+    }
+
+    fun setSettingsOpen(open: Boolean) {
+        if (open) refreshPermissions()
+        _uiState.update { it.copy(isSettingsOpen = open) }
+    }
+
+    fun clearStatusToast() {
+        _uiState.update { it.copy(statusToast = null) }
+    }
+
+    // -------------------------------------------------------------------------
+    // Drag-and-Drop Mutations (All persist immediately to local storage)
+    // -------------------------------------------------------------------------
+
+    fun onDropGridItemOnCell(itemId: String, targetPage: Int, targetCol: Int, targetRow: Int) {
+        val state = _uiState.value
+        val updated = GridPacker.dropGridItemOnCell(
+            items = state.items,
+            itemId = itemId,
+            targetPage = targetPage,
+            targetCol = targetCol,
+            targetRow = targetRow,
+            showClockHeader = state.settings.showClockHeader
+        )
+        persistAndEmit(updated, state.dockPackages, null)
+    }
+
+    fun onDropExternalAppOnGrid(
+        packageName: String,
+        sourceFolderId: String?,
+        isFromDock: Boolean,
+        targetPage: Int,
+        targetCol: Int,
+        targetRow: Int
+    ) {
+        val state = _uiState.value
+        val (updatedItems, updatedDock) = GridPacker.dropExternalAppOnGrid(
+            items = state.items,
+            dockPackages = state.dockPackages,
+            draggedPackage = packageName,
+            sourceFolderId = sourceFolderId,
+            isFromDock = isFromDock,
+            targetPage = targetPage,
+            targetCol = targetCol,
+            targetRow = targetRow,
+            showClockHeader = state.settings.showClockHeader
+        )
+        _uiState.update { it.copy(expandedFolderId = null) }
+        persistAndEmit(updatedItems, updatedDock, null)
+    }
+
+    fun onMergeAppsIntoFolder(
+        draggedPackage: String,
+        sourceItemId: String?,
+        sourceFolderId: String?,
+        isFromDock: Boolean,
+        targetShortcutId: String
+    ) {
+        val state = _uiState.value
+        val (updatedItems, updatedDock) = GridPacker.mergeAppsIntoFolder(
+            items = state.items,
+            dockPackages = state.dockPackages,
+            draggedPackage = draggedPackage,
+            sourceItemId = sourceItemId,
+            sourceFolderId = sourceFolderId,
+            isFromDock = isFromDock,
+            targetShortcutId = targetShortcutId
+        )
+        _uiState.update { it.copy(expandedFolderId = null) }
+        persistAndEmit(updatedItems, updatedDock, "Created Folder")
+    }
+
+    fun onDropAppIntoFolder(
+        draggedPackage: String,
+        sourceItemId: String?,
+        sourceFolderId: String?,
+        isFromDock: Boolean,
+        targetFolderId: String
+    ) {
+        val state = _uiState.value
+        val (updatedItems, updatedDock) = GridPacker.addDraggedAppToFolder(
+            items = state.items,
+            dockPackages = state.dockPackages,
+            draggedPackage = draggedPackage,
+            sourceItemId = sourceItemId,
+            sourceFolderId = sourceFolderId,
+            isFromDock = isFromDock,
+            targetFolderId = targetFolderId
+        )
+        _uiState.update { it.copy(expandedFolderId = null) }
+        persistAndEmit(updatedItems, updatedDock, null)
+    }
+
+    fun onDropAppOnDock(
+        draggedPackage: String,
+        sourceItemId: String?,
+        sourceFolderId: String?,
+        sourceDockIndex: Int?,
+        targetDockSlot: Int,
+        fallbackPage: Int
+    ) {
+        val state = _uiState.value
+        val (updatedItems, updatedDock) = GridPacker.dropAppOnDock(
+            items = state.items,
+            dockPackages = state.dockPackages,
+            draggedPackage = draggedPackage,
+            sourceItemId = sourceItemId,
+            sourceFolderId = sourceFolderId,
+            sourceDockIndex = sourceDockIndex,
+            targetDockSlot = targetDockSlot,
+            fallbackPage = fallbackPage,
+            showClockHeader = state.settings.showClockHeader
+        )
+        _uiState.update { it.copy(expandedFolderId = null) }
+        persistAndEmit(updatedItems, updatedDock, null)
+    }
+
+    // -------------------------------------------------------------------------
+    // Standard Launcher Actions
+    // -------------------------------------------------------------------------
+
+    fun toggleDock(packageName: String) {
+        val state = _uiState.value
+        val currentDock = state.dockPackages.toMutableList()
+        var items = state.items.toMutableList()
+        val showHeader = state.settings.showClockHeader
+
+        if (packageName in currentDock) {
+            currentDock.remove(packageName)
+            val alreadyExists = items.any {
+                (it is DesktopItem.AppShortcut && it.packageName == packageName) ||
+                    (it is DesktopItem.FolderItem && packageName in it.appPackages)
+            }
+            if (!alreadyExists) {
+                val (p, c, r) = GridPacker.findNextFreeSpot(items, 0, 1, 1, showHeader)
+                items.add(DesktopItem.AppShortcut("app_$packageName", packageName, p, c, r))
+            }
+            persistAndEmit(items, currentDock, "Removed from Dock")
+        } else {
+            if (currentDock.size >= MAX_DOCK_APPS) {
+                _uiState.update { it.copy(statusToast = "Dock is full ($MAX_DOCK_APPS slots). Remove one app first.") }
+                return
+            }
+            currentDock.add(packageName)
+            items = items.filterNot {
+                it is DesktopItem.AppShortcut && it.packageName == packageName
+            }.toMutableList()
+            persistAndEmit(items, currentDock, "Added to Dock")
+        }
+    }
+
+    fun createFolder(
+        name: String,
+        appPackages: List<String>,
+        isLarge: Boolean,
+        preferredPage: Int
+    ) {
+        if (appPackages.isEmpty()) return
+        val state = _uiState.value
+        val updatedItems = GridPacker.createFolderAtPage(
+            items = state.items,
+            name = name,
+            appPackages = appPackages,
+            isLarge = isLarge,
+            preferredPage = preferredPage,
+            showClockHeader = state.settings.showClockHeader
+        )
+        persistAndEmit(
+            items = updatedItems,
+            dockPackages = state.dockPackages,
+            toast = if (isLarge) "Created 2x2 Large Folder" else "Created Folder"
+        )
+    }
+
+    fun addAppToFolder(packageName: String, folderId: String) {
+        val state = _uiState.value
+        val updated = state.items
+            .filterNot { it is DesktopItem.AppShortcut && it.packageName == packageName }
+            .map { item ->
+                if (item is DesktopItem.FolderItem && item.id == folderId) {
+                    item.copy(appPackages = (item.appPackages + packageName).distinct())
+                } else {
+                    item
+                }
+            }
+        persistAndEmit(updated, state.dockPackages, "Moved to folder")
+    }
+
+    fun addAppShortcutToHome(packageName: String, preferredPage: Int) {
+        val state = _uiState.value
+        val exists = state.items.any { it is DesktopItem.AppShortcut && it.packageName == packageName }
+        if (exists) {
+            _uiState.update { it.copy(statusToast = "Already on Home screen") }
+            return
+        }
+        val (p, c, r) = GridPacker.findNextFreeSpot(
+            items = state.items,
+            startPage = preferredPage,
+            colSpan = 1,
+            rowSpan = 1,
+            showClockHeader = state.settings.showClockHeader
+        )
+        val updated = state.items + DesktopItem.AppShortcut("app_$packageName", packageName, p, c, r)
+        persistAndEmit(updated, state.dockPackages, "Added to Home screen")
+    }
+
+    fun toggleFolderSize(folderId: String) {
+        val state = _uiState.value
+        val folder = state.items.filterIsInstance<DesktopItem.FolderItem>()
+            .firstOrNull { it.id == folderId } ?: return
+        val makeLarge = !folder.isLarge
+        val updated = GridPacker.toggleFolderSize(
+            items = state.items,
+            folderId = folderId,
+            makeLarge = makeLarge,
+            showClockHeader = state.settings.showClockHeader
+        )
+        persistAndEmit(
+            items = updated,
+            dockPackages = state.dockPackages,
+            toast = if (makeLarge) "Folder enlarged to 2x2" else "Folder shrunk to 1x1"
+        )
+    }
+
+    fun renameFolder(folderId: String, newName: String) {
+        val cleaned = newName.trim().ifBlank { "Folder" }
+        val state = _uiState.value
+        val updated = state.items.map { item ->
+            if (item is DesktopItem.FolderItem && item.id == folderId) {
+                item.copy(name = cleaned)
+            } else {
+                item
+            }
+        }
+        persistAndEmit(updated, state.dockPackages, null)
+    }
+
+    fun updateFolderApps(folderId: String, selectedPackages: List<String>) {
+        val state = _uiState.value
+        val folder = state.items.filterIsInstance<DesktopItem.FolderItem>()
+            .firstOrNull { it.id == folderId } ?: return
+
+        if (selectedPackages.isEmpty()) {
+            removeFolder(folderId)
+            return
+        }
+
+        val distinctNew = selectedPackages.distinct()
+        val removedFromFolder = folder.appPackages.filter { it !in distinctNew }
+        val addedToFolder = distinctNew.filter { it !in folder.appPackages }.toSet()
+
+        val updated = state.items
+            .filterNot { it is DesktopItem.AppShortcut && it.packageName in addedToFolder }
+            .map { item ->
+                if (item is DesktopItem.FolderItem && item.id == folderId) {
+                    item.copy(appPackages = distinctNew)
+                } else {
+                    item
+                }
+            }
+            .toMutableList()
+
+        if (!state.settings.appDrawerEnabled) {
+            val dockSet = state.dockPackages.toSet()
+            removedFromFolder.filter { it !in dockSet }.forEach { pkg ->
+                val alreadyOnHome = updated.any {
+                    (it is DesktopItem.AppShortcut && it.packageName == pkg) ||
+                        (it is DesktopItem.FolderItem && pkg in it.appPackages)
+                }
+                if (!alreadyOnHome) {
+                    val (p, c, r) = GridPacker.findNextFreeSpot(
+                        items = updated,
+                        startPage = folder.page,
+                        colSpan = 1,
+                        rowSpan = 1,
+                        showClockHeader = state.settings.showClockHeader
+                    )
+                    updated.add(DesktopItem.AppShortcut("app_$pkg", pkg, p, c, r))
+                }
+            }
+        }
+
+        persistAndEmit(updated, state.dockPackages, "Updated folder apps")
+    }
+
+    fun removeFolder(folderId: String) {
+        val state = _uiState.value
+        val updated = GridPacker.removeFolderAndRestoreApps(
+            items = state.items,
+            folderId = folderId,
+            dockPackages = state.dockPackages,
+            showClockHeader = state.settings.showClockHeader
+        )
+        _uiState.update { it.copy(expandedFolderId = null) }
+        persistAndEmit(updated, state.dockPackages, "Folder removed")
+    }
+
+    fun moveItemToPage(itemId: String, targetPage: Int) {
+        val state = _uiState.value
+        val updated = GridPacker.moveItemToPage(
+            items = state.items,
+            itemId = itemId,
+            targetPage = targetPage,
+            showClockHeader = state.settings.showClockHeader
+        )
+        persistAndEmit(updated, state.dockPackages, "Moved to Page ${targetPage + 1}")
+    }
+
+    fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) {
+        val oldState = _uiState.value
+        val newSettings = transform(oldState.settings)
+        storage.saveSettings(newSettings)
+
+        val needsReconcile = oldState.settings.showClockHeader != newSettings.showClockHeader ||
+            oldState.settings.appDrawerEnabled != newSettings.appDrawerEnabled
+
+        if (needsReconcile) {
+            val currentLayout = PersistedLayout(oldState.items, oldState.dockPackages, oldState.pageCount)
+            val reconciled = GridPacker.reconcileWithInstalledApps(
+                layout = currentLayout,
+                installedApps = oldState.installedApps,
+                showClockHeader = newSettings.showClockHeader,
+                appDrawerEnabled = newSettings.appDrawerEnabled
+            )
+            storage.saveLayout(reconciled)
+            _uiState.update {
+                it.copy(
+                    settings = newSettings,
+                    items = reconciled.items,
+                    dockPackages = reconciled.dockPackages,
+                    pageCount = reconciled.pageCount,
+                    isDrawerOpen = if (!newSettings.appDrawerEnabled) false else it.isDrawerOpen
+                )
+            }
+        } else {
+            _uiState.update { it.copy(settings = newSettings) }
+        }
+    }
+
+    fun resetLayoutToDefault() {
+        val state = _uiState.value
+        storage.clearLayout()
+        val defaultDock = repository.pickDefaultDockApps(state.installedApps)
+        val fresh = GridPacker.packInitialApps(
+            apps = state.installedApps,
+            dockPackages = defaultDock,
+            showClockHeader = state.settings.showClockHeader
+        )
+        storage.saveLayout(fresh)
+        _uiState.update {
+            it.copy(
+                items = fresh.items,
+                dockPackages = fresh.dockPackages,
+                pageCount = fresh.pageCount,
+                expandedFolderId = null,
+                statusToast = "Home layout reset"
+            )
+        }
+    }
+
+    fun openOverlaySettings() = FreeformLauncher.openOverlayPermissionSettings(appContext)
+    fun openAccessibilitySettings() = FreeformLauncher.openAccessibilitySettings(appContext)
+    fun openDefaultHomeSettings() = FreeformLauncher.openDefaultHomeSettings(appContext)
+    fun openDeveloperOptions() = FreeformLauncher.openDeveloperOptions(appContext)
+    fun previewTapDotOnScreen() {
+        storage.triggerPreviewTapDot()
+        _uiState.update {
+            it.copy(statusToast = "Tap dot shown at ${(it.settings.fallbackTapXPercent * 100).toInt()}%, ${(it.settings.fallbackTapYPercent * 100).toInt()}%")
+        }
+    }
+
+    private fun persistAndEmit(
+        items: List<DesktopItem>,
+        dockPackages: List<String>,
+        toast: String?
+    ) {
+        val pageCount = GridPacker.computePageCount(items)
+        val layout = PersistedLayout(items, dockPackages, pageCount)
+        storage.saveLayout(layout)
+        _uiState.update {
+            it.copy(
+                items = items,
+                dockPackages = dockPackages,
+                pageCount = pageCount,
+                statusToast = toast ?: it.statusToast
+            )
+        }
+    }
+}

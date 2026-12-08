@@ -1,0 +1,120 @@
+package com.example
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.AppEntry
+import com.example.data.DesktopItem
+import com.example.data.GridPacker
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ExampleRobolectricTest {
+
+    @Test
+    fun `app name matches AeroLauncher`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val appName = context.getString(R.string.app_name)
+        assertEquals("AeroLauncher", appName)
+    }
+
+    @Test
+    fun `enlarging folder to 2x2 preserves all items without overlap`() {
+        val apps = (1..12).map { i ->
+            AppEntry("com.test.app$i", "com.test.app$i/.Main", "App $i")
+        }
+        val initial = GridPacker.packInitialApps(apps, emptyList(), showClockHeader = true)
+        val withFolder = GridPacker.createFolderAtPage(
+            items = initial.items,
+            name = "Tools",
+            appPackages = listOf("com.test.app1", "com.test.app2", "com.test.app3"),
+            isLarge = false,
+            preferredPage = 0,
+            showClockHeader = true
+        )
+        val folder = withFolder.filterIsInstance<DesktopItem.FolderItem>().first()
+        val enlarged = GridPacker.toggleFolderSize(
+            items = withFolder,
+            folderId = folder.id,
+            makeLarge = true,
+            showClockHeader = true
+        )
+        val enlargedFolder = enlarged.filterIsInstance<DesktopItem.FolderItem>().first()
+        assertTrue(enlargedFolder.isLarge)
+        assertEquals(2, enlargedFolder.colSpan)
+        assertEquals(2, enlargedFolder.rowSpan)
+        assertEquals(10, enlarged.size)
+    }
+
+    @Test
+    fun `drag and drop grid swap and dock 5-slot swap preserve all apps`() {
+        val apps = (1..10).map { i ->
+            AppEntry("com.test.app$i", "com.test.app$i/.Main", "App $i")
+        }
+        val initialDock = (1..5).map { "com.test.app$it" }
+        val packed = GridPacker.packInitialApps(apps, initialDock, showClockHeader = false)
+        assertEquals(5, packed.dockPackages.size)
+        assertEquals(5, packed.items.size)
+
+        // Swap first two grid items
+        val first = packed.items[0]
+        val second = packed.items[1]
+        val swappedGrid = GridPacker.dropGridItemOnCell(
+            items = packed.items,
+            itemId = first.id,
+            targetPage = second.page,
+            targetCol = second.col,
+            targetRow = second.row,
+            showClockHeader = false
+        )
+        val movedFirst = swappedGrid.first { it.id == first.id }
+        val movedSecond = swappedGrid.first { it.id == second.id }
+        assertEquals(second.col, movedFirst.col)
+        assertEquals(first.col, movedSecond.col)
+
+        // Drop a grid app onto a full 5-slot Dock at slot 2 -> swaps with slot 2
+        val gridApp = swappedGrid.filterIsInstance<DesktopItem.AppShortcut>().first()
+        val oldDockSlot2Pkg = packed.dockPackages[2]
+        val (afterDockSwapItems, afterDockSwapDock) = GridPacker.dropAppOnDock(
+            items = swappedGrid,
+            dockPackages = packed.dockPackages,
+            draggedPackage = gridApp.packageName,
+            sourceItemId = gridApp.id,
+            sourceFolderId = null,
+            sourceDockIndex = null,
+            targetDockSlot = 2,
+            fallbackPage = 0,
+            showClockHeader = false
+        )
+        assertEquals(5, afterDockSwapDock.size)
+        assertEquals(gridApp.packageName, afterDockSwapDock[2])
+        assertTrue(afterDockSwapItems.any { it is DesktopItem.AppShortcut && it.packageName == oldDockSlot2Pkg })
+    }
+
+    @Test
+    fun `drag to merge two 1x1 apps creates a folder at target cell`() {
+        val a = DesktopItem.AppShortcut("app_a", "com.test.a", page = 0, col = 1, row = 2)
+        val b = DesktopItem.AppShortcut("app_b", "com.test.b", page = 0, col = 3, row = 4)
+        val (mergedItems, _) = GridPacker.mergeAppsIntoFolder(
+            items = listOf(a, b),
+            dockPackages = emptyList(),
+            draggedPackage = a.packageName,
+            sourceItemId = a.id,
+            sourceFolderId = null,
+            isFromDock = false,
+            targetShortcutId = b.id
+        )
+        assertEquals(1, mergedItems.size)
+        val folder = mergedItems.first() as? DesktopItem.FolderItem
+        assertNotNull(folder)
+        assertEquals(3, folder!!.col)
+        assertEquals(4, folder.row)
+        assertEquals(listOf("com.test.b", "com.test.a"), folder.appPackages)
+    }
+}

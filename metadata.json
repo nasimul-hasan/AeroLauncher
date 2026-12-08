@@ -1,0 +1,6 @@
+{
+  "name": "AeroLauncher",
+  "description": "Ultra-lightweight Android home screen launcher featuring Realme UI-style 2x2 Large Folders, a 5x6 compact grid over live system wallpaper, and rootless Accessibility-powered Floating Window gestures.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
