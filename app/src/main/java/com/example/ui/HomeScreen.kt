@@ -550,7 +550,7 @@ fun HomeScreen(
                 // Tight 5x6 Multi-Page Home Grid directly below status bar
                 HorizontalPager(
                     state = pagerState,
-                    userScrollEnabled = activeDragSource == null,
+                    userScrollEnabled = activeDragSource == null && appMenuTarget == null && folderMenuTarget == null,
                     beyondViewportPageCount = 1,
                     modifier = Modifier
                         .weight(1f)
@@ -1107,13 +1107,19 @@ private fun DesktopPageGrid(
                     onUpdateGridBounds(coords.boundsInRoot())
                 }
             }
-            .combinedClickable(
-                interactionSource = null,
-                indication = null,
-                onClick = {},
-                onLongClick = onEmptyLongPress
-            )
     ) {
+        // Background-only empty space long-press catcher (sibling below tiles so it never competes with tile pointers)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .combinedClickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClick = {},
+                    onLongClick = onEmptyLongPress
+                )
+        )
+
         val cellWidth = maxWidth / GRID_COLUMNS
         val cellHeight = maxHeight / GRID_ROWS
         val topInset = ((cellHeight - HOME_TILE_VISUAL_HEIGHT) / 2f).coerceAtLeast(2.dp)
@@ -1362,12 +1368,6 @@ private fun PersistentDockBar(
                     onUpdateDockBounds(coords.boundsInRoot())
                 }
             }
-            .combinedClickable(
-                interactionSource = null,
-                indication = null,
-                onClick = {},
-                onLongClick = onEmptyLongPress
-            )
             .testTag("persistent_dock_bar")
     ) {
         val slots = dockPackages.take(MAX_DOCK_APPS)
@@ -1377,6 +1377,12 @@ private fun PersistentDockBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(HOME_ICON_SIZE)
+                    .combinedClickable(
+                        interactionSource = null,
+                        indication = null,
+                        onClick = {},
+                        onLongClick = onEmptyLongPress
+                    )
             ) {
                 Text(
                     text = "Long-press an app to pin to Dock",
@@ -1430,7 +1436,16 @@ private fun PersistentDockBar(
                             modifier = Modifier.alpha(if (isBeingDraggedFromDock) 0.18f else 1f)
                         )
                     } else {
-                        Spacer(modifier = Modifier.size(HOME_ICON_SIZE))
+                        Spacer(
+                            modifier = Modifier
+                                .size(HOME_ICON_SIZE)
+                                .combinedClickable(
+                                    interactionSource = null,
+                                    indication = null,
+                                    onClick = {},
+                                    onLongClick = onEmptyLongPress
+                                )
+                        )
                     }
                 }
             }

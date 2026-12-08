@@ -205,8 +205,23 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
         removeHandleView()
     }
 
+    private fun hideOverlaysImmediately() {
+        releasePillView?.let { view ->
+            runCatching { windowManager.removeViewImmediate(view) }
+                .onFailure { runCatching { windowManager.removeView(view) } }
+        }
+        releasePillView = null
+        releasePillCard = null
+
+        handleView?.let { view ->
+            runCatching { windowManager.removeViewImmediate(view) }
+                .onFailure { runCatching { windowManager.removeView(view) } }
+        }
+        handleView = null
+    }
+
     private fun hideAllOverlays() {
-        hideOverlays()
+        hideOverlaysImmediately()
         removePreviewDotView()
     }
 
@@ -466,17 +481,39 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun areSystemAnimationsDisabled(): Boolean {
+        return runCatching {
+            val cr = contentResolver
+            val win = Settings.Global.getFloat(cr, Settings.Global.WINDOW_ANIMATION_SCALE, 1f)
+            val trans = Settings.Global.getFloat(cr, Settings.Global.TRANSITION_ANIMATION_SCALE, 1f)
+            val anim = Settings.Global.getFloat(cr, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            win == 0f || trans == 0f || anim == 0f
+        }.getOrDefault(false)
+    }
+
     private fun triggerFloatingWindowForCurrentApp() {
         val targetPkg = currentForegroundApp ?: return
-        hideOverlays()
+        hideOverlaysImmediately()
 
         when (settings.floatingMode) {
-            FloatingMode.SMART_RECENTS -> runTurboRecentsAutoFloat(useHomeFirst = !settings.fastDirectRecents)
+            FloatingMode.SMART_RECENTS -> {
+                // CRITICAL FIX FOR REALME UI WITH "REMOVE ANIMATIONS" ON:
+                // When Android animation scales are 0x, calling GLOBAL_ACTION_RECENTS directly while
+                // inside an app causes Realme UI / OplusLauncher Recents to freeze mid-close on release.
+                // Going HOME first (or when fastDirectRecents is false) lets OplusLauncher enter Recents
+                // cleanly from the settled Home state without ever getting stuck!
+                val animationsOff = areSystemAnimationsDisabled()
+                val shouldGoHomeFirst = animationsOff || !settings.fastDirectRecents
+                runTurboRecentsAutoFloat(
+                    useHomeFirst = shouldGoHomeFirst,
+                    animationsOff = animationsOff
+                )
+            }
             FloatingMode.ANDROID_FREEFORM -> {
                 performGlobalAction(GLOBAL_ACTION_HOME)
                 mainHandler.postDelayed(
                     { FreeformLauncher.launchInFloatingWindow(applicationContext, targetPkg) },
-                    180L
+                    if (areSystemAnimationsDisabled()) 90L else 180L
                 )
             }
         }
@@ -486,77 +523,83 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
         if (isAutomationRunning) return
         currentForegroundApp = packageName
         isAutomationRunning = true
-        hideOverlays()
+        hideOverlaysImmediately()
+        val animationsOff = areSystemAnimationsDisabled()
         mainHandler.postDelayed({
-            runTurboRecentsAutoFloat(useHomeFirst = true)
-        }, 520L)
+            runTurboRecentsAutoFloat(useHomeFirst = true, animationsOff = animationsOff)
+        }, if (animationsOff) 260L else 480L)
     }
 
     /**
      * Turbo Event-Driven Smart Recents Auto-Float:
-     * - Polls every 50ms for the 3-dot button and "Floating window" menu item instead of waiting
-     *   long static delays, making Realme UI's native floating window pop in ~0.35-0.5s.
+     * - Automatically adapts timing for both normal animations and Remove Animations (0x scale).
+     * - Polls every 40-50ms for the 3-dot button and "Floating window" menu item so Realme UI's
+     *   native floating window opens cleanly without getting stuck in Recents.
      */
-    private fun runTurboRecentsAutoFloat(useHomeFirst: Boolean) {
+    private fun runTurboRecentsAutoFloat(useHomeFirst: Boolean, animationsOff: Boolean) {
         isAutomationRunning = true
-        hideOverlays()
+        hideOverlaysImmediately()
 
         if (useHomeFirst) {
             performGlobalAction(GLOBAL_ACTION_HOME)
+            val homeSettleDelay = if (animationsOff) 95L else 210L
             mainHandler.postDelayed({
                 performGlobalAction(GLOBAL_ACTION_RECENTS)
-                pollAndClickMoreButton(elapsedMs = 0L)
-            }, 220L)
+                pollAndClickMoreButton(elapsedMs = 0L, animationsOff = animationsOff)
+            }, homeSettleDelay)
         } else {
             performGlobalAction(GLOBAL_ACTION_RECENTS)
-            pollAndClickMoreButton(elapsedMs = 0L)
+            pollAndClickMoreButton(elapsedMs = 0L, animationsOff = animationsOff)
         }
     }
 
-    private fun pollAndClickMoreButton(elapsedMs: Long) {
-        val maxWait = settings.recentsDelayMs.toLong().coerceIn(160L, 850L)
-        val step = if (elapsedMs == 0L) 150L else 50L
+    private fun pollAndClickMoreButton(elapsedMs: Long, animationsOff: Boolean) {
+        val maxWait = if (animationsOff) {
+            settings.recentsDelayMs.toLong().coerceIn(120L, 420L)
+        } else {
+            settings.recentsDelayMs.toLong().coerceIn(160L, 850L)
+        }
+        val step = if (elapsedMs == 0L) (if (animationsOff) 85L else 140L) else 45L
         mainHandler.postDelayed({
             val nextElapsed = elapsedMs + step
             val clickedNode = tryClickRecentsMoreButton()
             when {
-                clickedNode -> pollAndClickFloatingOption(attempt = 0)
+                clickedNode -> pollAndClickFloatingOption(attempt = 0, animationsOff = animationsOff)
                 nextElapsed >= maxWait -> {
                     // Fallback coordinate tap on the 3-dot button
                     val dm = resources.displayMetrics
                     val tapX = dm.widthPixels * settings.fallbackTapXPercent
                     val tapY = dm.heightPixels * settings.fallbackTapYPercent
                     dispatchTapGesture(tapX, tapY)
-                    pollAndClickFloatingOption(attempt = 0)
+                    pollAndClickFloatingOption(attempt = 0, animationsOff = animationsOff)
                 }
-                else -> pollAndClickMoreButton(nextElapsed)
+                else -> pollAndClickMoreButton(nextElapsed, animationsOff)
             }
         }, step)
     }
 
-    private fun pollAndClickFloatingOption(attempt: Int) {
-        val delay = if (attempt == 0) 130L else 55L
+    private fun pollAndClickFloatingOption(attempt: Int, animationsOff: Boolean) {
+        val delay = if (attempt == 0) (if (animationsOff) 75L else 125L) else 50L
         mainHandler.postDelayed({
             val clicked = tryClickFloatingMenuItem()
             when {
                 clicked -> {
                     isAutomationRunning = false
-                    mainHandler.postDelayed({ syncForegroundAppFromWindows() }, 400L)
+                    mainHandler.postDelayed({ syncForegroundAppFromWindows() }, 350L)
                 }
                 attempt == 4 -> {
                     // Fallback tap for Realme UI / ColorOS when Recents popup hides Accessibility nodes.
-                    // In Realme Recents, "Floating window" is the 2nd menu item below the 3-dot button (~56% X, ~26% Y).
                     val dm = resources.displayMetrics
                     val menuX = dm.widthPixels * (settings.fallbackTapXPercent - 0.17f).coerceIn(0.42f, 0.72f)
                     val menuY = dm.heightPixels * (settings.fallbackTapYPercent + 0.12f).coerceIn(0.20f, 0.42f)
                     dispatchTapGesture(menuX, menuY)
                     isAutomationRunning = false
-                    mainHandler.postDelayed({ syncForegroundAppFromWindows() }, 450L)
+                    mainHandler.postDelayed({ syncForegroundAppFromWindows() }, 400L)
                 }
-                attempt < 8 -> pollAndClickFloatingOption(attempt + 1)
+                attempt < 8 -> pollAndClickFloatingOption(attempt + 1, animationsOff)
                 else -> {
                     isAutomationRunning = false
-                    mainHandler.postDelayed({ syncForegroundAppFromWindows() }, 400L)
+                    mainHandler.postDelayed({ syncForegroundAppFromWindows() }, 350L)
                 }
             }
         }, delay)
