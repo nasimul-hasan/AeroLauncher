@@ -4,6 +4,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,7 +102,6 @@ private val DRAG_GHOST_COLOR = Color(0x33FFFFFF)
 @Composable
 fun HomeScreen(
     state: LauncherUiState,
-    homeReturnEpoch: Int = 0,
     iconProvider: (String) -> ImageBitmap?,
     onLaunchApp: (String) -> Unit,
     onLaunchAppFloating: (String) -> Unit,
@@ -174,15 +176,6 @@ fun HomeScreen(
     var rootBounds by remember { mutableStateOf<Rect?>(null) }
     var gridBounds by remember { mutableStateOf<Rect?>(null) }
     var dockBounds by remember { mutableStateOf<Rect?>(null) }
-
-    // VSYNC cubic-bezier settle curve when returning to Home (works even when Remove Animations is ON)
-    val homeSettleProgress by rememberFrameTransition(
-        triggerKey = homeReturnEpoch,
-        from = if (homeReturnEpoch == 0) 1f else 0.965f,
-        to = 1f,
-        durationMs = 110L,
-        easing = TransitionTiming::easeOutCubic
-    )
 
     // 350ms hover timer for Drag-to-Create Folder ring preview
     LaunchedEffect(hoveringAppShortcutId) {
@@ -540,10 +533,6 @@ fun HomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = homeSettleProgress
-                        scaleY = homeSettleProgress
-                    }
                     .then(if (state.settings.showStatusBar) Modifier.statusBarsPadding() else Modifier)
                     .then(if (state.settings.showNavigationBar) Modifier.navigationBarsPadding() else Modifier)
             ) {
@@ -1108,21 +1097,35 @@ private fun DesktopPageGrid(
                 }
             }
     ) {
-        // Background-only empty space long-press catcher (sibling below tiles so it never competes with tile pointers)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .combinedClickable(
-                    interactionSource = null,
-                    indication = null,
-                    onClick = {},
-                    onLongClick = onEmptyLongPress
-                )
-        )
-
         val cellWidth = maxWidth / GRID_COLUMNS
         val cellHeight = maxHeight / GRID_ROWS
         val topInset = ((cellHeight - HOME_TILE_VISUAL_HEIGHT) / 2f).coerceAtLeast(2.dp)
+
+        // Background-only empty-space long-press catcher (like forkyhome-launcher):
+        // explicitly verifies no app icon or folder occupies the touched cell so it NEVER steals icon long-press!
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(pageIndex, items) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = true)
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        val h = size.height.toFloat().coerceAtLeast(1f)
+                        val col = ((down.position.x / w) * GRID_COLUMNS).toInt().coerceIn(0, GRID_COLUMNS - 1)
+                        val row = ((down.position.y / h) * GRID_ROWS).toInt().coerceIn(0, GRID_ROWS - 1)
+                        val occupied = items.any { item ->
+                            col >= item.col && col < item.col + item.colSpan &&
+                                row >= item.row && row < item.row + item.rowSpan
+                        }
+                        if (occupied) return@awaitEachGesture
+                        val lp = awaitLongPressOrCancellation(down.id)
+                        if (lp != null) {
+                            lp.consume()
+                            onEmptyLongPress()
+                        }
+                    }
+                }
+        )
 
         if (pageIndex == 0 && showClockHeader) {
             Box(

@@ -1,6 +1,5 @@
 package com.example
 
-import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -8,6 +7,7 @@ import android.content.IntentFilter
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -16,20 +16,19 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.HomeScreen
-import com.example.ui.TransitionTiming
 import com.example.ui.theme.AeroLauncherTheme
 import com.example.viewmodel.LauncherViewModel
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: LauncherViewModel by viewModels()
-    private val homeReturnEpoch = mutableIntStateOf(0)
+    private var highModeId = 0
+    private val restoreRefreshRate = Runnable { setPreferredDisplayMode(0) }
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -43,7 +42,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
-
+        configureRefreshRate()
         registerPackageChanges()
 
         setContent {
@@ -66,7 +65,6 @@ class MainActivity : ComponentActivity() {
 
                 HomeScreen(
                     state = state,
-                    homeReturnEpoch = homeReturnEpoch.intValue,
                     iconProvider = viewModel::getAppIcon,
                     onLaunchApp = viewModel::launchApp,
                     onLaunchAppFloating = viewModel::launchAppFloating,
@@ -105,16 +103,38 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        clearPendingWindowTransitionIfAnimationsOff()
-        homeReturnEpoch.intValue += 1
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (highModeId != 0) {
+            val decor = window.decorView
+            decor.removeCallbacks(restoreRefreshRate)
+            setPreferredDisplayMode(highModeId)
+            decor.postDelayed(restoreRefreshRate, 2000L)
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun setPreferredDisplayMode(modeId: Int) {
+        val attrs = window.attributes
+        if (attrs.preferredDisplayModeId != modeId) {
+            attrs.preferredDisplayModeId = modeId
+            window.attributes = attrs
+        }
+    }
+
+    private fun configureRefreshRate() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            highModeId = display?.let { d ->
+                val cur = d.mode
+                d.supportedModes
+                    .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+                    .maxByOrNull { it.refreshRate }
+                    ?.modeId
+            } ?: 0
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        clearPendingWindowTransitionIfAnimationsOff()
         viewModel.refreshPermissions()
         val settings = viewModel.uiState.value.settings
         applySystemBarVisibility(
@@ -123,32 +143,12 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    /**
-     * When Android "Remove animations" (animation scales = 0x) is enabled, third-party launchers on
-     * ColorOS / Realme UI can get stuck waiting for a remote window-close animation callback.
-     * Explicitly overriding the transition to (0, 0) immediately completes the window close and triggers
-     * AeroLauncher's own VSYNC cubic-bezier settle curve instead.
-     */
-    private fun clearPendingWindowTransitionIfAnimationsOff() {
-        if (TransitionTiming.areSystemAnimationsDisabled(this)) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
-                overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
-            } else {
-                @Suppress("DEPRECATION")
-                overridePendingTransition(0, 0)
-            }
-        } else {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                overrideActivityTransition(
-                    Activity.OVERRIDE_TRANSITION_OPEN,
-                    R.anim.aero_home_enter,
-                    R.anim.aero_app_exit
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                overridePendingTransition(R.anim.aero_home_enter, R.anim.aero_app_exit)
-            }
+    override fun onStop() {
+        super.onStop()
+        val decor = window.decorView
+        decor.removeCallbacks(restoreRefreshRate)
+        if (highModeId != 0 && window.attributes.preferredDisplayModeId != 0) {
+            setPreferredDisplayMode(0)
         }
     }
 

@@ -19,6 +19,7 @@
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="@xml/backup_rules"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
@@ -27,18 +28,16 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.AeroLauncher">
 
-        <!-- Note: resumeWhilePausing is intentionally omitted so ColorOS/Realme UI does not
-             stall or bounce back to Recents on window close when Remove Animations is enabled. -->
         <activity
             android:name=".MainActivity"
-            android:alwaysRetainTaskState="true"
-            android:clearTaskOnLaunch="true"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTask"
+            android:resumeWhilePausing="true"
             android:stateNotNeeded="true"
+            android:taskAffinity=""
             android:theme="@style/Theme.AeroLauncher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

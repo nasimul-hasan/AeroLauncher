@@ -144,27 +144,11 @@ class AppRepository(private val context: Context) {
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         return runCatching {
-            // When Remove Animations is active, pass an explicit zero-stall transition bundle so
-            // ColorOS/Realme UI WindowManager never hangs awaiting a remote animation callback.
-            val options = if (areSystemAnimationsDisabled()) {
-                ActivityOptions.makeCustomAnimation(context, 0, 0).toBundle()
-            } else {
-                ActivityOptions.makeCustomAnimation(
-                    context,
-                    R.anim.aero_app_enter,
-                    R.anim.aero_home_exit
-                ).toBundle()
-            }
-            context.startActivity(intent, options)
+            context.startActivity(intent)
             true
         }.getOrElse {
-            runCatching {
-                context.startActivity(intent)
-                true
-            }.getOrElse {
-                Toast.makeText(context, "Could not open app", Toast.LENGTH_SHORT).show()
-                false
-            }
+            Toast.makeText(context, "Could not open app", Toast.LENGTH_SHORT).show()
+            false
         }
     }
 

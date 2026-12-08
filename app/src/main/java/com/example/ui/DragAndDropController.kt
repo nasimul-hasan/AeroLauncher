@@ -2,15 +2,14 @@ package com.example.ui
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
-import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import com.example.data.DesktopItem
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withTimeout
 
 /**
  * Represents any draggable launcher item (1x1 Home App, 1x1 Folder, 2x2 Large Folder,
@@ -90,19 +89,30 @@ sealed interface DragHoverTarget {
     ) : DragHoverTarget
 }
 
+fun LayoutCoordinates?.toRootPos(localPos: Offset): Offset {
+    val c = this
+    return if (c != null && c.isAttached) {
+        c.localToRoot(localPos)
+    } else {
+        localPos
+    }
+}
+
 /**
- * Fossify-style unified Tap + Long-Press Context Menu + 12.dp Drag Handoff gesture detector.
- *
- * CRITICAL FIX for HorizontalPager / parent clickable coexistence:
- * - Once long-press fires at ~380ms, we immediately consume pointer events (`change.consume()`)
- *   so the parent `HorizontalPager` and parent `combinedClickable` NEVER steal or cancel the
- *   pointer stream when the user moves their finger > 12.dp!
- * - Uses jitter-tolerant touchSlop (`maxOf(touchSlop, dragThresholdPx)`) during the 380ms hold
- *   so natural finger micro-tremors on high-DPI Realme/Pixel screens never cancel the long-press.
+ * Adapted directly from forkyhome-launcher's proven `AppIcon.kt` gesture detector:
+ * - Uses Jetpack Compose's battle-tested `awaitLongPressOrCancellation(down.id)` so parent
+ *   `HorizontalPager` and empty-space gestures NEVER cancel or steal the icon long-press!
+ * - The instant `longPress` succeeds:
+ *   1. Consumes `longPress` and `currentEvent.changes`.
+ *   2. Calls [onLongPressMenu] (which triggers haptic feedback and opens the dark context menu).
+ *   3. Loops on `awaitPointerEvent()` while the finger remains held down:
+ *      - The moment `(change.position - startLocalPos).getDistance() > dragThresholdPx` (12.dp),
+ *        calls [onDragStart] (which immediately dismisses the dark context menu and lifts the
+ *        icon into the 60/120fps overlay layer) and tracks every move via `coords.localToRoot(...)`.
  */
 suspend fun PointerInputScope.detectLauncherTileGestures(
     dragThresholdPx: Float,
-    getTileRootBounds: () -> Rect?,
+    getLayoutCoords: () -> LayoutCoordinates?,
     onTap: () -> Unit,
     onLongPressMenu: () -> Unit,
     onDragStart: (fingerRootPos: Offset, grabOffsetInTile: Offset, tileBounds: Rect) -> Unit,
@@ -112,92 +122,71 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
-        val pointerId = down.id
-        val startLocalPos = down.position
-        // Allow natural finger micro-movement during the 380ms hold without aborting long-press
-        val holdSlop = maxOf(viewConfiguration.touchSlop * 1.35f, dragThresholdPx * 1.25f)
-        val longPressTimeoutMs = 380L
+        val longPress = awaitLongPressOrCancellation(down.id)
 
-        var releasedBeforeLongPress = false
-        var swipedBeforeLongPress = false
-
-        try {
-            withTimeout(longPressTimeoutMs) {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Main)
-                    val change = event.changes.firstOrNull { it.id == pointerId }
-                    if (change == null || !change.pressed) {
-                        releasedBeforeLongPress = true
-                        break
-                    }
-                    val moved = (change.position - startLocalPos).getDistance()
-                    if (change.isConsumed || moved > holdSlop) {
-                        swipedBeforeLongPress = true
-                        break
-                    }
-                }
+        if (longPress == null) {
+            val up = currentEvent.changes.firstOrNull { it.id == down.id }
+            if (up != null && !up.pressed &&
+                (up.position - down.position).getDistance() <= viewConfiguration.touchSlop
+            ) {
+                up.consume()
+                onTap()
             }
-        } catch (_: TimeoutCancellationException) {
-            // Long-press threshold reached!
-        }
-
-        if (releasedBeforeLongPress) {
-            onTap()
-            return@awaitEachGesture
-        }
-        if (swipedBeforeLongPress) {
-            // User swiped quickly before 380ms — let HorizontalPager handle page swipe
             return@awaitEachGesture
         }
 
-        // 1. Long-press achieved: Open the dark context menu with haptic feedback
+        // Long-press succeeded! Consume immediately so parent HorizontalPager never steals the gesture.
+        longPress.consume()
+        currentEvent.changes.forEach { it.consume() }
         onLongPressMenu()
 
-        // 2. Track finger while still holding:
-        //    IMPORTANT: Consume every move event from here on so HorizontalPager NEVER hijacks
-        //    the gesture when the user moves past 12.dp to start dragging!
-        var isDragging = false
-        var anchorTileBounds = getTileRootBounds() ?: Rect(Offset.Zero, Offset(160f, 180f))
+        var dragging = false
+        val startLocalPos = longPress.position
+        val coords = getLayoutCoords()
+        val initialBounds = if (coords != null && coords.isAttached) {
+            coords.boundsInRoot()
+        } else {
+            Rect(Offset.Zero, Offset(160f, 180f))
+        }
         val grabOffset = Offset(
-            x = startLocalPos.x.coerceIn(16f, anchorTileBounds.width.coerceAtLeast(32f) - 16f),
-            y = startLocalPos.y.coerceIn(16f, anchorTileBounds.height.coerceAtLeast(32f) - 16f)
+            x = startLocalPos.x.coerceIn(0f, initialBounds.width.coerceAtLeast(1f)),
+            y = startLocalPos.y.coerceIn(0f, initialBounds.height.coerceAtLeast(1f))
         )
 
+        var cancelled = false
         while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val change = event.changes.firstOrNull { it.id == pointerId }
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == down.id }
             if (change == null) {
-                if (isDragging) onDragCancel()
+                cancelled = true
                 break
             }
-
             if (!change.pressed) {
                 change.consume()
-                if (isDragging) {
-                    onDragEnd()
-                }
                 break
             }
 
-            // Always consume while in post-long-press state so parent HorizontalPager never steals the pointer!
-            val posDelta = change.positionChange()
-            change.consume()
+            val movedDist = (change.position - startLocalPos).getDistance()
+            val activeCoords = getLayoutCoords() ?: coords
+            val rootPos = activeCoords.toRootPos(change.position)
 
-            val currentRootPos = anchorTileBounds.topLeft + change.position
-
-            if (!isDragging) {
-                val distFromStart = (change.position - startLocalPos).getDistance()
-                if (distFromStart >= dragThresholdPx) {
-                    isDragging = true
-                    getTileRootBounds()?.let { anchorTileBounds = it }
-                    val freshRootPos = anchorTileBounds.topLeft + change.position
-                    onDragStart(freshRootPos, grabOffset, anchorTileBounds)
+            if (!dragging && movedDist > dragThresholdPx) {
+                dragging = true
+                val freshBounds = if (activeCoords != null && activeCoords.isAttached) {
+                    activeCoords.boundsInRoot()
+                } else {
+                    initialBounds
                 }
-            } else {
-                if (posDelta != Offset.Zero) {
-                    onDragMove(currentRootPos)
-                }
+                onDragStart(rootPos, grabOffset, freshBounds)
+                onDragMove(rootPos)
+            } else if (dragging) {
+                onDragMove(rootPos)
             }
+            change.consume()
+        }
+
+        if (dragging) {
+            if (cancelled) onDragCancel() else onDragEnd()
         }
     }
 }

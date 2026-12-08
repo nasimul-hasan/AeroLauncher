@@ -1,26 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AeroLauncherWindowAnimation" parent="@android:style/Animation.Activity">
-        <item name="android:activityOpenEnterAnimation">@anim/aero_app_enter</item>
-        <item name="android:activityOpenExitAnimation">@anim/aero_home_exit</item>
-        <item name="android:activityCloseEnterAnimation">@anim/aero_home_enter</item>
-        <item name="android:activityCloseExitAnimation">@anim/aero_app_exit</item>
-        <item name="android:taskOpenEnterAnimation">@anim/aero_app_enter</item>
-        <item name="android:taskOpenExitAnimation">@anim/aero_home_exit</item>
-        <item name="android:taskCloseEnterAnimation">@anim/aero_home_enter</item>
-        <item name="android:taskCloseExitAnimation">@anim/aero_app_exit</item>
-        <item name="android:taskToFrontEnterAnimation">@anim/aero_home_enter</item>
-        <item name="android:taskToFrontExitAnimation">@anim/aero_app_exit</item>
-        <item name="android:taskToBackEnterAnimation">@anim/aero_home_enter</item>
-        <item name="android:taskToBackExitAnimation">@anim/aero_app_exit</item>
-    </style>
-
+    <!-- Copy exact window configuration from forkyhome-launcher:
+         android:windowAnimationStyle = @null prevents ColorOS / Realme UI WindowManager from
+         freezing or bouncing back when "Remove animations" (0x animation scale) is enabled! -->
     <style name="Theme.AeroLauncher" parent="android:Theme.DeviceDefault.Wallpaper.NoTitleBar">
         <item name="android:windowShowWallpaper">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
         <item name="android:colorBackgroundCacheHint">@null</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowAnimationStyle">@style/AeroLauncherWindowAnimation</item>
     </style>
 </resources>
