@@ -26,24 +26,23 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Set up Android SDK 36
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'tools platform-tools platforms;android-36.1 platforms;android-36 build-tools;36.0.0'
+      - name: Accept Android SDK Licenses & Pre-install SDK 36
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36.1" || true
 
-      - name: Set up Gradle & Wrapper
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: wrapper
+          gradle-version: 9.3.1
 
       - name: Prepare Keystores & Environment
         run: |
-          # Ensure .env exists from .env.example for Secrets Gradle Plugin
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
           fi
 
-          # Generate debug.keystore expected by debugConfig in app/build.gradle.kts
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
               -keystore debug.keystore \
@@ -56,7 +55,6 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-          # Generate release upload keystore so assembleRelease also succeeds out-of-the-box
           if [ ! -f my-upload-key.jks ]; then
             keytool -genkeypair -v \
               -keystore my-upload-key.jks \
@@ -75,12 +73,7 @@ jobs:
           STORE_PASSWORD: aerolauncher123
           KEY_PASSWORD: aerolauncher123
         run: |
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
-          else
-            gradle assembleDebug assembleRelease --no-daemon --stacktrace
-          fi
+          gradle assembleDebug assembleRelease --no-daemon --stacktrace
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/AeroLauncher-debug.apk
           cp app/build/outputs/apk/release/app-release.apk dist/AeroLauncher-release.apk
