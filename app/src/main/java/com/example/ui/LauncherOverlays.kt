@@ -1,9 +1,11 @@
 package com.example.ui
 
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -39,8 +43,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,13 +58,21 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.AppEntry
 import com.example.data.DesktopItem
 import com.example.data.IconShape
@@ -72,7 +86,13 @@ import com.example.ui.theme.ObsidianCard
 import com.example.ui.theme.PopupGlassSurface
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.launch
 
+/**
+ * Origin-anchored Realme UI / One UI / Pixel style Expanded Folder modal:
+ * Smoothly flies & morphs out of [originBounds] (the exact tapped folder tile) and springs
+ * right back into the folder tile on dismiss with ZERO per-frame Compose recompositions.
+ */
 @Composable
 fun ExpandedFolderOverlay(
     folder: DesktopItem.FolderItem,
@@ -82,11 +102,13 @@ fun ExpandedFolderOverlay(
     iconShape: IconShape = IconShape.REALME_SQUIRCLE,
     notificationCounts: Map<String, Int> = emptyMap(),
     badgeMode: NotificationBadgeMode = NotificationBadgeMode.DOT_ONLY,
+    originBounds: Rect? = null,
+    rootBounds: Rect? = null,
     draggedOutPackage: String? = null,
     onCardBoundsChanged: ((Rect) -> Unit)? = null,
     onStartDragFolderApp: ((pointerId: PointerId, pkg: String, fingerPos: Offset, grabOffset: Offset, tileBounds: Rect) -> Unit)? = null,
     onDismiss: () -> Unit,
-    onLaunchApp: (String) -> Unit,
+    onLaunchApp: (String, Rect?) -> Unit,
     onLongPressApp: (String, Rect?) -> Unit,
     onRenameClick: () -> Unit,
     onManageAppsClick: () -> Unit,
@@ -103,8 +125,8 @@ fun ExpandedFolderOverlay(
 
     val springProgressState = rememberFastOverlayProgress(
         targetValue = if (isClosing) 0f else 1f,
-        stiffness = 380f,
-        dampingRatio = 0.82f,
+        stiffness = if (isClosing) 620f else 430f,
+        dampingRatio = 0.80f,
         onSettled = { settled ->
             if (isClosing && settled <= 0.01f) {
                 onDismiss()
@@ -112,13 +134,25 @@ fun ExpandedFolderOverlay(
         }
     )
 
+    // Compute translation delta from the tapped folder tile's center to screen center
+    val originDelta = remember(originBounds, rootBounds) {
+        if (originBounds != null && rootBounds != null && rootBounds.width > 0f && rootBounds.height > 0f) {
+            Offset(
+                x = (originBounds.center.x - rootBounds.center.x).coerceIn(-rootBounds.width * 0.48f, rootBounds.width * 0.48f),
+                y = (originBounds.center.y - rootBounds.center.y).coerceIn(-rootBounds.height * 0.48f, rootBounds.height * 0.48f)
+            )
+        } else {
+            Offset.Zero
+        }
+    }
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
                 val p = springProgressState.value.coerceIn(0f, 1f)
-                drawRect(Color.Black.copy(alpha = 0.62f * p))
+                drawRect(Color.Black.copy(alpha = 0.58f * p))
             }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -137,14 +171,18 @@ fun ExpandedFolderOverlay(
                     }
                 }
                 .graphicsLayer {
-                    val p = springProgressState.value
-                    val s = 0.88f + 0.12f * p
+                    val p = springProgressState.value.coerceIn(0f, 1f)
+                    val inv = 1f - p
+                    val hasOrigin = originBounds != null
+                    val s = if (hasOrigin) 0.36f + 0.64f * p else 0.88f + 0.12f * p
                     scaleX = s
                     scaleY = s
-                    alpha = p.coerceIn(0f, 1f)
+                    translationX = originDelta.x * inv
+                    translationY = originDelta.y * inv
+                    alpha = (p * 1.45f).coerceIn(0f, 1f)
                 }
                 .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xEB2A2E36))
+                .background(Color(0xEB262A32))
                 .border(1.dp, FolderGlassBorder, RoundedCornerShape(28.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -263,7 +301,8 @@ fun ExpandedFolderOverlay(
                             badgeMode = badgeMode,
                             iconSize = 50.dp,
                             dragCallbacks = tileDrag,
-                            onClick = { onLaunchApp(app.packageName) },
+                            onClick = { onLaunchApp(app.packageName, null) },
+                            onClickWithBounds = { bounds -> onLaunchApp(app.packageName, bounds) },
                             onLongClick = { bounds -> onLongPressApp(app.packageName, bounds) },
                             modifier = Modifier.alpha(if (isBeingDragged) 0.25f else 1f)
                         )
@@ -274,6 +313,12 @@ fun ExpandedFolderOverlay(
     }
 }
 
+/**
+ * Flagship Pixel / One UI / Nova style App Drawer:
+ * - Drag-handle pill & interactive swipe-down-to-dismiss when at top of list
+ * - Right-edge A-Z Fast-Scrub Alphabet Rail with floating Material You letter bubble & haptics
+ * - Exact icon bounds forwarding for smooth ClipReveal app launch animations
+ */
 @Composable
 fun AppDrawerOverlay(
     apps: List<AppEntry>,
@@ -286,12 +331,18 @@ fun AppDrawerOverlay(
     onQueryChange: (String) -> Unit,
     onOpenT9Search: (() -> Unit)? = null,
     onDismiss: () -> Unit,
-    onLaunchApp: (String) -> Unit,
+    onLaunchApp: (String, Rect?) -> Unit,
     onLongPressApp: (AppEntry, Rect?) -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
+    val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val coroutineScope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
     var isClosing by remember { mutableStateOf(false) }
+    var pullDownOffsetPx by remember { mutableFloatStateOf(0f) }
+
     val requestDismiss = remember(onDismiss) {
         {
             if (!isClosing) {
@@ -310,9 +361,27 @@ fun AppDrawerOverlay(
         }
     }
 
+    // Build A-Z section index map (only when browsing full list, zero overhead)
+    val alphabetIndex = remember(filtered, query) {
+        if (query.isNotBlank() || filtered.size < 15) emptyList<Pair<Char, Int>>()
+        else {
+            val map = LinkedHashMap<Char, Int>()
+            filtered.forEachIndexed { idx, app ->
+                val ch = app.label.trim().firstOrNull()?.uppercaseChar() ?: '#'
+                val bucket = if (ch in 'A'..'Z') ch else '#'
+                if (!map.containsKey(bucket)) {
+                    map[bucket] = idx
+                }
+            }
+            map.entries.map { it.key to it.value }
+        }
+    }
+
+    var activeScrubLetter by remember { mutableStateOf<Char?>(null) }
+
     val springProgressState = rememberFastOverlayProgress(
         targetValue = if (isClosing) 0f else 1f,
-        stiffness = 380f,
+        stiffness = if (isClosing) 600f else 420f,
         dampingRatio = 0.82f,
         onSettled = { settled ->
             if (isClosing && settled <= 0.01f) {
@@ -321,23 +390,96 @@ fun AppDrawerOverlay(
         }
     )
 
+    // Interactive overscroll swipe-down-to-dismiss when LazyVerticalGrid is at the very top
+    val pullToDismissConnection = remember(gridState, requestDismiss) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val atTop = gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
+                if (atTop && available.y > 0f && source == NestedScrollSource.UserInput) {
+                    pullDownOffsetPx = (pullDownOffsetPx + available.y * 0.55f).coerceIn(0f, 320f)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (pullDownOffsetPx > 0f && available.y < 0f) {
+                    val newOffset = (pullDownOffsetPx + available.y).coerceAtLeast(0f)
+                    val used = pullDownOffsetPx - newOffset
+                    pullDownOffsetPx = newOffset
+                    return Offset(0f, -used)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (pullDownOffsetPx > 95f || (pullDownOffsetPx > 28f && available.y > 650f)) {
+                    pullDownOffsetPx = 0f
+                    requestDismiss()
+                    return available
+                }
+                pullDownOffsetPx = 0f
+                return Velocity.Zero
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                val p = springProgressState.value
-                alpha = p.coerceIn(0f, 1f)
-                translationY = (1f - p) * 64f
-                val s = 0.88f + 0.12f * p
+                val p = springProgressState.value.coerceIn(0f, 1f)
+                val pullFactor = (1f - pullDownOffsetPx / 620f).coerceIn(0.7f, 1f)
+                alpha = p * pullFactor
+                translationY = (1f - p) * 90f + pullDownOffsetPx
+                val s = (0.92f + 0.08f * p) * (0.96f + 0.04f * pullFactor)
                 scaleX = s
                 scaleY = s
             }
             .background(ObsidianBg.copy(alpha = 0.94f))
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
             .testTag("app_drawer_overlay")
     ) {
+        // Subtle drag handle pill at top (tap or drag down to close)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onVerticalDrag = { _, dragAmount ->
+                            if (dragAmount > 0f) {
+                                pullDownOffsetPx = (pullDownOffsetPx + dragAmount).coerceIn(0f, 320f)
+                            }
+                        },
+                        onDragEnd = {
+                            if (pullDownOffsetPx > 85f) {
+                                pullDownOffsetPx = 0f
+                                requestDismiss()
+                            } else {
+                                pullDownOffsetPx = 0f
+                            }
+                        },
+                        onDragCancel = { pullDownOffsetPx = 0f }
+                    )
+                }
+                .padding(top = 2.dp, bottom = 10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(38.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(TextSecondary.copy(alpha = 0.45f))
+            )
+        }
+
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
@@ -370,7 +512,7 @@ fun AppDrawerOverlay(
                     onGo = {
                         filtered.firstOrNull()?.let { top ->
                             keyboardController?.hide()
-                            onLaunchApp(top.packageName)
+                            onLaunchApp(top.packageName, null)
                         }
                     }
                 ),
@@ -426,7 +568,7 @@ fun AppDrawerOverlay(
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         if (filtered.isEmpty()) {
             Box(
@@ -440,25 +582,117 @@ fun AppDrawerOverlay(
                 )
             }
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(5),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxSize()
+            val showFastScrub = alphabetIndex.size >= 4
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
             ) {
-                items(filtered, key = { it.packageName }) { app ->
-                    AppIconTile(
-                        app = app,
-                        iconProvider = iconProvider,
-                        iconCacheVersion = iconCacheVersion,
-                        iconShape = iconShape,
-                        badgeCount = notificationCounts[app.packageName] ?: 0,
-                        badgeMode = badgeMode,
-                        iconSize = 46.dp,
-                        onClick = { onLaunchApp(app.packageName) },
-                        onLongClick = { bounds -> onLongPressApp(app, bounds) }
-                    )
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(5),
+                    contentPadding = PaddingValues(
+                        end = if (showFastScrub) 22.dp else 0.dp,
+                        bottom = 24.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(pullToDismissConnection)
+                ) {
+                    items(filtered, key = { it.packageName }) { app ->
+                        AppIconTile(
+                            app = app,
+                            iconProvider = iconProvider,
+                            iconCacheVersion = iconCacheVersion,
+                            iconShape = iconShape,
+                            badgeCount = notificationCounts[app.packageName] ?: 0,
+                            badgeMode = badgeMode,
+                            iconSize = 46.dp,
+                            onClick = { onLaunchApp(app.packageName, null) },
+                            onClickWithBounds = { bounds -> onLaunchApp(app.packageName, bounds) },
+                            onLongClick = { bounds -> onLongPressApp(app, bounds) }
+                        )
+                    }
+                }
+
+                // Right-edge A-Z Fast-Scrub Rail (One UI / Nova / Niagara style)
+                if (showFastScrub) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceEvenly,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .width(22.dp)
+                            .padding(vertical = 8.dp)
+                            .pointerInput(alphabetIndex) {
+                                fun scrubAtY(y: Float) {
+                                    if (size.height <= 0 || alphabetIndex.isEmpty()) return
+                                    val fraction = (y / size.height.toFloat()).coerceIn(0f, 0.9999f)
+                                    val idx = (fraction * alphabetIndex.size).toInt()
+                                        .coerceIn(0, alphabetIndex.lastIndex)
+                                    val (letter, targetGridIndex) = alphabetIndex[idx]
+                                    if (activeScrubLetter != letter) {
+                                        activeScrubLetter = letter
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        coroutineScope.launch {
+                                            gridState.scrollToItem(targetGridIndex)
+                                        }
+                                    }
+                                }
+                                detectVerticalDragGestures(
+                                    onDragStart = { offset -> scrubAtY(offset.y) },
+                                    onVerticalDrag = { change, _ ->
+                                        change.consume()
+                                        scrubAtY(change.position.y)
+                                    },
+                                    onDragEnd = { activeScrubLetter = null },
+                                    onDragCancel = { activeScrubLetter = null }
+                                )
+                            }
+                            .testTag("app_drawer_alphabet_rail")
+                    ) {
+                        alphabetIndex.forEach { (letter, targetIdx) ->
+                            val isSelected = activeScrubLetter == letter
+                            Text(
+                                text = letter.toString(),
+                                fontSize = if (isSelected) 11.sp else 9.5.sp,
+                                lineHeight = 11.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) accent else TextSecondary.copy(alpha = 0.78f),
+                                modifier = Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    coroutineScope.launch { gridState.scrollToItem(targetIdx) }
+                                }
+                            )
+                        }
+                    }
+
+                    // Floating Material You Letter Bubble during thumb scrub
+                    activeScrubLetter?.let { letter ->
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 36.dp)
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(accent)
+                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                                .testTag("app_drawer_scrub_bubble")
+                        ) {
+                            Text(
+                                text = letter.toString(),
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                color = onAccent
+                            )
+                        }
+                    }
                 }
             }
         }

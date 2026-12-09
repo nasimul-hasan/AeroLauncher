@@ -386,11 +386,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun launchShortcut(packageName: String, shortcutId: String, sourceBounds: android.graphics.Rect? = null) {
+    fun launchShortcut(
+        packageName: String,
+        shortcutId: String,
+        sourceBounds: android.graphics.Rect? = null,
+        anchorView: android.view.View? = null
+    ) {
         if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen || _uiState.value.isT9SearchOpen) {
             _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false, isT9SearchOpen = false) }
         }
-        repository.launchShortcut(packageName, shortcutId, sourceBounds)
+        repository.launchShortcut(packageName, shortcutId, sourceBounds, anchorView)
     }
 
     fun pinAppShortcutToHome(shortcut: AppShortcutItem, preferredPage: Int) {
@@ -455,11 +460,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         persistAndEmit(updated, state.dockPackages, "Shortcut removed")
     }
 
-    fun launchApp(packageName: String, sourceBounds: android.graphics.Rect? = null) {
+    fun removeAppFromHome(itemId: String?, packageName: String?, isFromDock: Boolean) {
+        val state = _uiState.value
+        val updatedItems = if (itemId != null) {
+            state.items.filterNot { it.id == itemId }
+        } else {
+            state.items
+        }
+        val updatedDock = if (isFromDock && packageName != null) {
+            state.dockPackages.filterNot { it == packageName }
+        } else {
+            state.dockPackages
+        }
+        if (updatedItems.size != state.items.size || updatedDock.size != state.dockPackages.size) {
+            persistAndEmit(updatedItems, updatedDock, "Removed from Home")
+        }
+    }
+
+    fun launchApp(
+        packageName: String,
+        sourceBounds: android.graphics.Rect? = null,
+        anchorView: android.view.View? = null
+    ) {
         if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen || _uiState.value.isT9SearchOpen) {
             _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false, isT9SearchOpen = false) }
         }
-        repository.launchApp(packageName, sourceBounds)
+        repository.launchApp(packageName, sourceBounds, anchorView)
     }
 
     fun launchAppFloating(packageName: String) {

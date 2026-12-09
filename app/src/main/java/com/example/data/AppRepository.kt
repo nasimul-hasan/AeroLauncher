@@ -1,5 +1,7 @@
 package com.example.data
 
+import android.app.ActivityOptions
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -16,8 +18,10 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
+import android.view.View
 import android.widget.Toast
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -400,12 +404,18 @@ class AppRepository(private val context: Context) {
         }
     }
 
-    fun launchShortcut(packageName: String, shortcutId: String, sourceBounds: Rect? = null): Boolean {
+    fun launchShortcut(
+        packageName: String,
+        shortcutId: String,
+        sourceBounds: Rect? = null,
+        anchorView: View? = null
+    ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return false
         val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
             ?: return false
+        val (screenBounds, opts) = buildClipRevealLaunchOptions(sourceBounds, anchorView)
         return runCatching {
-            launcherApps.startShortcut(packageName, shortcutId, sourceBounds, null, Process.myUserHandle())
+            launcherApps.startShortcut(packageName, shortcutId, screenBounds, opts, Process.myUserHandle())
             true
         }.getOrElse { err ->
             MyBugLog.w("SHORTCUT") { "startShortcut failed pkg=$packageName id=$shortcutId err=${err.message}" }
@@ -468,17 +478,38 @@ class AppRepository(private val context: Context) {
         shortcutIconCache.clear()
     }
 
-    fun launchApp(packageName: String, sourceBounds: Rect? = null): Boolean {
+    fun launchApp(
+        packageName: String,
+        sourceBounds: Rect? = null,
+        anchorView: View? = null
+    ): Boolean {
         return runCatching {
             val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
             val userHandle = Process.myUserHandle()
+            val (screenBounds, opts) = buildClipRevealLaunchOptions(sourceBounds, anchorView)
+
+            // Zero-IPC fast path: reuse cached ComponentName from loadInstalledApps()
+            // instead of calling launcherApps.getActivityList() on the Main thread every tap.
+            val cachedComp = componentMap[packageName]?.let { ComponentName.unflattenFromString(it) }
+            if (launcherApps != null && cachedComp != null) {
+                val started = runCatching {
+                    MyBugLog.d("LAUNCH") {
+                        "startMainActivity(cached) pkg=$packageName cmp=$cachedComp bounds=$screenBounds clip=${opts != null}"
+                    }
+                    launcherApps.startMainActivity(cachedComp, userHandle, screenBounds, opts)
+                    true
+                }.getOrDefault(false)
+                if (started) return true
+            }
+
             val activities = launcherApps?.getActivityList(packageName, userHandle)
             val mainActivity = activities?.firstOrNull()
             if (launcherApps != null && mainActivity != null) {
+                componentMap[packageName] = mainActivity.componentName.flattenToString()
                 MyBugLog.d("LAUNCH") {
-                    "startMainActivity pkg=$packageName cmp=${mainActivity.componentName} bounds=$sourceBounds"
+                    "startMainActivity pkg=$packageName cmp=${mainActivity.componentName} bounds=$screenBounds clip=${opts != null}"
                 }
-                launcherApps.startMainActivity(mainActivity.componentName, userHandle, sourceBounds, null)
+                launcherApps.startMainActivity(mainActivity.componentName, userHandle, screenBounds, opts)
                 return true
             }
             val intent = context.packageManager.getLaunchIntentForPackage(packageName)
@@ -488,17 +519,54 @@ class AppRepository(private val context: Context) {
                 return false
             }
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            if (sourceBounds != null) {
-                intent.sourceBounds = sourceBounds
+            if (screenBounds != null) {
+                intent.sourceBounds = screenBounds
             }
-            MyBugLog.d("LAUNCH") { "startActivity fallback pkg=$packageName bounds=$sourceBounds" }
-            context.startActivity(intent)
+            MyBugLog.d("LAUNCH") { "startActivity fallback pkg=$packageName bounds=$screenBounds" }
+            if (opts != null) {
+                context.startActivity(intent, opts)
+            } else {
+                context.startActivity(intent)
+            }
             true
         }.getOrElse { err ->
             MyBugLog.w("LAUNCH") { "launchApp failed pkg=$packageName err=${err.message}" }
             Toast.makeText(context, "Could not open app", Toast.LENGTH_SHORT).show()
             false
         }
+    }
+
+    /**
+     * Builds Pixel/Lawnchair-style RenderThread ClipReveal launch options anchored to the exact
+     * icon bounds so apps smoothly expand out of the tapped icon instead of flat fade transitions.
+     */
+    private fun buildClipRevealLaunchOptions(
+        localBoundsInView: Rect?,
+        anchorView: View?
+    ): Pair<Rect?, Bundle?> {
+        if (localBoundsInView == null || anchorView == null || !anchorView.isAttachedToWindow) {
+            return localBoundsInView to null
+        }
+        val w = localBoundsInView.width().coerceAtLeast(1)
+        val h = localBoundsInView.height().coerceAtLeast(1)
+        val loc = IntArray(2)
+        anchorView.getLocationOnScreen(loc)
+        val screenRect = Rect(
+            localBoundsInView.left + loc[0],
+            localBoundsInView.top + loc[1],
+            localBoundsInView.right + loc[0],
+            localBoundsInView.bottom + loc[1]
+        )
+        val bundle = runCatching {
+            ActivityOptions.makeClipRevealAnimation(
+                anchorView,
+                localBoundsInView.left,
+                localBoundsInView.top,
+                w,
+                h
+            ).toBundle()
+        }.getOrNull()
+        return screenRect to bundle
     }
 
     fun openAppInfo(packageName: String) {

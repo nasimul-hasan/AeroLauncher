@@ -96,7 +96,7 @@ fun T9SearchOverlay(
     iconCacheVersion: Int = 0,
     iconShape: IconShape = IconShape.REALME_SQUIRCLE,
     onDismiss: () -> Unit,
-    onLaunchApp: (String) -> Unit,
+    onLaunchApp: (String, Rect?) -> Unit,
     onLongPressApp: (AppEntry, Rect?) -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -223,7 +223,7 @@ fun T9SearchOverlay(
                                 results.firstOrNull()?.let { top ->
                                     keyboardController?.hide()
                                     onDismiss()
-                                    onLaunchApp(top.packageName)
+                                    onLaunchApp(top.packageName, null)
                                 }
                             }
                         ),
@@ -374,7 +374,12 @@ fun T9SearchOverlay(
                             onClick = {
                                 keyboardController?.hide()
                                 onDismiss()
-                                onLaunchApp(app.packageName)
+                                onLaunchApp(app.packageName, null)
+                            },
+                            onClickWithBounds = { bounds ->
+                                keyboardController?.hide()
+                                onDismiss()
+                                onLaunchApp(app.packageName, bounds)
                             },
                             onLongClick = { bounds -> onLongPressApp(app, bounds) }
                         )
@@ -442,7 +447,7 @@ fun T9SearchOverlay(
                                 if (query.isNotEmpty() && results.isNotEmpty()) {
                                     val top = results.first()
                                     onDismiss()
-                                    onLaunchApp(top.packageName)
+                                    onLaunchApp(top.packageName, null)
                                 } else {
                                     query += "0"
                                 }

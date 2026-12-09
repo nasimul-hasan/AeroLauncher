@@ -95,6 +95,18 @@ sealed interface DragSourceItem {
 }
 
 /**
+ * Top drag-bar drop actions (Pixel Launcher / Realme UI / Nova Launcher style).
+ */
+enum class DragTopAction {
+    APP_INFO,
+    UNINSTALL,
+    REMOVE_FROM_HOME,
+    REMOVE_SHORTCUT,
+    REMOVE_FOLDER,
+    REMOVE_WIDGET
+}
+
+/**
  * Target drop location under the user's finger during an active drag session.
  */
 @Immutable
@@ -126,6 +138,9 @@ sealed interface DragHoverTarget {
         val targetShortcut: DesktopItem.AppShortcut,
         val isReadyToMerge: Boolean
     ) : DragHoverTarget
+
+    @Immutable
+    data class TopAction(val action: DragTopAction) : DragHoverTarget
 }
 
 /**

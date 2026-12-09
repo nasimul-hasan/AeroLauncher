@@ -172,6 +172,7 @@ class MainActivity : ComponentActivity() {
                     onClearPopupShortcuts = viewModel::clearPopupShortcuts,
                     onPinShortcutToHome = viewModel::pinAppShortcutToHome,
                     onRemovePinnedShortcut = viewModel::removePinnedShortcut,
+                    onRemoveAppFromHome = viewModel::removeAppFromHome,
                     onLaunchAppFloating = viewModel::launchAppFloating,
                     onOpenAppInfo = viewModel::openAppInfo,
                     onUninstallApp = viewModel::uninstallApp,
