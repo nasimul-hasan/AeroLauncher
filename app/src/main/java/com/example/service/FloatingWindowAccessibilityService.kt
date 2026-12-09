@@ -63,15 +63,32 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
     private var releasePillCard: LinearLayout? = null
     private var previewDotView: View? = null
     private var isArmed: Boolean = false
+    private var isTouchActive: Boolean = false
     private var isAutomationRunning: Boolean = false
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        settings = storage.loadSettings()
         when (key) {
+            LauncherStorage.KEY_LAYOUT_JSON,
+            LauncherStorage.KEY_FLOAT_TARGET_PKG,
+            LauncherStorage.KEY_PREFS_VERSION,
+            LauncherStorage.KEY_APP_DRAWER,
+            LauncherStorage.KEY_CLOCK_HEADER,
+            LauncherStorage.KEY_SHOW_STATUS_BAR,
+            LauncherStorage.KEY_SHOW_NAV_BAR,
+            LauncherStorage.KEY_SHOW_HOME_LABELS,
+            LauncherStorage.KEY_LOCK_DESKTOP,
+            LauncherStorage.KEY_SWIPE_DOWN_NOTIF,
+            LauncherStorage.KEY_DOUBLE_TAP_LOCK,
+            LauncherStorage.KEY_HIDDEN_APPS -> {
+                // Layout/desktop-only prefs never affect the in-app floating handle overlay
+                return@OnSharedPreferenceChangeListener
+            }
             LauncherStorage.KEY_PREVIEW_TAP_TRIGGER -> {
+                settings = storage.loadSettings()
                 mainHandler.post { showLivePreviewTapDot() }
             }
             LauncherStorage.KEY_FLOAT_LAUNCH_TRIGGER -> {
+                settings = storage.loadSettings()
                 val targetPkg = storage.getFloatTargetPackage()
                 if (!targetPkg.isNullOrBlank()) {
                     mainHandler.post { triggerNativeFloatAfterHomeLaunch(targetPkg) }
@@ -86,6 +103,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
                 }
             }
             else -> {
+                settings = storage.loadSettings()
                 mainHandler.post { updateHandleVisibility(forceRecreate = true) }
             }
         }
@@ -93,6 +111,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        activeInstance = this
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         storage = LauncherStorage(this)
         settings = storage.loadSettings()
@@ -120,10 +139,11 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || isAutomationRunning) return
+        if (event == null || isAutomationRunning || isTouchActive) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val eventPkg = event.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
-            onForegroundPackageEvent(eventPkg)
+            val eventClass = event.className?.toString().orEmpty()
+            onForegroundPackageEvent(eventPkg, eventClass)
         }
     }
 
@@ -142,6 +162,9 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
     }
 
     private fun cleanup() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         if (::storage.isInitialized) {
             storage.prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
         }
@@ -149,13 +172,43 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
         hideAllOverlays()
     }
 
+    private fun onHomeActivityVisibilityChanged(isHomeVisible: Boolean) {
+        if (isAutomationRunning || isTouchActive) return
+        if (isHomeVisible) {
+            if (currentForegroundApp != null) {
+                MyBugLog.d("A11Y_FLOAT") { "MainActivity resumed -> hiding floating handle" }
+                currentForegroundApp = null
+                updateHandleVisibility(forceRecreate = false)
+            }
+        }
+    }
+
     /**
      * Fast, zero-IPC foreground package transition handler.
-     * Avoids calling getWindows()/rootInActiveWindow or WindowManager.removeView() during app close
-     * animations so Realme UI / ColorOS closing transitions never hitch or pause.
+     * Critically ignores our own overlay window events (FrameLayout/LinearLayout belonging to
+     * packageName) so attaching or showing the floating handle NEVER triggers a fake "HOME"
+     * transition that makes the bar blink or auto-hide!
      */
-    private fun onForegroundPackageEvent(detectedAppPkg: String) {
-        if (isTransientOverlayPackage(detectedAppPkg)) return
+    private fun onForegroundPackageEvent(detectedAppPkg: String, eventClass: String = "") {
+        if (isTransientOverlayPackage(detectedAppPkg, eventClass)) return
+
+        // CRITICAL FIX: Our own floating handle bar & release pill belong to `packageName`
+        // and emit TYPE_WINDOW_STATE_CHANGED with className="android.widget.FrameLayout" whenever
+        // they appear or become VISIBLE. Only treat `packageName` as Home when it is actually
+        // MainActivity (or MainActivity is currently resumed)!
+        if (detectedAppPkg == packageName) {
+            val isRealHomeActivity = isHomeActivityVisible ||
+                eventClass.contains("MainActivity", ignoreCase = true)
+            if (!isRealHomeActivity) {
+                return
+            }
+            if (currentForegroundApp != null) {
+                MyBugLog.d("A11Y_FLOAT") { "Foreground -> HOME ($detectedAppPkg/$eventClass) from $currentForegroundApp" }
+                currentForegroundApp = null
+                updateHandleVisibility(forceRecreate = false)
+            }
+            return
+        }
 
         if (isHomeOrRecentsPackage(detectedAppPkg)) {
             if (currentForegroundApp != null) {
@@ -167,7 +220,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
         }
 
         if (currentForegroundApp != detectedAppPkg) {
-            MyBugLog.d("A11Y_FLOAT") { "Foreground -> APP ($detectedAppPkg)" }
+            MyBugLog.d("A11Y_FLOAT") { "Foreground -> APP ($detectedAppPkg class=$eventClass)" }
             currentForegroundApp = detectedAppPkg
             updateHandleVisibility(forceRecreate = false)
         }
@@ -177,22 +230,36 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
         val root = runCatching { rootInActiveWindow }.getOrNull() ?: return
         try {
             val pkg = root.packageName?.toString()
+            val cls = root.className?.toString().orEmpty()
             if (!pkg.isNullOrBlank()) {
-                onForegroundPackageEvent(pkg)
+                onForegroundPackageEvent(pkg, cls)
             }
         } finally {
             safeRecycleNode(root)
         }
     }
 
-    private fun isTransientOverlayPackage(pkg: String): Boolean {
-        if (pkg == "com.android.systemui" || pkg == "android") return true
+    private fun isTransientOverlayPackage(pkg: String, eventClass: String): Boolean {
+        if (pkg == "com.android.systemui" ||
+            pkg == "android" ||
+            pkg == "com.oplus.smartsidebar" ||
+            pkg == "com.coloros.floatassistant" ||
+            pkg == "com.oplus.exsystemservice" ||
+            pkg == "com.oplus.gesture" ||
+            pkg == "com.oplus.screenshot" ||
+            pkg == "com.google.android.permissioncontroller" ||
+            pkg == "com.android.permissioncontroller"
+        ) return true
+        if (eventClass.endsWith(".Toast") ||
+            eventClass.contains("PopupWindow") ||
+            eventClass.contains("InputMethod")
+        ) return true
         return pkg in cachedImePackages
     }
 
     private fun isHomeOrRecentsPackage(pkg: String): Boolean {
-        if (pkg == packageName || pkg == "com.android.launcher" || pkg == "com.coloros.launcher") return true
-        return pkg in cachedHomePackages
+        if (pkg == "com.android.launcher" || pkg == "com.coloros.launcher") return true
+        return pkg != packageName && pkg in cachedHomePackages
     }
 
     private fun updateHandleVisibility(forceRecreate: Boolean) {
@@ -206,7 +273,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
             removeHandleView()
         }
 
-        val shouldBeInteractive = currentForegroundApp != null && !isAutomationRunning
+        val shouldBeInteractive = currentForegroundApp != null && !isAutomationRunning && !isHomeActivityVisible
         if (shouldBeInteractive) {
             if (handleView == null) {
                 attachHandleView()
@@ -349,6 +416,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
         container.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    isTouchActive = true
                     startX = event.rawX
                     startY = event.rawY
                     isArmed = false
@@ -384,6 +452,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val shouldLaunch = event.actionMasked == MotionEvent.ACTION_UP && isArmed
                     isArmed = false
+                    isTouchActive = false
                     removeReleasePillView()
                     if (shouldLaunch) {
                         triggerFloatingWindowForCurrentApp()
@@ -704,6 +773,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
             return clickNodeOrClickableParent(best)
         } finally {
             visited.forEach { safeRecycleNode(it) }
+            roots.forEach { root -> if (root !in visited) safeRecycleNode(root) }
         }
     }
 
@@ -730,6 +800,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
             return false
         } finally {
             visited.forEach { safeRecycleNode(it) }
+            roots.forEach { root -> if (root !in visited) safeRecycleNode(root) }
         }
     }
 
@@ -880,5 +951,17 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
     companion object {
         private const val MAX_A11Y_TRAVERSE_DEPTH = 18
         private const val MAX_A11Y_TRAVERSE_NODES = 250
+
+        @Volatile
+        private var isHomeActivityVisible: Boolean = false
+
+        @Volatile
+        private var activeInstance: FloatingWindowAccessibilityService? = null
+
+        fun notifyHomeVisibility(visible: Boolean) {
+            isHomeActivityVisible = visible
+            val svc = activeInstance ?: return
+            svc.mainHandler.post { svc.onHomeActivityVisibilityChanged(visible) }
+        }
     }
 }

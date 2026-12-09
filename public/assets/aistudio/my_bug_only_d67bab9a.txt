@@ -1,0 +1,73 @@
+6014:12-09 16:37:44.088 D/MY_BUG  (25719): [LAUNCH] startMainActivity pkg=org.telegram.messenger cmp=ComponentInfo{org.telegram.messenger/org.telegram.messenger.DefaultIcon} bounds=Rect(25, 1140 - 231, 1480)
+6068:12-09 16:37:44.107 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onPause
+6166:12-09 16:37:44.150 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onWindowFocusChanged hasFocus=false (+756ms from onStart)
+6349:12-09 16:37:44.284 D/MY_BUG  (25719): [A11Y_FLOAT] Foreground -> APP (org.telegram.messenger)
+7447:12-09 16:37:44.929 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onStop heap=10MB/15MB(max=384MB)
+7450:12-09 16:37:44.931 D/MY_BUG  (25719): [WIDGET] ResetSafeWidgetHost.stopListening() ok
+8942:12-09 16:37:46.179 D/MY_BUG  (25719): [A11Y_FLOAT] Foreground -> APP (com.google.android.permissioncontroller)
+8998:12-09 16:37:46.537 D/MY_BUG  (25719): [A11Y_FLOAT] runTurboRecentsAutoFloat useHomeFirst=true animOff=true
+9157:12-09 16:37:46.577 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onStart animScale(w=0.0,t=0.0,a=0.0) heap=10MB/15MB(max=384MB)
+9158:12-09 16:37:46.578 D/MY_BUG  (25719): [WIDGET] ResetSafeWidgetHost.startListening() ok
+9168:12-09 16:37:46.580 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onNewIntent action=android.intent.action.MAIN isHome=true alreadyOnHome=false
+9174:12-09 16:37:46.581 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onResume (+4ms from onStart)
+9180:12-09 16:37:46.595 D/MY_BUG  (25719): [HOME_RETURN] Choreographer Frame1 after onStart took 18ms
+9196:12-09 16:37:46.607 D/MY_BUG  (25719): [HOME_RETURN] preDraw after onStart took 30ms
+9208:12-09 16:37:46.650 D/MY_BUG  (25719): [HOME_RETURN] Choreographer Frame2 after onStart took 73ms (delta=55ms)
+9248:12-09 16:37:46.671 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onWindowFocusChanged hasFocus=true (+94ms from onStart)
+9379:12-09 16:37:46.705 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onPause
+9428:12-09 16:37:46.717 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onWindowFocusChanged hasFocus=false (+140ms from onStart)
+9642:12-09 16:37:46.867 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onStop heap=10MB/15MB(max=384MB)
+9643:12-09 16:37:46.868 D/MY_BUG  (25719): [WIDGET] ResetSafeWidgetHost.stopListening() ok
+9732:12-09 16:37:47.125 D/MY_BUG  (25719): [A11Y_FLOAT] Clicked Recents 3-dot node at 220ms
+9744:12-09 16:37:47.215 D/MY_BUG  (25719): [A11Y_FLOAT] Clicked Floating Window menu item on attempt=0
+9807:12-09 16:37:47.230 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onStart animScale(w=0.0,t=0.0,a=0.0) heap=10MB/15MB(max=384MB)
+9810:12-09 16:37:47.231 D/MY_BUG  (25719): [WIDGET] ResetSafeWidgetHost.startListening() ok
+9824:12-09 16:37:47.233 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onResume (+4ms from onStart)
+9834:12-09 16:37:47.238 D/MY_BUG  (25719): [HOME_RETURN] Choreographer Frame1 after onStart took 9ms
+9967:12-09 16:37:47.295 D/MY_BUG  (25719): [HOME_RETURN] preDraw after onStart took 66ms
+10032:12-09 16:37:47.361 D/MY_BUG  (25719): [HOME_RETURN] Choreographer Frame2 after onStart took 132ms (delta=123ms)
+10044:12-09 16:37:47.376 D/MY_BUG  (25719): [A11Y_FLOAT] Foreground -> HOME/RECENTS (com.android.launcher) from com.google.android.permissioncontroller
+10238:12-09 16:37:47.600 D/MY_BUG  (25719): [A11Y_FLOAT] Foreground -> APP (org.telegram.messenger)
+11160:12-09 16:37:47.921 D/MY_BUG  (25719): [A11Y_FLOAT] Foreground -> HOME/RECENTS (com.aistudio.aerolauncher.qvxkmt) from org.telegram.messenger
+11430:12-09 16:37:50.092 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onWindowFocusChanged hasFocus=true (+2863ms from onStart)
+11765:12-09 16:37:51.669 D/MY_BUG  (25719): [PAGER] currentPage=1 pageCount=3 dragging=false
+11910:12-09 16:37:52.193 D/MY_BUG  (25719): [PAGER] currentPage=2 pageCount=3 dragging=false
+12251:12-09 16:37:55.540 D/MY_BUG  (25719): [DRAG] Tile longPress pointer=190 local=(134,175)
+12321:12-09 16:37:56.244 D/MY_BUG  (25719): [FLOAT] launchAppFloating pkg=org.telegram.messenger mode=SMART_RECENTS accessibilityReady=true
+12322:12-09 16:37:56.245 D/MY_BUG  (25719): [LAUNCH] startMainActivity pkg=org.telegram.messenger cmp=ComponentInfo{org.telegram.messenger/org.telegram.messenger.DefaultIcon} bounds=null
+12355:12-09 16:37:56.267 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onPause
+12486:12-09 16:37:56.306 D/MY_BUG  (25719): [A11Y_FLOAT] triggerNativeFloatAfterHomeLaunch pkg=org.telegram.messenger animOff=true delay=260ms
+12501:12-09 16:37:56.337 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onWindowFocusChanged hasFocus=false (+9109ms from onStart)
+12585:12-09 16:37:56.401 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onStop heap=13MB/15MB(max=384MB)
+12586:12-09 16:37:56.403 D/MY_BUG  (25719): [WIDGET] ResetSafeWidgetHost.stopListening() ok
+12608:12-09 16:37:56.567 D/MY_BUG  (25719): [A11Y_FLOAT] runTurboRecentsAutoFloat useHomeFirst=true animOff=true
+12745:12-09 16:37:56.607 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onStart animScale(w=0.0,t=0.0,a=0.0) heap=13MB/15MB(max=384MB)
+12754:12-09 16:37:56.609 D/MY_BUG  (25719): [WIDGET] ResetSafeWidgetHost.startListening() ok
+12757:12-09 16:37:56.609 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onNewIntent action=android.intent.action.MAIN isHome=true alreadyOnHome=false
+12758:12-09 16:37:56.609 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onResume (+3ms from onStart)
+12772:12-09 16:37:56.619 D/MY_BUG  (25719): [HOME_RETURN] Choreographer Frame1 after onStart took 12ms
+12784:12-09 16:37:56.633 D/MY_BUG  (25719): [HOME_RETURN] preDraw after onStart took 26ms
+12795:12-09 16:37:56.676 D/MY_BUG  (25719): [HOME_RETURN] Choreographer Frame2 after onStart took 69ms (delta=57ms)
+12848:12-09 16:37:56.702 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onWindowFocusChanged hasFocus=true (+95ms from onStart)
+13011:12-09 16:37:56.749 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onPause
+13243:12-09 16:37:56.875 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onStop heap=13MB/15MB(max=384MB)
+13244:12-09 16:37:56.876 D/MY_BUG  (25719): [WIDGET] ResetSafeWidgetHost.stopListening() ok
+13251:12-09 16:37:56.878 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onWindowFocusChanged hasFocus=false (+271ms from onStart)
+13295:12-09 16:37:57.106 D/MY_BUG  (25719): [A11Y_FLOAT] Clicked Recents 3-dot node at 220ms
+13302:12-09 16:37:57.193 D/MY_BUG  (25719): [A11Y_FLOAT] Clicked Floating Window menu item on attempt=0
+13365:12-09 16:37:57.203 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onStart animScale(w=0.0,t=0.0,a=0.0) heap=14MB/15MB(max=384MB)
+13370:12-09 16:37:57.204 D/MY_BUG  (25719): [WIDGET] ResetSafeWidgetHost.startListening() ok
+13372:12-09 16:37:57.204 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onResume (+1ms from onStart)
+13385:12-09 16:37:57.221 D/MY_BUG  (25719): [HOME_RETURN] Choreographer Frame1 after onStart took 18ms
+13544:12-09 16:37:57.274 D/MY_BUG  (25719): [HOME_RETURN] preDraw after onStart took 71ms
+13621:12-09 16:37:57.319 D/MY_BUG  (25719): [HOME_RETURN] Choreographer Frame2 after onStart took 116ms (delta=98ms)
+13661:12-09 16:37:57.393 D/MY_BUG  (25719): [A11Y_FLOAT] Foreground -> HOME/RECENTS (com.android.launcher) from org.telegram.messenger
+13781:12-09 16:37:57.545 D/MY_BUG  (25719): [A11Y_FLOAT] Foreground -> APP (org.telegram.messenger)
+14566:12-09 16:37:57.816 D/MY_BUG  (25719): [A11Y_FLOAT] Foreground -> HOME/RECENTS (com.aistudio.aerolauncher.qvxkmt) from org.telegram.messenger
+14922:12-09 16:37:59.412 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onWindowFocusChanged hasFocus=true (+2209ms from onStart)
+15134:12-09 16:37:59.951 D/MY_BUG  (25719): [LAUNCH] startMainActivity pkg=app.remote.adb cmp=ComponentInfo{app.remote.adb/app.remote.adb.views.MainActivity} bounds=Rect(231, 460 - 437, 800)
+15184:12-09 16:37:59.978 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onPause
+15275:12-09 16:37:59.996 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onWindowFocusChanged hasFocus=false (+2793ms from onStart)
+15500:12-09 16:38:00.081 D/MY_BUG  (25719): [LIFECYCLE] MainActivity.onStop heap=14MB/15MB(max=384MB)
+15505:12-09 16:38:00.085 D/MY_BUG  (25719): [WIDGET] ResetSafeWidgetHost.stopListening() ok
+15640:12-09 16:38:00.263 D/MY_BUG  (25719): [A11Y_FLOAT] Foreground -> APP (app.remote.adb)

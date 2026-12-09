@@ -79,23 +79,17 @@ private fun DarkRoundedPopupCard(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     var isClosing by remember { mutableStateOf(false) }
-    val requestDismiss = remember(onDismiss, context) {
+    val requestDismiss = remember(onDismiss) {
         {
-            if (TransitionTiming.areSystemAnimationsDisabled(context)) {
-                onDismiss()
-            } else if (!isClosing) {
-                isClosing = true
-            }
+            if (!isClosing) isClosing = true
         }
     }
     androidx.activity.compose.BackHandler(onBack = requestDismiss)
 
-    val springProgressState = rememberSpringProgress(
+    val springProgressState = rememberFastOverlayProgress(
         targetValue = if (isClosing) 0f else 1f,
-        initialValue = 0f,
-        stiffnessOmega = if (isClosing) 70f else 58f,
+        stiffness = if (isClosing) 4200f else 2600f,
         onSettled = { settled ->
             if (isClosing && settled <= 0.01f) {
                 onDismiss()
@@ -356,6 +350,7 @@ fun FolderContextMenuDialog(
 @Composable
 fun DesktopContextMenuDialog(
     onDismiss: () -> Unit,
+    onOpenT9Search: () -> Unit = {},
     onOpenWidgets: () -> Unit,
     onCreateFolder: () -> Unit,
     onChangeWallpaper: () -> Unit,
@@ -368,9 +363,16 @@ fun DesktopContextMenuDialog(
         onDismiss = onDismiss
     ) {
         PopupActionRow(
+            icon = Icons.Default.Search,
+            label = "Quick T9 App Search",
+            tint = SkyAccent,
+            testTag = "desktop_menu_t9_search",
+            onClick = onOpenT9Search
+        )
+        PopupActionRow(
             icon = AeroIcons.Widgets,
             label = "Widgets",
-            tint = SkyAccent,
+            tint = TextPrimary,
             testTag = "desktop_menu_widgets",
             onClick = onOpenWidgets
         )

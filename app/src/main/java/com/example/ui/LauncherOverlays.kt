@@ -84,23 +84,17 @@ fun ExpandedFolderOverlay(
     onManageAppsClick: () -> Unit,
     onToggleLargeClick: () -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     var isClosing by remember(folder.id) { mutableStateOf(false) }
-    val requestDismiss = remember(folder.id, onDismiss, context) {
+    val requestDismiss = remember(folder.id, onDismiss) {
         {
-            if (TransitionTiming.areSystemAnimationsDisabled(context)) {
-                onDismiss()
-            } else if (!isClosing) {
-                isClosing = true
-            }
+            if (!isClosing) isClosing = true
         }
     }
     BackHandler(onBack = requestDismiss)
 
-    val springProgressState = rememberSpringProgress(
+    val springProgressState = rememberFastOverlayProgress(
         targetValue = if (isClosing) 0f else 1f,
-        initialValue = 0f,
-        stiffnessOmega = if (isClosing) 52f else 42f,
+        stiffness = if (isClosing) 2600f else 1800f,
         onSettled = { settled ->
             if (isClosing && settled <= 0.01f) {
                 onDismiss()
@@ -176,11 +170,11 @@ fun ExpandedFolderOverlay(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     IconButton(
                         onClick = onToggleLargeClick,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(ObsidianCard)
                             .testTag("expanded_folder_toggle_size")
@@ -195,7 +189,7 @@ fun ExpandedFolderOverlay(
                     IconButton(
                         onClick = onManageAppsClick,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(ObsidianCard)
                             .testTag("expanded_folder_manage_apps")
@@ -274,19 +268,15 @@ fun AppDrawerOverlay(
     iconProvider: (String) -> ImageBitmap?,
     iconCacheVersion: Int = 0,
     onQueryChange: (String) -> Unit,
+    onOpenT9Search: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onLaunchApp: (String) -> Unit,
     onLongPressApp: (AppEntry) -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     var isClosing by remember { mutableStateOf(false) }
-    val requestDismiss = remember(onDismiss, context) {
+    val requestDismiss = remember(onDismiss) {
         {
-            if (TransitionTiming.areSystemAnimationsDisabled(context)) {
-                onDismiss()
-            } else if (!isClosing) {
-                isClosing = true
-            }
+            if (!isClosing) isClosing = true
         }
     }
     BackHandler(onBack = requestDismiss)
@@ -299,10 +289,9 @@ fun AppDrawerOverlay(
         }
     }
 
-    val springProgressState = rememberSpringProgress(
+    val springProgressState = rememberFastOverlayProgress(
         targetValue = if (isClosing) 0f else 1f,
-        initialValue = 0f,
-        stiffnessOmega = if (isClosing) 50f else 40f,
+        stiffness = if (isClosing) 2400f else 1700f,
         onSettled = { settled ->
             if (isClosing && settled <= 0.01f) {
                 onDismiss()
@@ -367,6 +356,28 @@ fun AppDrawerOverlay(
                     .weight(1f)
                     .testTag("app_drawer_search_input")
             )
+            if (onOpenT9Search != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(SkyAccent.copy(alpha = 0.16f))
+                        .border(1.dp, SkyAccent.copy(alpha = 0.45f), CircleShape)
+                        .clickable {
+                            onDismiss()
+                            onOpenT9Search()
+                        }
+                        .testTag("app_drawer_t9_button")
+                ) {
+                    Text(
+                        text = "T9",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = SkyAccent
+                    )
+                }
+            }
             Spacer(modifier = Modifier.width(8.dp))
             IconButton(
                 onClick = requestDismiss,

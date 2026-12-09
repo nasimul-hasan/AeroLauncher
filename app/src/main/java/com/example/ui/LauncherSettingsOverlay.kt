@@ -121,21 +121,16 @@ fun LauncherSettingsOverlay(
 ) {
     val context = LocalContext.current
     var isClosing by remember { mutableStateOf(false) }
-    val requestDismiss = remember(onDismiss, context) {
+    val requestDismiss = remember(onDismiss) {
         {
-            if (TransitionTiming.areSystemAnimationsDisabled(context)) {
-                onDismiss()
-            } else if (!isClosing) {
-                isClosing = true
-            }
+            if (!isClosing) isClosing = true
         }
     }
     BackHandler(onBack = requestDismiss)
 
-    val springProgressState = rememberSpringProgress(
+    val springProgressState = rememberFastOverlayProgress(
         targetValue = if (isClosing) 0f else 1f,
-        initialValue = 0f,
-        stiffnessOmega = if (isClosing) 50f else 40f,
+        stiffness = if (isClosing) 2400f else 1600f,
         onSettled = { settled ->
             if (isClosing && settled <= 0.01f) {
                 onDismiss()

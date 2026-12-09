@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Copy exact window configuration from forkyhome-launcher:
-         android:windowAnimationStyle = @null prevents ColorOS / Realme UI WindowManager from
-         freezing or bouncing back when "Remove animations" (0x animation scale) is enabled! -->
+    <!-- Clean native Wallpaper theme: lets Android's 0.5x / 1x system window transitions
+         play naturally on app launch and Home return without abrupt cutoffs. -->
     <style name="Theme.AeroLauncher" parent="android:Theme.DeviceDefault.Wallpaper.NoTitleBar">
         <item name="android:windowShowWallpaper">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowAnimationStyle">@null</item>
         <item name="android:colorBackgroundCacheHint">@null</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

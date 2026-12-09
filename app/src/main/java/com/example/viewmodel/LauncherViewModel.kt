@@ -17,6 +17,7 @@ import com.example.data.LauncherStorage
 import com.example.data.MAX_DOCK_APPS
 import com.example.data.PersistedLayout
 import com.example.data.SystemPermissionStatus
+import com.example.data.T9AppIndex
 import com.example.service.FreeformLauncher
 import com.example.util.MyBugLog
 import java.util.concurrent.ConcurrentHashMap
@@ -28,6 +29,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 @Immutable
@@ -35,6 +38,7 @@ data class LauncherUiState(
     val isLoading: Boolean = true,
     val installedApps: List<AppEntry> = emptyList(),
     val appMap: Map<String, AppEntry> = emptyMap(),
+    val t9Index: T9AppIndex = T9AppIndex.EMPTY,
     val items: List<DesktopItem> = emptyList(),
     val dockPackages: List<String> = emptyList(),
     val pageCount: Int = 1,
@@ -43,6 +47,7 @@ data class LauncherUiState(
     val permissionStatus: SystemPermissionStatus = SystemPermissionStatus(),
     val expandedFolderId: String? = null,
     val isDrawerOpen: Boolean = false,
+    val isT9SearchOpen: Boolean = false,
     val isSettingsOpen: Boolean = false,
     val drawerQuery: String = "",
     val statusToast: String? = null
@@ -61,8 +66,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val pendingIconPackages = ConcurrentHashMap.newKeySet<String>()
     private var iconBatchJob: Job? = null
     private var backgroundWarmJob: Job? = null
+    private val persistMutex = Mutex()
 
     init {
+        refreshAll()
+    }
+
+    /**
+     * Called by LauncherApps.Callback when packages are added/updated/removed.
+     * Invalidates stale icons for updated packages before refreshing the desktop & T9 index.
+     */
+    fun onPackagesChanged(changedPackages: Collection<String>) {
+        changedPackages.forEach { pkg -> repository.invalidateIcon(pkg) }
         refreshAll()
     }
 
@@ -74,6 +89,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val apps = withContext(Dispatchers.IO) { repository.loadInstalledApps() }
             val appMap = apps.associateBy { it.packageName }
             val visibleApps = apps.filterNot { it.packageName in settings.hiddenApps }
+            val t9Index = withContext(Dispatchers.Default) { T9AppIndex.build(visibleApps) }
             val layout = withContext(Dispatchers.IO) {
                 val saved = storage.loadLayout()
                 val reconciled = if (saved == null) {
@@ -91,7 +107,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         appDrawerEnabled = settings.appDrawerEnabled
                     )
                 }
-                storage.saveLayout(reconciled)
+                persistMutex.withLock { storage.saveLayout(reconciled) }
                 reconciled
             }
 
@@ -110,6 +126,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     isLoading = false,
                     installedApps = apps,
                     appMap = appMap,
+                    t9Index = t9Index,
                     items = layout.items,
                     dockPackages = layout.dockPackages,
                     pageCount = layout.pageCount,
@@ -119,13 +136,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 )
             }
 
-            // Gently pre-warm ALL remaining desktop pages + installed apps ONCE in small chunks
-            // on Dispatchers.Default so subsequent page swipes NEVER decode a single icon!
+            // Gently pre-warm ONLY visible remaining desktop pages + drawer apps ONCE in small chunks
+            // on Dispatchers.Default (skips hidden apps to save RAM) so page swipes decode ZERO icons!
             backgroundWarmJob = viewModelScope.launch(Dispatchers.Default) {
                 val remainingDesktopPages = (1 until layout.pageCount).toSet()
                 val remainingDesktopPkgs = collectPackagesForPages(layout.items, emptyList(), remainingDesktopPages)
-                    .filterNot { it in priorityPackages || repository.getCachedIcon(it) != null }
-                val drawerOnlyPkgs = apps.asSequence()
+                    .filterNot { it in priorityPackages || it in settings.hiddenApps || repository.getCachedIcon(it) != null }
+                val drawerOnlyPkgs = visibleApps.asSequence()
                     .map { it.packageName }
                     .filterNot { it in priorityPackages || it in remainingDesktopPkgs || repository.getCachedIcon(it) != null }
                     .toList()
@@ -227,11 +244,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun closeOverlaysIfOpen() {
         val cur = _uiState.value
-        if (cur.expandedFolderId != null || cur.isDrawerOpen || cur.isSettingsOpen) {
+        if (cur.expandedFolderId != null || cur.isDrawerOpen || cur.isT9SearchOpen || cur.isSettingsOpen) {
             _uiState.update {
                 it.copy(
                     expandedFolderId = null,
                     isDrawerOpen = false,
+                    isT9SearchOpen = false,
                     isSettingsOpen = false,
                     drawerQuery = ""
                 )
@@ -271,15 +289,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun launchApp(packageName: String, sourceBounds: android.graphics.Rect? = null) {
-        if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen) {
-            _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false) }
+        if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen || _uiState.value.isT9SearchOpen) {
+            _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false, isT9SearchOpen = false) }
         }
         repository.launchApp(packageName, sourceBounds)
     }
 
     fun launchAppFloating(packageName: String) {
-        if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen) {
-            _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false) }
+        if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen || _uiState.value.isT9SearchOpen) {
+            _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false, isT9SearchOpen = false) }
         }
         val state = _uiState.value
         val accessibilityReady = FreeformLauncher.isAccessibilityServiceEnabled(appContext)
@@ -323,7 +341,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _uiState.update {
                 it.copy(
                     isDrawerOpen = open,
+                    isT9SearchOpen = if (open) false else it.isT9SearchOpen,
                     drawerQuery = if (!open) "" else it.drawerQuery
+                )
+            }
+        }
+    }
+
+    fun setT9SearchOpen(open: Boolean) {
+        if (_uiState.value.isT9SearchOpen != open) {
+            _uiState.update {
+                it.copy(
+                    isT9SearchOpen = open,
+                    isDrawerOpen = if (open) false else it.isDrawerOpen
                 )
             }
         }
@@ -648,7 +678,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) {
         val oldState = _uiState.value
         val newSettings = transform(oldState.settings)
-        storage.saveSettings(newSettings)
+        persistSettingsAsync(newSettings)
 
         val needsReconcile = oldState.settings.showClockHeader != newSettings.showClockHeader ||
             oldState.settings.appDrawerEnabled != newSettings.appDrawerEnabled ||
@@ -663,10 +693,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 showClockHeader = newSettings.showClockHeader,
                 appDrawerEnabled = newSettings.appDrawerEnabled
             )
-            storage.saveLayout(reconciled)
+            persistLayoutAsync(reconciled)
+            val updatedT9 = if (oldState.settings.hiddenApps != newSettings.hiddenApps) {
+                T9AppIndex.build(visibleApps)
+            } else {
+                oldState.t9Index
+            }
             _uiState.update {
                 it.copy(
                     settings = newSettings,
+                    t9Index = updatedT9,
                     items = reconciled.items,
                     dockPackages = reconciled.dockPackages,
                     pageCount = reconciled.pageCount,
@@ -758,10 +794,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             showClockHeader = settings.showClockHeader,
             appDrawerEnabled = settings.appDrawerEnabled
         )
-        storage.saveLayout(reconciled)
+        persistLayoutAsync(reconciled)
         _uiState.update {
             it.copy(
                 settings = settings,
+                t9Index = T9AppIndex.build(visibleApps),
                 items = reconciled.items,
                 dockPackages = reconciled.dockPackages,
                 pageCount = reconciled.pageCount,
@@ -773,7 +810,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun resetLayoutToDefault() {
         val state = _uiState.value
-        storage.clearLayout()
         val visibleApps = state.installedApps.filterNot { it.packageName in state.settings.hiddenApps }
         val defaultDock = repository.pickDefaultDockApps(visibleApps)
         val fresh = GridPacker.packInitialApps(
@@ -781,7 +817,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             dockPackages = defaultDock,
             showClockHeader = state.settings.showClockHeader
         )
-        storage.saveLayout(fresh)
+        viewModelScope.launch(Dispatchers.IO) {
+            persistMutex.withLock {
+                storage.clearLayout()
+                storage.saveLayout(fresh)
+            }
+        }
         _uiState.update {
             it.copy(
                 items = fresh.items,
@@ -804,6 +845,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun persistLayoutAsync(layout: PersistedLayout) {
+        viewModelScope.launch(Dispatchers.IO) {
+            persistMutex.withLock { storage.saveLayout(layout) }
+        }
+    }
+
+    private fun persistSettingsAsync(settings: LauncherSettings) {
+        viewModelScope.launch(Dispatchers.IO) {
+            persistMutex.withLock { storage.saveSettings(settings) }
+        }
+    }
+
     private fun persistAndEmit(
         items: List<DesktopItem>,
         dockPackages: List<String>,
@@ -811,7 +864,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     ) {
         val pageCount = GridPacker.computePageCount(items)
         val layout = PersistedLayout(items, dockPackages, pageCount)
-        storage.saveLayout(layout)
+        persistLayoutAsync(layout)
         _uiState.update {
             it.copy(
                 items = items,

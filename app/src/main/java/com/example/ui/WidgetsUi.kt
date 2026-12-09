@@ -478,36 +478,36 @@ fun TrebuchetWidgetResizeFrame(
                 if (canReconfigure) {
                     IconButton(
                         onClick = onReconfigure,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             Icons.Default.Settings,
                             contentDescription = "Configure Widget",
                             tint = TextPrimary,
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
                 IconButton(
                     onClick = onRemove,
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         Icons.Default.Delete,
                         contentDescription = "Remove Widget",
                         tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         Icons.Default.Check,
                         contentDescription = "Done",
                         tint = SkyAccent,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -558,6 +558,7 @@ private fun Drawable.toAspectFitBitmap(maxSidePx: Int = 280): ImageBitmap {
 @Composable
 fun WidgetPickerSheet(
     controller: WidgetController,
+    iconProvider: ((String) -> ImageBitmap?)? = null,
     onPick: (AppWidgetProviderInfo) -> Unit,
     onDismiss: () -> Unit,
     initialPackageFilter: String? = null,
@@ -635,7 +636,12 @@ fun WidgetPickerSheet(
         ) {
             items(filteredGroups, key = { it.pkg }) { group ->
                 val isExpanded = query.isNotBlank() || expandedPkg == group.pkg
-                val appIcon by produceState<ImageBitmap?>(null, group.pkg) {
+                val cachedIcon = remember(group.pkg, iconProvider) { iconProvider?.invoke(group.pkg) }
+                val appIcon by produceState<ImageBitmap?>(cachedIcon, group.pkg, cachedIcon) {
+                    if (cachedIcon != null) {
+                        value = cachedIcon
+                        return@produceState
+                    }
                     value = withContext(Dispatchers.IO) {
                         runCatching {
                             ctx.packageManager.getApplicationIcon(group.pkg).toBitmap(96, 96).asImageBitmap()

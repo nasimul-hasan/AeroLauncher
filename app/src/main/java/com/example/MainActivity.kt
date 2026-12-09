@@ -47,39 +47,45 @@ class MainActivity : ComponentActivity() {
     private var lastStartElapsedMs: Long = 0L
     private var wasStopped: Boolean = false
     private var isActivityResumed: Boolean = false
-    private val homeReturnTick = mutableIntStateOf(0)
     private val homeButtonTick = mutableIntStateOf(0)
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var launcherAppsService: LauncherApps? = null
+    private val pendingChangedPackages = LinkedHashSet<String>()
     private val debouncedRefreshRunnable = Runnable {
-        MyBugLog.d("LIFECYCLE") { "LauncherApps.Callback -> debounced refreshAll()" }
-        viewModel.refreshAll()
+        val pkgs = synchronized(pendingChangedPackages) {
+            pendingChangedPackages.toList().also { pendingChangedPackages.clear() }
+        }
+        MyBugLog.d("LIFECYCLE") { "LauncherApps.Callback -> debounced onPackagesChanged(${pkgs.size})" }
+        viewModel.onPackagesChanged(pkgs)
     }
 
     // Ported from forkyhome-launcher & FossifyOrg/Launcher:
     // LauncherApps.Callback replaces legacy BroadcastReceiver for clean, debounced package updates.
     private val launcherAppsCallback = object : LauncherApps.Callback() {
-        private fun scheduleRefresh(reason: String, pkg: String?) {
-            MyBugLog.d("PKG") { "LauncherApps.Callback $reason pkg=$pkg" }
+        private fun scheduleRefresh(reason: String, pkgs: Collection<String>) {
+            MyBugLog.d("PKG") { "LauncherApps.Callback $reason count=${pkgs.size} first=${pkgs.firstOrNull()}" }
+            synchronized(pendingChangedPackages) {
+                pendingChangedPackages.addAll(pkgs)
+            }
             mainHandler.removeCallbacks(debouncedRefreshRunnable)
             mainHandler.postDelayed(debouncedRefreshRunnable, 400L)
         }
 
         override fun onPackageRemoved(packageName: String, user: UserHandle) =
-            scheduleRefresh("removed", packageName)
+            scheduleRefresh("removed", listOf(packageName))
 
         override fun onPackageAdded(packageName: String, user: UserHandle) =
-            scheduleRefresh("added", packageName)
+            scheduleRefresh("added", listOf(packageName))
 
         override fun onPackageChanged(packageName: String, user: UserHandle) =
-            scheduleRefresh("changed", packageName)
+            scheduleRefresh("changed", listOf(packageName))
 
         override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) =
-            scheduleRefresh("available(${packageNames.size})", packageNames.firstOrNull())
+            scheduleRefresh("available", packageNames.toList())
 
         override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) =
-            scheduleRefresh("unavailable(${packageNames.size})", packageNames.firstOrNull())
+            scheduleRefresh("unavailable", packageNames.toList())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -145,14 +151,16 @@ class MainActivity : ComponentActivity() {
 
                 // A Home launcher absorbs root Back presses cleanly instead of exiting
                 BackHandler(
-                    enabled = !state.isSettingsOpen && !state.isDrawerOpen && state.expandedFolderId == null
+                    enabled = !state.isSettingsOpen &&
+                        !state.isDrawerOpen &&
+                        !state.isT9SearchOpen &&
+                        state.expandedFolderId == null
                 ) {
                     // Stay on Home desktop
                 }
 
                 HomeScreen(
                     state = state,
-                    homeReturnTick = homeReturnTick.intValue,
                     homeButtonTick = homeButtonTick.intValue,
                     iconProvider = viewModel::getAppIcon,
                     widgetController = widgetController,
@@ -184,6 +192,7 @@ class MainActivity : ComponentActivity() {
                     onExportBackupJson = viewModel::exportBackupJson,
                     onImportBackupJson = viewModel::importBackupJson,
                     onSetDrawerOpen = viewModel::setDrawerOpen,
+                    onSetT9SearchOpen = viewModel::setT9SearchOpen,
                     onUpdateDrawerQuery = viewModel::updateDrawerQuery,
                     onSetSettingsOpen = viewModel::setSettingsOpen,
                     onUpdateSettings = viewModel::updateSettings,
@@ -253,10 +262,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         lastStartElapsedMs = SystemClock.elapsedRealtime()
-        if (wasStopped) {
-            wasStopped = false
-            homeReturnTick.intValue += 1
-        }
+        wasStopped = false
         MyBugLog.d("LIFECYCLE") { "MainActivity.onStart ${animScaleSummary()} ${memorySummary()}" }
         window.decorView.doOnPreDraw {
             val delta = SystemClock.elapsedRealtime() - lastStartElapsedMs
@@ -279,12 +285,14 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isActivityResumed = true
+        com.example.service.FloatingWindowAccessibilityService.notifyHomeVisibility(true)
         val delta = SystemClock.elapsedRealtime() - lastStartElapsedMs
         MyBugLog.d("LIFECYCLE") { "MainActivity.onResume (+${delta}ms from onStart)" }
     }
 
     override fun onPause() {
         isActivityResumed = false
+        com.example.service.FloatingWindowAccessibilityService.notifyHomeVisibility(false)
         MyBugLog.d("LIFECYCLE") { "MainActivity.onPause" }
         super.onPause()
     }
@@ -354,6 +362,9 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         mainHandler.removeCallbacks(debouncedRefreshRunnable)
         runCatching { launcherAppsService?.unregisterCallback(launcherAppsCallback) }
+        if (::widgetController.isInitialized) {
+            widgetController.destroy()
+        }
         super.onDestroy()
     }
 

@@ -89,7 +89,7 @@ private val LARGE_FOLDER_SLOT_SHAPE = RoundedCornerShape(10.dp)
 private val WALLPAPER_SHADOW = Shadow(
     color = LabelShadowColor,
     offset = Offset(0f, 1.5f),
-    blurRadius = 3.5f
+    blurRadius = 1.5f
 )
 
 @Immutable
@@ -106,6 +106,19 @@ data class TileDragCallbacks(
 fun wallpaperTextStyle(base: TextStyle): TextStyle {
     return remember(base) {
         base.copy(
+            color = TextPrimary,
+            shadow = WALLPAPER_SHADOW
+        )
+    }
+}
+
+@Composable
+private fun rememberHomeLabelTextStyle(): TextStyle {
+    val base = MaterialTheme.typography.labelSmall
+    return remember(base) {
+        base.copy(
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
             color = TextPrimary,
             shadow = WALLPAPER_SHADOW
         )
@@ -273,12 +286,7 @@ fun AppIconTile(
             ) {
                 Text(
                     text = app.label,
-                    style = wallpaperTextStyle(
-                        MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            lineHeight = 13.sp
-                        )
-                    ),
+                    style = rememberHomeLabelTextStyle(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
@@ -425,12 +433,7 @@ fun CompactFolderTile(
         ) {
             Text(
                 text = folder.name,
-                style = wallpaperTextStyle(
-                    MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
-                        lineHeight = 13.sp
-                    )
-                ),
+                style = rememberHomeLabelTextStyle(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -723,12 +726,7 @@ fun LargeFolderCard(
         ) {
             Text(
                 text = folder.name,
-                style = wallpaperTextStyle(
-                    MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
-                        lineHeight = 13.sp
-                    )
-                ),
+                style = rememberHomeLabelTextStyle(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,

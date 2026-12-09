@@ -277,4 +277,19 @@ class WidgetController(
         }
         runCatching { host.deleteAppWidgetId(id) }
     }
+
+    fun destroy() {
+        cancel()
+        viewCache.values.forEach { v ->
+            v.onPressHoldChange = null
+            v.onLongPressStart = null
+            v.onDragMove = null
+            v.onDragFinish = null
+            v.onLongPressRelease = null
+            (v.parent as? android.view.ViewGroup)?.removeView(v)
+        }
+        viewCache.clear()
+        runCatching { host.stopListening() }
+        hostExecutor.shutdownNow()
+    }
 }

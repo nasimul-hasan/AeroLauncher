@@ -72,6 +72,20 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+  packaging {
+    resources {
+      excludes += setOf(
+        "/META-INF/{AL2.0,LGPL2.1}",
+        "META-INF/*.version",
+        "META-INF/*.kotlin_module",
+        "META-INF/com.android.tools/**",
+        "META-INF/androidx.*",
+        "DebugProbesKt.bin",
+        "kotlin/**",
+        "kotlin-tooling-metadata.json"
+      )
+    }
+  }
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files

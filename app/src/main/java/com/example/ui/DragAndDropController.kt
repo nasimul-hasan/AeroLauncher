@@ -2,7 +2,6 @@ package com.example.ui
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -10,12 +9,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.unit.dp
 import com.example.data.DesktopItem
 import com.example.util.MyBugLog
+import kotlin.math.abs
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Lightweight mutable holder for LayoutCoordinates (ported from forkyhome-launcher's AppIconRef)
@@ -181,32 +185,74 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         val downLocalPos = down.position
-        val longPress = awaitLongPressOrCancellation(down.id)
+        val scrollSlopPx = viewConfiguration.touchSlop
+        val tapSlopPx = maxOf(scrollSlopPx * 1.6f, 20.dp.toPx())
+        var lastKnownPos = downLocalPos
+        var releasedAsTap = false
+        var abortedForScroll = false
+        var longPressChange: PointerInputChange? = null
 
-        if (longPress == null) {
-            val up = currentEvent.changes.firstOrNull { it.id == down.id }
-            if (up != null && !up.pressed &&
-                (up.position - downLocalPos).getDistance() <= viewConfiguration.touchSlop
-            ) {
-                up.consume()
-                onTap(downLocalPos)
+        val completedBeforeLongPress = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Main)
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null) {
+                    abortedForScroll = true
+                    break
+                }
+                lastKnownPos = change.position
+                val delta = change.position - downLocalPos
+                val dist = delta.getDistance()
+
+                if (!change.pressed) {
+                    // Finger lifted before long-press timeout -> trigger tap immediately on 1st click
+                    // even if HorizontalPager consumed the initial DOWN to stop a sub-pixel fling tail!
+                    if (dist <= tapSlopPx) {
+                        change.consume()
+                        releasedAsTap = true
+                    }
+                    break
+                }
+
+                // Yield cleanly to HorizontalPager / vertical swipe if user moves past scroll slop
+                if (dist > scrollSlopPx && (abs(delta.x) > scrollSlopPx || dist > tapSlopPx)) {
+                    abortedForScroll = true
+                    break
+                }
+
+                // Multi-touch cancels single-tile tap/long-press
+                if (event.changes.count { it.pressed } > 1) {
+                    abortedForScroll = true
+                    break
+                }
+                longPressChange = change
             }
+            true
+        }
+
+        if (releasedAsTap) {
+            MyBugLog.d("TAP") { "Tile 1st-tap fired pointer=${down.id.value} local=(${downLocalPos.x.toInt()},${downLocalPos.y.toInt()})" }
+            onTap(downLocalPos)
             return@awaitEachGesture
         }
 
-        // Long-press succeeded! Consume immediately and lock HorizontalPager via onPressHoldChange(true).
-        longPress.consume()
+        if (completedBeforeLongPress != null || abortedForScroll) {
+            return@awaitEachGesture
+        }
+
+        // Long-press timeout elapsed while finger stayed pressed on this tile!
+        val lpPos = longPressChange?.position ?: lastKnownPos
         currentEvent.changes.forEach { it.consume() }
         onPressHoldChange(true)
         onLongPressMenu()
         MyBugLog.d("DRAG") {
-            "Tile longPress pointer=${down.id.value} local=(${longPress.position.x.toInt()},${longPress.position.y.toInt()})"
+            "Tile longPress pointer=${down.id.value} local=(${lpPos.x.toInt()},${lpPos.y.toInt()})"
         }
 
         var dragging = false
         var handedOffToRoot = false
         var finishedHandled = false
-        val startLocalPos = longPress.position
+        val startLocalPos = lpPos
         val coords = getLayoutCoords()
         val initialBounds = if (coords != null && coords.isAttached) {
             coords.boundsInRoot()

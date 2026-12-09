@@ -57,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -107,6 +108,7 @@ import com.example.viewmodel.LauncherUiState
 import com.example.widgets.WidgetController
 import kotlin.math.hypot
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 data class AppMenuTarget(
@@ -143,7 +145,6 @@ private fun launchWallpaperPicker(context: Context) {
 @Composable
 fun HomeScreen(
     state: LauncherUiState,
-    homeReturnTick: Int = 0,
     homeButtonTick: Int = 0,
     iconProvider: (String) -> ImageBitmap?,
     widgetController: WidgetController? = null,
@@ -175,6 +176,7 @@ fun HomeScreen(
     onExportBackupJson: () -> String = { "" },
     onImportBackupJson: (String) -> Unit = {},
     onSetDrawerOpen: (Boolean) -> Unit,
+    onSetT9SearchOpen: (Boolean) -> Unit = {},
     onUpdateDrawerQuery: (String) -> Unit,
     onSetSettingsOpen: (Boolean) -> Unit,
     onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
@@ -223,38 +225,31 @@ fun HomeScreen(
 
     val latestState by rememberUpdatedState(state)
 
-    LaunchedEffect(pagerState.currentPage) {
-        MyBugLog.d("PAGER") { "currentPage=${pagerState.currentPage} pageCount=$pageCount dragging=${dragState.isDragging}" }
-        onPageChanged(pagerState.currentPage)
+    // Only notify ViewModel once the pager has SETTLED on a page so mid-swipe flings trigger
+    // ZERO ViewModel work or HomeScreen recompositions!
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { settled ->
+                MyBugLog.d("PAGER") { "settledPage=$settled pageCount=$pageCount dragging=${dragState.isDragging}" }
+                onPageChanged(settled)
+            }
     }
 
-    // Home button smoothly returns to Page 1 (instant if Remove animations is ON)
+    // Home button smoothly returns to Page 1 (automatically obeys Android 0.5x / 1x / 0x duration scale)
     LaunchedEffect(homeButtonTick) {
         if (homeButtonTick > 0 && pagerState.currentPage != 0 && !dragState.isDragging) {
             runCatching {
-                if (TransitionTiming.areSystemAnimationsDisabled(context)) {
-                    pagerState.scrollToPage(0)
-                } else {
-                    pagerState.animateScrollToPage(
-                        page = 0,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        )
+                pagerState.animateScrollToPage(
+                    page = 0,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = 480f
                     )
-                }
+                )
             }
         }
     }
-
-    // Subtle GPU-only critically-damped physics settle when returning to Home from an app.
-    // Automatically bypassed (instant 1.0f) when system "Remove animations" is enabled.
-    val homeSettleProgress = rememberPulseSpring(
-        triggerKey = homeReturnTick,
-        from = 0f,
-        to = 1f,
-        stiffnessOmega = 36f
-    )
 
     // 350ms hover timer for Drag-to-Create Folder ring preview
     LaunchedEffect(dragState.hoveringAppShortcutId) {
@@ -622,6 +617,10 @@ fun HomeScreen(
     val latestMoveDrag by rememberUpdatedState(::moveDragSession)
     val latestFinishDrag by rememberUpdatedState(::finishDragSession)
 
+    val itemsByPage = remember(state.items) { state.items.groupBy { it.page } }
+    val gridPadHPx = remember(density) { with(density) { 10.dp.toPx() } }
+    val gridPadVPx = remember(density) { with(density) { 4.dp.toPx() } }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -630,19 +629,15 @@ fun HomeScreen(
                     rootBoundsHolder.rect = coords.boundsInRoot()
                 }
             }
-            // Root-level PointerEventPass.Initial tracker: owns the active drag pointer across
-            // ALL pages so cross-page drags NEVER freeze even when source pages scroll out of view!
-            .pointerInput(dragState) {
+            // Root-level PointerEventPass.Initial tracker is ONLY active while a drag is in progress!
+            // During normal page swipes it returns immediately -> ZERO 120/240Hz touch wakeups!
+            .pointerInput(isDraggingActive) {
+                if (!isDraggingActive) return@pointerInput
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if (dragState.activeSource == null) continue
-                        val trackedId = dragState.activePointerId
-                        if (trackedId == null) {
-                            // AndroidView widget drag manages its own MotionEvents; watchdog only
-                            // fires if user taps with a fresh finger while stuck.
-                            continue
-                        }
+                        val trackedId = dragState.activePointerId ?: continue
                         val change = event.changes.firstOrNull { it.id == trackedId }
                         if (change != null) {
                             val rTopLeft = rootBoundsHolder.rect?.topLeft ?: Offset.Zero
@@ -686,8 +681,8 @@ fun HomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    // Stable IgnoringVisibility insets prevent vertical layout jumps ("dhakka khay")
-                    // when returning from fullscreen apps or during ColorOS system-bar transitions!
+                    // Stable IgnoringVisibility insets prevent vertical layout jumps when
+                    // returning from fullscreen apps or during ColorOS system-bar transitions.
                     .then(
                         if (state.settings.showStatusBar) {
                             Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
@@ -698,31 +693,34 @@ fun HomeScreen(
                             Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
                         } else Modifier
                     )
-                    .graphicsLayer {
-                        val p = homeSettleProgress.value
-                        if (p < 0.999f) {
-                            val s = 0.985f + 0.015f * p
-                            scaleX = s
-                            scaleY = s
-                            alpha = 0.94f + 0.06f * p
-                        }
-                    }
             ) {
-                // Measure grid dimensions ONCE outside HorizontalPager so EVERY page inside
-                // HorizontalPager is a lightweight Box with ZERO SubcomposeLayout overhead!
+                // Measure grid bounds ONCE on the static outer BoxWithConstraints (outside HorizontalPager!)
+                // so swiping pages NEVER fires onGloballyPositioned or recomposes HomeScreen!
                 BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .onGloballyPositioned { coords ->
+                            if (coords.isAttached) {
+                                val b = coords.boundsInRoot()
+                                gridBoundsHolder.rect = Rect(
+                                    left = b.left + gridPadHPx,
+                                    top = b.top + gridPadVPx,
+                                    right = (b.right - gridPadHPx).coerceAtLeast(b.left + 1f),
+                                    bottom = (b.bottom - gridPadVPx).coerceAtLeast(b.top + 1f)
+                                )
+                            }
+                        }
                 ) {
                     val cellWidth = ((maxWidth - 20.dp) / GRID_COLUMNS).coerceAtLeast(48.dp)
                     val cellHeight = ((maxHeight - 8.dp) / GRID_ROWS).coerceAtLeast(64.dp)
 
                     val pagerFlingBehavior = PagerDefaults.flingBehavior(
                         state = pagerState,
+                        snapPositionalThreshold = 0.35f,
                         snapAnimationSpec = spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium
+                            stiffness = 480f
                         )
                     )
 
@@ -733,111 +731,120 @@ fun HomeScreen(
                         userScrollEnabled = !dragState.isPressHeld &&
                             dragState.activeSource == null &&
                             activeResizeWidgetId == null,
-                        beyondViewportPageCount = (pageCount - 1).coerceIn(1, 3),
+                        beyondViewportPageCount = (pageCount - 1).coerceIn(1, 2),
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("home_horizontal_pager")
                     ) { pageIndex ->
-                        val pageItems = remember(state.items, pageIndex) {
-                            state.items.filter { it.page == pageIndex }
+                        val pageItems = itemsByPage[pageIndex].orEmpty()
+                        // NEVER read pagerState.currentPage here! Doing so forces all 3 pages
+                        // (100+ tiles) to recompose mid-fling the moment the swipe crosses 50%!
+                        val pageHoverTarget = when (val ht = dragState.hoverTarget) {
+                            is DragHoverTarget.GridCell -> if (ht.page == pageIndex) ht else null
+                            is DragHoverTarget.AddToExistingFolder -> if (ht.page == pageIndex) ht else null
+                            is DragHoverTarget.MergeWithApp -> if (ht.targetShortcut.page == pageIndex) ht else null
+                            else -> null
                         }
-                        val pageHoverTarget = if (pageIndex == pagerState.currentPage) {
-                            dragState.hoverTarget
-                        } else {
-                            null
-                        }
-                        DesktopPageGrid(
-                            pageIndex = pageIndex,
-                            isCurrentPage = pageIndex == pagerState.currentPage,
-                            cellWidth = cellWidth,
-                            cellHeight = cellHeight,
-                            items = pageItems,
-                            appMap = state.appMap,
-                            showClockHeader = state.settings.showClockHeader,
-                            showHomeLabels = state.settings.showHomeLabels,
-                            lockDesktop = state.settings.lockDesktop,
-                            iconCacheVersion = state.iconCacheVersion,
-                            iconProvider = iconProvider,
-                            widgetController = widgetController,
-                            activeResizeWidgetId = activeResizeWidgetId,
-                            activeDragSource = dragState.activeSource,
-                            dragHoverTarget = pageHoverTarget,
-                            onUpdateGridBounds = { bounds -> gridBoundsHolder.rect = bounds },
-                            onPressHoldChange = { held -> dragState.isPressHeld = held },
-                            onStartDragItem = { ptrId, source, fingerPos, grabOffset, bounds ->
-                                startDragSession(ptrId, source, fingerPos, grabOffset, bounds)
-                            },
-                            onMoveDragItem = { fingerPos -> moveDragSession(fingerPos) },
-                            onEndDragItem = { finishDragSession(commitDrop = true) },
-                            onCancelDragItem = { finishDragSession(commitDrop = false) },
-                            isRootTrackingDrag = { dragState.activePointerId != null && dragState.activeSource != null },
-                            onSelectResizeWidget = { widgetId -> activeResizeWidgetId = widgetId },
-                            onResizeWidget = onResizeWidget,
-                            onRemoveWidget = { widgetId ->
-                                val item = state.items.filterIsInstance<DesktopItem.WidgetItem>()
-                                    .firstOrNull { it.id == widgetId }
-                                if (item != null) {
-                                    widgetController?.delete(item.appWidgetId)
-                                }
-                                activeResizeWidgetId = null
-                                onRemoveWidget(widgetId)
-                            },
-                            onLaunchApp = { pkg, col, row ->
-                                val g = gridBoundsHolder.rect
-                                val sourceRect = if (g != null && g.width > 0f && g.height > 0f) {
-                                    val cwPx = g.width / GRID_COLUMNS
-                                    val chPx = g.height / GRID_ROWS
-                                    AndroidRect(
-                                        (g.left + col * cwPx).toInt(),
-                                        (g.top + row * chPx).toInt(),
-                                        (g.left + (col + 1) * cwPx).toInt(),
-                                        (g.top + (row + 1) * chPx).toInt()
-                                    )
-                                } else null
-                                onLaunchApp(pkg, sourceRect)
-                            },
-                            onLongPressApp = { shortcut ->
-                                appMenuTarget = AppMenuTarget(
-                                    packageName = shortcut.packageName,
-                                    itemId = shortcut.id,
-                                    isInDock = shortcut.packageName in state.dockPackages
-                                )
-                            },
-                            onOpenFolder = onOpenFolder,
-                            onLongPressFolder = { folder ->
-                                folderMenuTarget = folder
-                            },
-                            onEmptyTap = {
-                                if (activeResizeWidgetId != null) {
+                        // Isolate each desktop page in its own hardware RenderNode so RenderThread
+                        // translates pre-recorded pages at locked 60/90/120Hz with zero re-rasterization!
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {}
+                        ) {
+                            DesktopPageGrid(
+                                pageIndex = pageIndex,
+                                cellWidth = cellWidth,
+                                cellHeight = cellHeight,
+                                items = pageItems,
+                                appMap = state.appMap,
+                                showClockHeader = state.settings.showClockHeader,
+                                showHomeLabels = state.settings.showHomeLabels,
+                                lockDesktop = state.settings.lockDesktop,
+                                iconCacheVersion = state.iconCacheVersion,
+                                iconProvider = iconProvider,
+                                widgetController = widgetController,
+                                activeResizeWidgetId = activeResizeWidgetId,
+                                activeDragSource = dragState.activeSource,
+                                dragHoverTarget = pageHoverTarget,
+                                onPressHoldChange = { held -> dragState.isPressHeld = held },
+                                onStartDragItem = { ptrId, source, fingerPos, grabOffset, bounds ->
+                                    startDragSession(ptrId, source, fingerPos, grabOffset, bounds)
+                                },
+                                onMoveDragItem = { fingerPos -> moveDragSession(fingerPos) },
+                                onEndDragItem = { finishDragSession(commitDrop = true) },
+                                onCancelDragItem = { finishDragSession(commitDrop = false) },
+                                isRootTrackingDrag = { dragState.activePointerId != null && dragState.activeSource != null },
+                                onSelectResizeWidget = { widgetId -> activeResizeWidgetId = widgetId },
+                                onResizeWidget = onResizeWidget,
+                                onRemoveWidget = { widgetId ->
+                                    val item = state.items.filterIsInstance<DesktopItem.WidgetItem>()
+                                        .firstOrNull { it.id == widgetId }
+                                    if (item != null) {
+                                        widgetController?.delete(item.appWidgetId)
+                                    }
                                     activeResizeWidgetId = null
-                                }
-                            },
-                            onEmptyDoubleTap = {
-                                if (state.settings.doubleTapToLock) {
-                                    onDoubleTapEmptySpace()
-                                }
-                            },
-                            onEmptyLongPress = {
-                                activeResizeWidgetId = null
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                showDesktopMenu = true
-                            },
-                            onSwipeUpEmpty = {
-                                if (state.settings.appDrawerEnabled) {
-                                    onSetDrawerOpen(true)
-                                }
-                            },
-                            onSwipeDownEmpty = {
-                                if (state.settings.swipeDownNotifications) {
-                                    expandSystemNotificationsPanel(context)
-                                }
-                            },
-                            onHeaderCreateFolder = {
-                                createFolderPreselectedPkg = null
-                                showCreateFolderDialog = true
-                            },
-                            onHeaderOpenSettings = { onSetSettingsOpen(true) }
-                        )
+                                    onRemoveWidget(widgetId)
+                                },
+                                onLaunchApp = { pkg, col, row ->
+                                    val g = gridBoundsHolder.rect
+                                    val sourceRect = if (g != null && g.width > 0f && g.height > 0f) {
+                                        val cwPx = g.width / GRID_COLUMNS
+                                        val chPx = g.height / GRID_ROWS
+                                        AndroidRect(
+                                            (g.left + col * cwPx).toInt(),
+                                            (g.top + row * chPx).toInt(),
+                                            (g.left + (col + 1) * cwPx).toInt(),
+                                            (g.top + (row + 1) * chPx).toInt()
+                                        )
+                                    } else null
+                                    onLaunchApp(pkg, sourceRect)
+                                },
+                                onLongPressApp = { shortcut ->
+                                    appMenuTarget = AppMenuTarget(
+                                        packageName = shortcut.packageName,
+                                        itemId = shortcut.id,
+                                        isInDock = shortcut.packageName in state.dockPackages
+                                    )
+                                },
+                                onOpenFolder = onOpenFolder,
+                                onLongPressFolder = { folder ->
+                                    folderMenuTarget = folder
+                                },
+                                onEmptyTap = {
+                                    if (activeResizeWidgetId != null) {
+                                        activeResizeWidgetId = null
+                                    }
+                                },
+                                onEmptyDoubleTap = {
+                                    if (state.settings.doubleTapToLock) {
+                                        onDoubleTapEmptySpace()
+                                    }
+                                },
+                                onEmptyLongPress = {
+                                    activeResizeWidgetId = null
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showDesktopMenu = true
+                                },
+                                onSwipeUpEmpty = {
+                                    if (state.settings.appDrawerEnabled) {
+                                        onSetDrawerOpen(true)
+                                    } else {
+                                        onSetT9SearchOpen(true)
+                                    }
+                                },
+                                onSwipeDownEmpty = {
+                                    if (state.settings.swipeDownNotifications) {
+                                        expandSystemNotificationsPanel(context)
+                                    }
+                                },
+                                onHeaderCreateFolder = {
+                                    createFolderPreselectedPkg = null
+                                    showCreateFolderDialog = true
+                                },
+                                onHeaderOpenSettings = { onSetSettingsOpen(true) }
+                            )
+                        }
                     }
                 }
 
@@ -860,10 +867,11 @@ fun HomeScreen(
                     }
                 }
 
-                // Minimal 6dp Page Indicator Dots directly above the transparent dock
+                // Minimal 6dp Page Indicator Dots — reads pagerState.currentPage ONLY inside its
+                // own tiny recomposition scope so swiping NEVER recomposes HomeScreen!
                 PageIndicatorDots(
                     pageCount = pageCount,
-                    currentPage = pagerState.currentPage,
+                    currentPageProvider = { pagerState.currentPage },
                     onLongPress = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         showDesktopMenu = true
@@ -1002,14 +1010,40 @@ fun HomeScreen(
                         itemId = null,
                         isInDock = app.packageName in state.dockPackages
                     )
+                },
+                onOpenT9Search = {
+                    onSetDrawerOpen(false)
+                    onSetT9SearchOpen(true)
                 }
             )
         }
 
-        // Widget Picker Sheet (forkyhome-launcher AppWidget picker)
+        // Instant T9 App Search Overlay
+        if (state.isT9SearchOpen) {
+            T9SearchOverlay(
+                t9Index = state.t9Index,
+                iconProvider = iconProvider,
+                iconCacheVersion = state.iconCacheVersion,
+                onDismiss = { onSetT9SearchOpen(false) },
+                onLaunchApp = { pkg ->
+                    onSetT9SearchOpen(false)
+                    onLaunchApp(pkg, null)
+                },
+                onLongPressApp = { app ->
+                    appMenuTarget = AppMenuTarget(
+                        packageName = app.packageName,
+                        itemId = null,
+                        isInDock = app.packageName in state.dockPackages
+                    )
+                }
+            )
+        }
+
+        // Widget Picker Sheet (reuses AppRepository icon cache!)
         if (showWidgetPicker && widgetController != null) {
             WidgetPickerSheet(
                 controller = widgetController,
+                iconProvider = iconProvider,
                 onPick = { info ->
                     showWidgetPicker = false
                     widgetController.request(info)
@@ -1131,6 +1165,10 @@ fun HomeScreen(
         if (showDesktopMenu) {
             DesktopContextMenuDialog(
                 onDismiss = { showDesktopMenu = false },
+                onOpenT9Search = {
+                    showDesktopMenu = false
+                    onSetT9SearchOpen(true)
+                },
                 onOpenWidgets = {
                     showDesktopMenu = false
                     showWidgetPicker = true
@@ -1392,7 +1430,6 @@ private fun DragFloatingOverlay(
 @Composable
 private fun DesktopPageGrid(
     pageIndex: Int,
-    isCurrentPage: Boolean,
     cellWidth: Dp,
     cellHeight: Dp,
     items: List<DesktopItem>,
@@ -1406,7 +1443,6 @@ private fun DesktopPageGrid(
     activeResizeWidgetId: String?,
     activeDragSource: DragSourceItem?,
     dragHoverTarget: DragHoverTarget?,
-    onUpdateGridBounds: (Rect) -> Unit,
     onPressHoldChange: (Boolean) -> Unit,
     onStartDragItem: (PointerId?, DragSourceItem, Offset, Offset, Rect) -> Unit,
     onMoveDragItem: (Offset) -> Unit,
@@ -1440,11 +1476,6 @@ private fun DesktopPageGrid(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 10.dp, vertical = 4.dp)
-            .onGloballyPositioned { coords ->
-                if (isCurrentPage && coords.isAttached) {
-                    onUpdateGridBounds(coords.boundsInRoot())
-                }
-            }
     ) {
         // Background-only empty-space gesture catcher (like forkyhome-launcher):
         // explicitly verifies no app icon, folder, or widget occupies the touched cell
@@ -1522,7 +1553,7 @@ private fun DesktopPageGrid(
         }
 
         // Translucent rounded highlight ghost (#33FFFFFF) on the target grid cell underneath the finger
-        if (isCurrentPage && dragHoverTarget != null) {
+        if (dragHoverTarget != null) {
             when (dragHoverTarget) {
                 is DragHoverTarget.GridCell -> {
                     if (dragHoverTarget.page == pageIndex) {
@@ -1767,10 +1798,11 @@ private fun GridHighlightGhost(
 @Composable
 private fun PageIndicatorDots(
     pageCount: Int,
-    currentPage: Int,
+    currentPageProvider: () -> Int,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val currentPage = currentPageProvider()
     Row(
         horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
