@@ -7,7 +7,8 @@ import org.json.JSONObject
 
 /**
  * Lightweight local JSON persistence over SharedPreferences.
- * Stores home pages, 2x2 large folders, dock apps, bar visibility, and floating gesture settings across reboots.
+ * Stores home pages, 2x2 large folders, AppWidgets, dock apps, bar visibility,
+ * hidden apps, and floating gesture settings across reboots.
  */
 class LauncherStorage(context: Context) {
 
@@ -43,51 +44,77 @@ class LauncherStorage(context: Context) {
     fun loadLayout(): PersistedLayout? {
         val raw = prefs.getString(KEY_LAYOUT_JSON, null) ?: return null
         return runCatching {
-            val root = JSONObject(raw)
-            val dockArray = root.optJSONArray("dock") ?: JSONArray()
-            val dockList = buildList {
-                for (i in 0 until dockArray.length()) {
-                    val pkg = dockArray.optString(i)
-                    if (pkg.isNotBlank()) add(pkg)
-                }
+            deserializeLayoutJson(raw)
+        }.getOrNull()
+    }
+
+    fun deserializeLayoutJson(raw: String): PersistedLayout {
+        val root = JSONObject(raw)
+        val dockArray = root.optJSONArray("dock") ?: JSONArray()
+        val dockList = buildList {
+            for (i in 0 until dockArray.length()) {
+                val pkg = dockArray.optString(i)
+                if (pkg.isNotBlank()) add(pkg)
             }
-            val itemsArray = root.optJSONArray("items") ?: JSONArray()
-            val itemsList = buildList<DesktopItem> {
-                for (i in 0 until itemsArray.length()) {
-                    val obj = itemsArray.optJSONObject(i) ?: continue
-                    val type = obj.optString("type")
-                    val id = obj.optString("id")
-                    val page = obj.optInt("page", 0)
-                    val col = obj.optInt("col", 0)
-                    val row = obj.optInt("row", 0)
-                    when (type) {
-                        "app" -> {
-                            val pkg = obj.optString("packageName")
-                            if (pkg.isNotBlank()) {
-                                add(DesktopItem.AppShortcut(id, pkg, page, col, row))
+        }
+        val itemsArray = root.optJSONArray("items") ?: JSONArray()
+        val itemsList = buildList<DesktopItem> {
+            for (i in 0 until itemsArray.length()) {
+                val obj = itemsArray.optJSONObject(i) ?: continue
+                val type = obj.optString("type")
+                val id = obj.optString("id")
+                val page = obj.optInt("page", 0)
+                val col = obj.optInt("col", 0)
+                val row = obj.optInt("row", 0)
+                when (type) {
+                    "app" -> {
+                        val pkg = obj.optString("packageName")
+                        if (pkg.isNotBlank()) {
+                            add(DesktopItem.AppShortcut(id, pkg, page, col, row))
+                        }
+                    }
+                    "folder" -> {
+                        val name = obj.optString("name", "Folder")
+                        val isLarge = obj.optBoolean("isLarge", false)
+                        val appsJson = obj.optJSONArray("apps") ?: JSONArray()
+                        val apps = buildList {
+                            for (j in 0 until appsJson.length()) {
+                                val p = appsJson.optString(j)
+                                if (p.isNotBlank()) add(p)
                             }
                         }
-                        "folder" -> {
-                            val name = obj.optString("name", "Folder")
-                            val isLarge = obj.optBoolean("isLarge", false)
-                            val appsJson = obj.optJSONArray("apps") ?: JSONArray()
-                            val apps = buildList {
-                                for (j in 0 until appsJson.length()) {
-                                    val p = appsJson.optString(j)
-                                    if (p.isNotBlank()) add(p)
-                                }
-                            }
-                            add(DesktopItem.FolderItem(id, name, apps, isLarge, page, col, row))
+                        add(DesktopItem.FolderItem(id, name, apps, isLarge, page, col, row))
+                    }
+                    "widget" -> {
+                        val appWidgetId = obj.optInt("appWidgetId", -1)
+                        val providerPackage = obj.optString("providerPackage", "")
+                        val label = obj.optString("label", "Widget")
+                        val colSpan = obj.optInt("colSpan", 2).coerceIn(1, GRID_COLUMNS)
+                        val rowSpan = obj.optInt("rowSpan", 2).coerceIn(1, GRID_ROWS)
+                        if (appWidgetId != -1) {
+                            add(
+                                DesktopItem.WidgetItem(
+                                    id = id.ifBlank { "widget_$appWidgetId" },
+                                    appWidgetId = appWidgetId,
+                                    providerPackage = providerPackage,
+                                    label = label,
+                                    page = page,
+                                    col = col,
+                                    row = row,
+                                    colSpan = colSpan,
+                                    rowSpan = rowSpan
+                                )
+                            )
                         }
                     }
                 }
             }
-            val pageCount = root.optInt("pageCount", GridPacker.computePageCount(itemsList))
-            PersistedLayout(items = itemsList, dockPackages = dockList, pageCount = maxOf(1, pageCount))
-        }.getOrNull()
+        }
+        val pageCount = root.optInt("pageCount", GridPacker.computePageCount(itemsList))
+        return PersistedLayout(items = itemsList, dockPackages = dockList, pageCount = maxOf(1, pageCount))
     }
 
-    fun saveLayout(layout: PersistedLayout) {
+    fun serializeLayoutJson(layout: PersistedLayout): String {
         val root = JSONObject()
         val dockArray = JSONArray()
         layout.dockPackages.take(MAX_DOCK_APPS).forEach { dockArray.put(it) }
@@ -114,11 +141,23 @@ class LauncherStorage(context: Context) {
                     item.appPackages.forEach { appsArr.put(it) }
                     obj.put("apps", appsArr)
                 }
+                is DesktopItem.WidgetItem -> {
+                    obj.put("type", "widget")
+                    obj.put("appWidgetId", item.appWidgetId)
+                    obj.put("providerPackage", item.providerPackage)
+                    obj.put("label", item.label)
+                    obj.put("colSpan", item.colSpan)
+                    obj.put("rowSpan", item.rowSpan)
+                }
             }
             itemsArray.put(obj)
         }
         root.put("items", itemsArray)
-        prefs.edit().putString(KEY_LAYOUT_JSON, root.toString()).apply()
+        return root.toString()
+    }
+
+    fun saveLayout(layout: PersistedLayout) {
+        prefs.edit().putString(KEY_LAYOUT_JSON, serializeLayoutJson(layout)).apply()
     }
 
     fun clearLayout() {
@@ -132,12 +171,17 @@ class LauncherStorage(context: Context) {
         val modeName = prefs.getString(KEY_FLOATING_MODE, FloatingMode.SMART_RECENTS.name)
         val mode = runCatching { FloatingMode.valueOf(modeName ?: FloatingMode.SMART_RECENTS.name) }
             .getOrDefault(FloatingMode.SMART_RECENTS)
+        val hiddenSet = prefs.getStringSet(KEY_HIDDEN_APPS, emptySet())?.toSet() ?: emptySet()
 
         return LauncherSettings(
             appDrawerEnabled = prefs.getBoolean(KEY_APP_DRAWER, false),
             showClockHeader = prefs.getBoolean(KEY_CLOCK_HEADER, false),
             showStatusBar = prefs.getBoolean(KEY_SHOW_STATUS_BAR, true),
             showNavigationBar = prefs.getBoolean(KEY_SHOW_NAV_BAR, true),
+            showHomeLabels = prefs.getBoolean(KEY_SHOW_HOME_LABELS, true),
+            lockDesktop = prefs.getBoolean(KEY_LOCK_DESKTOP, false),
+            swipeDownNotifications = prefs.getBoolean(KEY_SWIPE_DOWN_NOTIF, true),
+            hiddenApps = hiddenSet,
             floatingHandleEnabled = prefs.getBoolean(KEY_FLOATING_HANDLE, true),
             invisibleHandle = prefs.getBoolean(KEY_INVISIBLE_HANDLE, true),
             handlePosition = pos,
@@ -157,6 +201,10 @@ class LauncherStorage(context: Context) {
             .putBoolean(KEY_CLOCK_HEADER, settings.showClockHeader)
             .putBoolean(KEY_SHOW_STATUS_BAR, settings.showStatusBar)
             .putBoolean(KEY_SHOW_NAV_BAR, settings.showNavigationBar)
+            .putBoolean(KEY_SHOW_HOME_LABELS, settings.showHomeLabels)
+            .putBoolean(KEY_LOCK_DESKTOP, settings.lockDesktop)
+            .putBoolean(KEY_SWIPE_DOWN_NOTIF, settings.swipeDownNotifications)
+            .putStringSet(KEY_HIDDEN_APPS, settings.hiddenApps)
             .putBoolean(KEY_FLOATING_HANDLE, settings.floatingHandleEnabled)
             .putBoolean(KEY_INVISIBLE_HANDLE, settings.invisibleHandle)
             .putString(KEY_HANDLE_POSITION, settings.handlePosition.name)
@@ -169,6 +217,79 @@ class LauncherStorage(context: Context) {
             .putFloat(KEY_FALLBACK_TAP_Y, settings.fallbackTapYPercent)
             .putInt(KEY_PREFS_VERSION, CURRENT_PREFS_VERSION)
             .apply()
+    }
+
+    fun exportBackupJson(layout: PersistedLayout, settings: LauncherSettings): String {
+        val root = JSONObject()
+        root.put("version", CURRENT_PREFS_VERSION)
+        root.put("layout", JSONObject(serializeLayoutJson(layout)))
+        val sObj = JSONObject().apply {
+            put("appDrawerEnabled", settings.appDrawerEnabled)
+            put("showClockHeader", settings.showClockHeader)
+            put("showStatusBar", settings.showStatusBar)
+            put("showNavigationBar", settings.showNavigationBar)
+            put("showHomeLabels", settings.showHomeLabels)
+            put("lockDesktop", settings.lockDesktop)
+            put("swipeDownNotifications", settings.swipeDownNotifications)
+            put("hiddenApps", JSONArray(settings.hiddenApps.toList()))
+            put("floatingHandleEnabled", settings.floatingHandleEnabled)
+            put("invisibleHandle", settings.invisibleHandle)
+            put("handlePosition", settings.handlePosition.name)
+            put("handleSizeDp", settings.handleSizeDp.toDouble())
+            put("handleOpacity", settings.handleOpacity.toDouble())
+            put("floatingMode", settings.floatingMode.name)
+            put("fastDirectRecents", settings.fastDirectRecents)
+            put("recentsDelayMs", settings.recentsDelayMs)
+            put("fallbackTapXPercent", settings.fallbackTapXPercent.toDouble())
+            put("fallbackTapYPercent", settings.fallbackTapYPercent.toDouble())
+        }
+        root.put("settings", sObj)
+        return root.toString(2)
+    }
+
+    fun importBackupJson(rawJson: String): Pair<PersistedLayout, LauncherSettings>? {
+        return runCatching {
+            val root = JSONObject(rawJson)
+            val layoutObj = root.getJSONObject("layout")
+            val layout = deserializeLayoutJson(layoutObj.toString())
+            val sObj = root.optJSONObject("settings") ?: JSONObject()
+            val hiddenArr = sObj.optJSONArray("hiddenApps") ?: JSONArray()
+            val hiddenSet = buildSet {
+                for (i in 0 until hiddenArr.length()) {
+                    val pkg = hiddenArr.optString(i)
+                    if (pkg.isNotBlank()) add(pkg)
+                }
+            }
+            val pos = runCatching {
+                HandlePosition.valueOf(sObj.optString("handlePosition", HandlePosition.BOTTOM_RIGHT.name))
+            }.getOrDefault(HandlePosition.BOTTOM_RIGHT)
+            val mode = runCatching {
+                FloatingMode.valueOf(sObj.optString("floatingMode", FloatingMode.SMART_RECENTS.name))
+            }.getOrDefault(FloatingMode.SMART_RECENTS)
+            val settings = LauncherSettings(
+                appDrawerEnabled = sObj.optBoolean("appDrawerEnabled", false),
+                showClockHeader = sObj.optBoolean("showClockHeader", false),
+                showStatusBar = sObj.optBoolean("showStatusBar", true),
+                showNavigationBar = sObj.optBoolean("showNavigationBar", true),
+                showHomeLabels = sObj.optBoolean("showHomeLabels", true),
+                lockDesktop = sObj.optBoolean("lockDesktop", false),
+                swipeDownNotifications = sObj.optBoolean("swipeDownNotifications", true),
+                hiddenApps = hiddenSet,
+                floatingHandleEnabled = sObj.optBoolean("floatingHandleEnabled", true),
+                invisibleHandle = sObj.optBoolean("invisibleHandle", true),
+                handlePosition = pos,
+                handleSizeDp = sObj.optDouble("handleSizeDp", 88.0).toFloat().coerceIn(56f, 160f),
+                handleOpacity = sObj.optDouble("handleOpacity", 0.35).toFloat().coerceIn(0.05f, 0.90f),
+                floatingMode = mode,
+                fastDirectRecents = sObj.optBoolean("fastDirectRecents", true),
+                recentsDelayMs = sObj.optInt("recentsDelayMs", 280).coerceIn(160, 850),
+                fallbackTapXPercent = sObj.optDouble("fallbackTapXPercent", 0.73).toFloat().coerceIn(0.10f, 0.95f),
+                fallbackTapYPercent = sObj.optDouble("fallbackTapYPercent", 0.14).toFloat().coerceIn(0.05f, 0.65f)
+            )
+            saveLayout(layout)
+            saveSettings(settings)
+            layout to settings
+        }.getOrNull()
     }
 
     fun triggerPreviewTapDot() {
@@ -186,13 +307,17 @@ class LauncherStorage(context: Context) {
 
     companion object {
         const val PREFS_NAME = "aero_launcher_prefs"
-        const val CURRENT_PREFS_VERSION = 5
+        const val CURRENT_PREFS_VERSION = 6
         const val KEY_PREFS_VERSION = "prefs_version"
         const val KEY_LAYOUT_JSON = "layout_json"
         const val KEY_APP_DRAWER = "app_drawer_enabled"
         const val KEY_CLOCK_HEADER = "show_clock_header"
         const val KEY_SHOW_STATUS_BAR = "show_status_bar"
         const val KEY_SHOW_NAV_BAR = "show_nav_bar"
+        const val KEY_SHOW_HOME_LABELS = "show_home_labels"
+        const val KEY_LOCK_DESKTOP = "lock_desktop"
+        const val KEY_SWIPE_DOWN_NOTIF = "swipe_down_notif"
+        const val KEY_HIDDEN_APPS = "hidden_apps"
         const val KEY_FLOATING_HANDLE = "floating_handle_enabled"
         const val KEY_INVISIBLE_HANDLE = "invisible_handle"
         const val KEY_HANDLE_POSITION = "handle_position"

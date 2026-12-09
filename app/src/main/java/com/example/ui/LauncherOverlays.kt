@@ -26,12 +26,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloseFullscreen
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.OpenInFull
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -154,7 +151,7 @@ fun ExpandedFolderOverlay(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Icon(
-                        imageVector = Icons.Rounded.Edit,
+                        imageVector = Icons.Default.Edit,
                         contentDescription = "Rename Folder",
                         tint = TextSecondary,
                         modifier = Modifier.size(18.dp)
@@ -171,7 +168,7 @@ fun ExpandedFolderOverlay(
                             .testTag("expanded_folder_toggle_size")
                     ) {
                         Icon(
-                            imageVector = if (folder.isLarge) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
+                            imageVector = if (folder.isLarge) AeroIcons.CloseFullscreen else AeroIcons.OpenInFull,
                             contentDescription = if (folder.isLarge) "Shrink folder" else "Enlarge folder",
                             tint = SkyAccent,
                             modifier = Modifier.size(20.dp)
@@ -186,7 +183,7 @@ fun ExpandedFolderOverlay(
                             .testTag("expanded_folder_manage_apps")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Apps,
+                            imageVector = AeroIcons.Apps,
                             contentDescription = "Manage folder apps",
                             tint = TextPrimary,
                             modifier = Modifier.size(20.dp)
@@ -306,7 +303,7 @@ fun AppDrawerOverlay(
                 singleLine = true,
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Rounded.Search,
+                        imageVector = Icons.Default.Search,
                         contentDescription = "Search apps",
                         tint = TextSecondary
                     )
@@ -315,7 +312,7 @@ fun AppDrawerOverlay(
                     if (query.isNotEmpty()) {
                         IconButton(onClick = { onQueryChange("") }) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = Icons.Default.Close,
                                 contentDescription = "Clear search",
                                 tint = TextSecondary
                             )
@@ -346,7 +343,7 @@ fun AppDrawerOverlay(
                     .testTag("app_drawer_close_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = Icons.Default.Close,
                     contentDescription = "Close App Drawer",
                     tint = TextPrimary
                 )

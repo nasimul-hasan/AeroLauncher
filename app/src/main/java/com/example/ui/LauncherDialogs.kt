@@ -19,22 +19,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
-import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.CloseFullscreen
-import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DriveFileRenameOutline
-import androidx.compose.material.icons.rounded.FolderDelete
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.OpenInFull
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
-import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -167,7 +157,7 @@ private fun PopupActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .padding(horizontal = 20.dp, vertical = 13.dp)
             .testTag(testTag)
     ) {
         Icon(
@@ -189,6 +179,7 @@ private fun PopupActionRow(
 fun AppContextMenuDialog(
     app: AppEntry,
     isInDock: Boolean,
+    isHidden: Boolean = false,
     canMovePage: Boolean,
     showAddToHome: Boolean,
     onDismiss: () -> Unit,
@@ -199,6 +190,7 @@ fun AppContextMenuDialog(
     onToggleDock: () -> Unit,
     onMovePage: () -> Unit,
     onAddToHome: () -> Unit,
+    onToggleHideApp: (() -> Unit)? = null,
     onUninstall: () -> Unit
 ) {
     DarkRoundedPopupCard(
@@ -210,7 +202,7 @@ fun AppContextMenuDialog(
                 modifier = Modifier.testTag("app_menu_open_settings")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Tune,
+                    imageVector = AeroIcons.Tune,
                     contentDescription = "Launcher Settings",
                     tint = TextSecondary,
                     modifier = Modifier.size(20.dp)
@@ -220,33 +212,33 @@ fun AppContextMenuDialog(
         onDismiss = onDismiss
     ) {
         PopupActionRow(
-            icon = Icons.Rounded.PictureInPictureAlt,
+            icon = AeroIcons.PictureInPictureAlt,
             label = "Launch in Floating Window",
             tint = SkyAccent,
             testTag = "menu_launch_floating",
             onClick = onLaunchFloating
         )
         PopupActionRow(
-            icon = Icons.Rounded.Info,
+            icon = Icons.Default.Info,
             label = "App Info",
             testTag = "menu_app_info",
             onClick = onAppInfo
         )
         PopupActionRow(
-            icon = Icons.Rounded.CreateNewFolder,
+            icon = AeroIcons.CreateNewFolder,
             label = "Add / Move to Folder",
             testTag = "menu_add_to_folder",
             onClick = onAddToFolder
         )
         PopupActionRow(
-            icon = Icons.Rounded.PushPin,
+            icon = AeroIcons.PushPin,
             label = if (isInDock) "Remove from Dock" else "Add to Dock",
             testTag = "menu_toggle_dock",
             onClick = onToggleDock
         )
         if (showAddToHome) {
             PopupActionRow(
-                icon = Icons.AutoMirrored.Rounded.AddToHomeScreen,
+                icon = AeroIcons.AddToHomeScreen,
                 label = "Add to Home Screen",
                 testTag = "menu_add_to_home",
                 onClick = onAddToHome
@@ -254,15 +246,23 @@ fun AppContextMenuDialog(
         }
         if (canMovePage) {
             PopupActionRow(
-                icon = Icons.AutoMirrored.Rounded.DriveFileMove,
+                icon = AeroIcons.DriveFileMove,
                 label = "Move to Page",
                 testTag = "menu_move_page",
                 onClick = onMovePage
             )
         }
+        if (onToggleHideApp != null) {
+            PopupActionRow(
+                icon = if (isHidden) AeroIcons.Visibility else AeroIcons.VisibilityOff,
+                label = if (isHidden) "Unhide App" else "Hide App",
+                testTag = "menu_toggle_hide_app",
+                onClick = onToggleHideApp
+            )
+        }
         HorizontalDivider(color = ObsidianBorder)
         PopupActionRow(
-            icon = Icons.Rounded.DeleteOutline,
+            icon = Icons.Default.Delete,
             label = "Uninstall",
             tint = DangerCoral,
             testTag = "menu_uninstall",
@@ -291,33 +291,33 @@ fun FolderContextMenuDialog(
         onDismiss = onDismiss
     ) {
         PopupActionRow(
-            icon = if (folder.isLarge) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
+            icon = if (folder.isLarge) AeroIcons.CloseFullscreen else AeroIcons.OpenInFull,
             label = if (folder.isLarge) "Shrink folder" else "Enlarge folder",
             tint = SkyAccent,
             testTag = "folder_menu_toggle_size",
             onClick = onToggleSize
         )
         PopupActionRow(
-            icon = Icons.Rounded.DriveFileRenameOutline,
+            icon = Icons.Default.Edit,
             label = "Rename folder",
             testTag = "folder_menu_rename",
             onClick = onRename
         )
         PopupActionRow(
-            icon = Icons.Rounded.Apps,
+            icon = AeroIcons.Apps,
             label = "Manage apps",
             testTag = "folder_menu_manage",
             onClick = onManageApps
         )
         PopupActionRow(
-            icon = Icons.AutoMirrored.Rounded.DriveFileMove,
+            icon = AeroIcons.DriveFileMove,
             label = "Move to Page",
             testTag = "folder_menu_move_page",
             onClick = onMovePage
         )
         HorizontalDivider(color = ObsidianBorder)
         PopupActionRow(
-            icon = Icons.Rounded.FolderDelete,
+            icon = AeroIcons.FolderDelete,
             label = "Remove folder",
             tint = DangerCoral,
             testTag = "folder_menu_remove",
@@ -329,7 +329,9 @@ fun FolderContextMenuDialog(
 @Composable
 fun DesktopContextMenuDialog(
     onDismiss: () -> Unit,
+    onOpenWidgets: () -> Unit,
     onCreateFolder: () -> Unit,
+    onChangeWallpaper: () -> Unit,
     onOpenSettings: () -> Unit,
     onSetDefaultHome: () -> Unit
 ) {
@@ -339,20 +341,32 @@ fun DesktopContextMenuDialog(
         onDismiss = onDismiss
     ) {
         PopupActionRow(
-            icon = Icons.Rounded.CreateNewFolder,
-            label = "Create 2x2 Large Folder",
+            icon = AeroIcons.Widgets,
+            label = "Widgets",
             tint = SkyAccent,
+            testTag = "desktop_menu_widgets",
+            onClick = onOpenWidgets
+        )
+        PopupActionRow(
+            icon = AeroIcons.CreateNewFolder,
+            label = "Create 2x2 Large Folder",
             testTag = "desktop_menu_create_folder",
             onClick = onCreateFolder
         )
         PopupActionRow(
-            icon = Icons.Rounded.Tune,
+            icon = AeroIcons.Wallpaper,
+            label = "Wallpaper",
+            testTag = "desktop_menu_wallpaper",
+            onClick = onChangeWallpaper
+        )
+        PopupActionRow(
+            icon = AeroIcons.Tune,
             label = "Launcher Settings",
             testTag = "desktop_menu_settings",
             onClick = onOpenSettings
         )
         PopupActionRow(
-            icon = Icons.Rounded.Home,
+            icon = Icons.Default.Home,
             label = "Set as Default Home",
             testTag = "desktop_menu_default_home",
             onClick = onSetDefaultHome
@@ -374,7 +388,7 @@ fun PickOrCreateFolderDialog(
         onDismiss = onDismiss
     ) {
         PopupActionRow(
-            icon = Icons.Rounded.Add,
+            icon = Icons.Default.Add,
             label = "Create New Folder",
             tint = SkyAccent,
             testTag = "pick_folder_create_new",
@@ -385,7 +399,7 @@ fun PickOrCreateFolderDialog(
             LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
                 items(existingFolders, key = { it.id }) { folder ->
                     PopupActionRow(
-                        icon = Icons.Rounded.Apps,
+                        icon = AeroIcons.Apps,
                         label = "${folder.name} (${folder.appPackages.size})",
                         testTag = "pick_folder_${folder.id}",
                         onClick = { onPickFolder(folder.id) }
@@ -547,7 +561,7 @@ fun CreateFolderDialog(
                 value = search,
                 onValueChange = { search = it },
                 singleLine = true,
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = TextSecondary) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary) },
                 placeholder = { Text("Filter apps…", color = TextSecondary) },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = SkyAccent,
@@ -649,7 +663,7 @@ fun ManageFolderAppsDialog(
                 value = search,
                 onValueChange = { search = it },
                 singleLine = true,
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = TextSecondary) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary) },
                 placeholder = { Text("Search apps…", color = TextSecondary) },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = SkyAccent,

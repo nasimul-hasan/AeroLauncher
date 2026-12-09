@@ -13,7 +13,7 @@ import com.example.data.DesktopItem
 
 /**
  * Represents any draggable launcher item (1x1 Home App, 1x1 Folder, 2x2 Large Folder,
- * 5-slot Dock App, or an App inside an Expanded Folder modal).
+ * resizable AppWidget, 5-slot Dock App, or an App inside an Expanded Folder modal).
  */
 @Immutable
 sealed interface DragSourceItem {
@@ -21,6 +21,7 @@ sealed interface DragSourceItem {
     val rowSpan: Int
     val packageNameOrNull: String?
     val itemIdOrNull: String?
+    val sourcePageOrNull: Int?
 
     @Immutable
     data class GridApp(val shortcut: DesktopItem.AppShortcut) : DragSourceItem {
@@ -28,6 +29,7 @@ sealed interface DragSourceItem {
         override val rowSpan: Int = 1
         override val packageNameOrNull: String = shortcut.packageName
         override val itemIdOrNull: String = shortcut.id
+        override val sourcePageOrNull: Int = shortcut.page
     }
 
     @Immutable
@@ -36,6 +38,16 @@ sealed interface DragSourceItem {
         override val rowSpan: Int get() = folder.rowSpan
         override val packageNameOrNull: String? = null
         override val itemIdOrNull: String = folder.id
+        override val sourcePageOrNull: Int = folder.page
+    }
+
+    @Immutable
+    data class GridWidget(val widget: DesktopItem.WidgetItem) : DragSourceItem {
+        override val colSpan: Int get() = widget.colSpan
+        override val rowSpan: Int get() = widget.rowSpan
+        override val packageNameOrNull: String? = null
+        override val itemIdOrNull: String = widget.id
+        override val sourcePageOrNull: Int = widget.page
     }
 
     @Immutable
@@ -44,6 +56,7 @@ sealed interface DragSourceItem {
         override val rowSpan: Int = 1
         override val packageNameOrNull: String = packageName
         override val itemIdOrNull: String? = null
+        override val sourcePageOrNull: Int? = null
     }
 
     @Immutable
@@ -52,6 +65,7 @@ sealed interface DragSourceItem {
         override val rowSpan: Int = 1
         override val packageNameOrNull: String = packageName
         override val itemIdOrNull: String? = null
+        override val sourcePageOrNull: Int? = null
     }
 }
 
@@ -89,26 +103,14 @@ sealed interface DragHoverTarget {
     ) : DragHoverTarget
 }
 
-fun LayoutCoordinates?.toRootPos(localPos: Offset): Offset {
-    val c = this
-    return if (c != null && c.isAttached) {
-        c.localToRoot(localPos)
-    } else {
-        localPos
-    }
-}
-
 /**
  * Adapted directly from forkyhome-launcher's proven `AppIcon.kt` gesture detector:
- * - Uses Jetpack Compose's battle-tested `awaitLongPressOrCancellation(down.id)` so parent
+ * - Uses Jetpack Compose's `awaitLongPressOrCancellation(down.id)` so parent
  *   `HorizontalPager` and empty-space gestures NEVER cancel or steal the icon long-press!
- * - The instant `longPress` succeeds:
- *   1. Consumes `longPress` and `currentEvent.changes`.
- *   2. Calls [onLongPressMenu] (which triggers haptic feedback and opens the dark context menu).
- *   3. Loops on `awaitPointerEvent()` while the finger remains held down:
- *      - The moment `(change.position - startLocalPos).getDistance() > dragThresholdPx` (12.dp),
- *        calls [onDragStart] (which immediately dismisses the dark context menu and lifts the
- *        icon into the 60/120fps overlay layer) and tracks every move via `coords.localToRoot(...)`.
+ * - Converts local pointer events to root screen coordinates via `activeCoords.localToRoot(pos)`
+ *   (with `beyondViewportPageCount = 10` on `HorizontalPager` keeping `activeCoords` attached across all pages).
+ * - Wraps the pointer tracking loop in `try / finally` so even if a coroutine is ever cancelled
+ *   by composition changes, `onDragEnd()` is guaranteed to execute and never leaves a dragged icon stuck!
  */
 suspend fun PointerInputScope.detectLauncherTileGestures(
     dragThresholdPx: Float,
@@ -141,7 +143,8 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
         onLongPressMenu()
 
         var dragging = false
-        val startLocalPos = longPress.position
+        var finishedHandled = false
+        val startPos = longPress.position
         val coords = getLayoutCoords()
         val initialBounds = if (coords != null && coords.isAttached) {
             coords.boundsInRoot()
@@ -149,44 +152,58 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
             Rect(Offset.Zero, Offset(160f, 180f))
         }
         val grabOffset = Offset(
-            x = startLocalPos.x.coerceIn(0f, initialBounds.width.coerceAtLeast(1f)),
-            y = startLocalPos.y.coerceIn(0f, initialBounds.height.coerceAtLeast(1f))
+            x = startPos.x.coerceIn(0f, initialBounds.width.coerceAtLeast(1f)),
+            y = startPos.y.coerceIn(0f, initialBounds.height.coerceAtLeast(1f))
         )
 
-        var cancelled = false
-        while (true) {
-            val event = awaitPointerEvent()
-            val change = event.changes.firstOrNull { it.id == down.id }
-            if (change == null) {
-                cancelled = true
-                break
+        fun LayoutCoordinates?.toRootPos(local: Offset): Offset {
+            return if (this != null && this.isAttached) {
+                this.localToRoot(local)
+            } else {
+                initialBounds.topLeft + local
             }
-            if (!change.pressed) {
-                change.consume()
-                break
-            }
-
-            val movedDist = (change.position - startLocalPos).getDistance()
-            val activeCoords = getLayoutCoords() ?: coords
-            val rootPos = activeCoords.toRootPos(change.position)
-
-            if (!dragging && movedDist > dragThresholdPx) {
-                dragging = true
-                val freshBounds = if (activeCoords != null && activeCoords.isAttached) {
-                    activeCoords.boundsInRoot()
-                } else {
-                    initialBounds
-                }
-                onDragStart(rootPos, grabOffset, freshBounds)
-                onDragMove(rootPos)
-            } else if (dragging) {
-                onDragMove(rootPos)
-            }
-            change.consume()
         }
+        val initialStartRoot = coords.toRootPos(startPos)
 
-        if (dragging) {
-            if (cancelled) onDragCancel() else onDragEnd()
+        try {
+            var cancelled = false
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null) {
+                    cancelled = true
+                    break
+                }
+                if (!change.pressed) {
+                    change.consume()
+                    break
+                }
+
+                val activeCoords = getLayoutCoords() ?: coords
+                val rootPos = activeCoords.toRootPos(change.position)
+                val movedDist = (rootPos - initialStartRoot).getDistance()
+
+                if (!dragging && movedDist > dragThresholdPx) {
+                    dragging = true
+                    onDragStart(rootPos, grabOffset, initialBounds)
+                    onDragMove(rootPos)
+                } else if (dragging) {
+                    onDragMove(rootPos)
+                }
+                change.consume()
+            }
+
+            if (dragging) {
+                finishedHandled = true
+                // Even if pointer event ended abnormally, commit the drop at the last known target
+                // rather than leaving the item stranded or snapping back unexpectedly.
+                if (cancelled) onDragEnd() else onDragEnd()
+            }
+        } finally {
+            if (dragging && !finishedHandled) {
+                finishedHandled = true
+                onDragEnd()
+            }
         }
     }
 }

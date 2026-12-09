@@ -23,10 +23,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.HomeScreen
 import com.example.ui.theme.AeroLauncherTheme
 import com.example.viewmodel.LauncherViewModel
+import com.example.widgets.WidgetController
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: LauncherViewModel by viewModels()
+    private lateinit var widgetController: WidgetController
     private var highModeId = 0
     private val restoreRefreshRate = Runnable { setPreferredDisplayMode(0) }
 
@@ -44,6 +46,31 @@ class MainActivity : ComponentActivity() {
         )
         configureRefreshRate()
         registerPackageChanges()
+
+        widgetController = WidgetController(this) { appWidgetId, info ->
+            val d = resources.displayMetrics.density.coerceAtLeast(1f)
+            val colSpan = if (info.targetCellWidth > 0) {
+                info.targetCellWidth.coerceIn(1, com.example.data.GRID_COLUMNS)
+            } else {
+                ((info.minWidth / d + 30f) / 70f).toInt().coerceIn(1, com.example.data.GRID_COLUMNS)
+            }
+            val rowSpan = if (info.targetCellHeight > 0) {
+                info.targetCellHeight.coerceIn(1, com.example.data.GRID_ROWS)
+            } else {
+                ((info.minHeight / d + 30f) / 70f).toInt().coerceIn(1, com.example.data.GRID_ROWS)
+            }
+            val label = runCatching { info.loadLabel(packageManager) }.getOrNull().orEmpty().ifBlank {
+                info.provider.packageName
+            }
+            viewModel.addWidgetToHome(
+                appWidgetId = appWidgetId,
+                providerPackage = info.provider.packageName,
+                label = label,
+                colSpan = colSpan,
+                rowSpan = rowSpan,
+                preferredPage = 0
+            )
+        }
 
         setContent {
             AeroLauncherTheme {
@@ -66,6 +93,7 @@ class MainActivity : ComponentActivity() {
                 HomeScreen(
                     state = state,
                     iconProvider = viewModel::getAppIcon,
+                    widgetController = widgetController,
                     onLaunchApp = viewModel::launchApp,
                     onLaunchAppFloating = viewModel::launchAppFloating,
                     onOpenAppInfo = viewModel::openAppInfo,
@@ -86,6 +114,11 @@ class MainActivity : ComponentActivity() {
                     onMergeAppsIntoFolder = viewModel::onMergeAppsIntoFolder,
                     onDropAppIntoFolder = viewModel::onDropAppIntoFolder,
                     onDropAppOnDock = viewModel::onDropAppOnDock,
+                    onResizeWidget = viewModel::resizeWidget,
+                    onRemoveWidget = viewModel::removeWidget,
+                    onToggleHideApp = viewModel::toggleHideApp,
+                    onExportBackupJson = viewModel::exportBackupJson,
+                    onImportBackupJson = viewModel::importBackupJson,
                     onSetDrawerOpen = viewModel::setDrawerOpen,
                     onUpdateDrawerQuery = viewModel::updateDrawerQuery,
                     onSetSettingsOpen = viewModel::setSettingsOpen,
@@ -100,6 +133,27 @@ class MainActivity : ComponentActivity() {
                     onClearToast = viewModel::clearStatusToast
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // Like forkyhome-launcher & Fossify/Launcher: pressing Home gesture/button while
+        // returning from an app or inside an overlay cleanly returns to the desktop.
+        if (intent.hasCategory(Intent.CATEGORY_HOME) || Intent.ACTION_MAIN == intent.action) {
+            viewModel.closeFolder()
+            viewModel.setDrawerOpen(false)
+            viewModel.setSettingsOpen(false)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (::widgetController.isInitialized) {
+            widgetController.onActivityResult(requestCode, resultCode)
         }
     }
 
@@ -133,6 +187,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (::widgetController.isInitialized) {
+            widgetController.startListeningAsync()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.refreshPermissions()
@@ -144,6 +205,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        if (::widgetController.isInitialized) {
+            widgetController.stopListeningAsync()
+        }
         super.onStop()
         val decor = window.decorView
         decor.removeCallbacks(restoreRefreshRate)

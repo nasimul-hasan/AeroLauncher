@@ -1,6 +1,8 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,38 +16,38 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AccessibilityNew
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.MyLocation
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
-import androidx.compose.material.icons.rounded.RadioButtonChecked
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -64,21 +66,28 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.example.data.AppEntry
 import com.example.data.FloatingMode
 import com.example.data.HandlePosition
 import com.example.data.LauncherSettings
 import com.example.data.SystemPermissionStatus
+import com.example.ui.components.AppIconImage
 import com.example.ui.theme.DangerCoral
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.OnSkyAccent
+import com.example.ui.theme.PopupGlassBorder
 import com.example.ui.theme.PopupGlassSurface
 import com.example.ui.theme.SkyAccent
 import com.example.ui.theme.StatusAmber
@@ -91,8 +100,15 @@ import kotlin.math.roundToInt
 fun LauncherSettingsOverlay(
     settings: LauncherSettings,
     permissionStatus: SystemPermissionStatus,
+    allApps: List<AppEntry> = emptyList(),
+    iconProvider: ((String) -> ImageBitmap?)? = null,
     onDismiss: () -> Unit,
     onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onToggleHideApp: (String) -> Unit = {},
+    onOpenWidgets: () -> Unit = {},
+    onChangeWallpaper: () -> Unit = {},
+    onExportBackupJson: () -> String = { "" },
+    onImportBackupJson: (String) -> Unit = {},
     onOpenOverlaySettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenDefaultHomeSettings: () -> Unit,
@@ -104,8 +120,38 @@ fun LauncherSettingsOverlay(
 ) {
     BackHandler(onBack = onDismiss)
 
+    val context = LocalContext.current
     var showFreeformDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
+    var showHiddenAppsDialog by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val json = onExportBackupJson()
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                }
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val json = context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+                if (!json.isNullOrBlank()) {
+                    onImportBackupJson(json)
+                }
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -130,7 +176,7 @@ fun LauncherSettingsOverlay(
                         .testTag("settings_back_button")
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back to Home",
                         tint = TextPrimary
                     )
@@ -143,7 +189,7 @@ fun LauncherSettingsOverlay(
                         color = TextPrimary
                     )
                     Text(
-                        text = "5×6 Grid • 2×2 Folders • Smart Floating Window",
+                        text = "5×6 Grid • Widgets • 2×2 Folders • Floating Window",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary
                     )
@@ -157,7 +203,7 @@ fun LauncherSettingsOverlay(
                     .testTag("settings_refresh_status")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Refresh,
+                    imageVector = Icons.Default.Refresh,
                     contentDescription = "Refresh status",
                     tint = SkyAccent
                 )
@@ -171,10 +217,149 @@ fun LauncherSettingsOverlay(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 6.dp)
         ) {
+            // SECTION 0: Home Screen, Widgets, Gestures & Hidden Apps (forkyhome + Fossify features)
+            SettingsSectionCard(title = "Home Screen, Widgets & Gestures") {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    QuickTileButton(
+                        icon = AeroIcons.Widgets,
+                        label = "Widgets",
+                        testTag = "settings_open_widgets_btn",
+                        onClick = {
+                            onDismiss()
+                            onOpenWidgets()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickTileButton(
+                        icon = AeroIcons.Wallpaper,
+                        label = "Wallpaper",
+                        testTag = "settings_change_wallpaper_btn",
+                        onClick = onChangeWallpaper,
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickTileButton(
+                        icon = AeroIcons.VisibilityOff,
+                        label = "Hidden (${settings.hiddenApps.size})",
+                        testTag = "settings_hidden_apps_btn",
+                        onClick = { showHiddenAppsDialog = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                SettingsToggleRow(
+                    title = "Show App Labels on Home Screen",
+                    subtitle = if (settings.showHomeLabels) {
+                        "App names shown below icons on the 5×6 desktop"
+                    } else {
+                        "Minimal icon-only desktop (Fossify / Forky clean mode)"
+                    },
+                    checked = settings.showHomeLabels,
+                    testTag = "switch_show_home_labels",
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(showHomeLabels = enabled) }
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SettingsToggleRow(
+                    title = "Lock Home Screen Layout",
+                    subtitle = if (settings.lockDesktop) {
+                        "Locked: prevents accidental drag-and-drop or resizing"
+                    } else {
+                        "Unlocked: long-press and move 12.dp to drag icons, folders & widgets"
+                    },
+                    checked = settings.lockDesktop,
+                    testTag = "switch_lock_desktop",
+                    onCheckedChange = { locked ->
+                        onUpdateSettings { it.copy(lockDesktop = locked) }
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SettingsToggleRow(
+                    title = "Swipe Down for Notifications",
+                    subtitle = "Swipe down anywhere on Home screen to expand the notification shade",
+                    checked = settings.swipeDownNotifications,
+                    testTag = "switch_swipe_down_notifications",
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(swipeDownNotifications = enabled) }
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SettingsToggleRow(
+                    title = "Enable App Drawer",
+                    subtitle = if (settings.appDrawerEnabled) {
+                        "Drawer Mode: swipe up on Home for all apps"
+                    } else {
+                        "Standard Mode: all installed apps shown directly on Home pages"
+                    },
+                    checked = settings.appDrawerEnabled,
+                    testTag = "switch_app_drawer",
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(appDrawerEnabled = enabled) }
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SettingsToggleRow(
+                    title = "Page 1 Date & Clock Header",
+                    subtitle = "Optional header above Page 1 (OFF by default for tight 5×6 grid)",
+                    checked = settings.showClockHeader,
+                    testTag = "switch_clock_header",
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(showClockHeader = enabled) }
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Button(
+                        onClick = onCreateFolder,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SkyAccent,
+                            contentColor = OnSkyAccent
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_create_folder_btn")
+                    ) {
+                        Icon(
+                            imageVector = AeroIcons.CreateNewFolder,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("New Folder", fontWeight = FontWeight.SemiBold)
+                    }
+
+                    OutlinedButton(
+                        onClick = { showResetConfirm = true },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_reset_layout_btn")
+                    ) {
+                        Icon(
+                            imageVector = AeroIcons.RestartAlt,
+                            contentDescription = null,
+                            tint = DangerCoral,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Reset Grid", color = DangerCoral)
+                    }
+                }
+            }
+
             // SECTION 1: Floating Window Quick Setup
             SettingsSectionCard(title = "Floating Window Setup (No Root)") {
                 PermissionActionRow(
-                    icon = Icons.Rounded.Layers,
+                    icon = AeroIcons.Layers,
                     title = "Grant Overlay Permission",
                     subtitle = "Draws the edge swipe handle & Release pill over apps",
                     granted = permissionStatus.hasOverlayPermission,
@@ -184,7 +369,7 @@ fun LauncherSettingsOverlay(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 PermissionActionRow(
-                    icon = Icons.Rounded.AccessibilityNew,
+                    icon = AeroIcons.AccessibilityNew,
                     title = "Open Accessibility Settings",
                     subtitle = "Enables Smart Recents Auto-Float & gesture detection",
                     granted = permissionStatus.isAccessibilityEnabled,
@@ -194,7 +379,7 @@ fun LauncherSettingsOverlay(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 PermissionActionRow(
-                    icon = Icons.Rounded.PictureInPictureAlt,
+                    icon = AeroIcons.PictureInPictureAlt,
                     title = "Check Freeform Support",
                     subtitle = if (permissionStatus.isFreeformFeatureSupported || permissionStatus.isFreeformDeveloperSettingEnabled) {
                         "Freeform API supported; Smart Recents recommended on Realme UI"
@@ -211,7 +396,7 @@ fun LauncherSettingsOverlay(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 PermissionActionRow(
-                    icon = Icons.Rounded.Home,
+                    icon = Icons.Default.Home,
                     title = "Default Home Launcher",
                     subtitle = "Set AeroLauncher as your system Home screen",
                     granted = permissionStatus.isDefaultHome,
@@ -253,7 +438,7 @@ fun LauncherSettingsOverlay(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Rounded.Visibility,
+                                imageVector = AeroIcons.Visibility,
                                 contentDescription = null,
                                 tint = if (isVisibleBar) SkyAccent else TextSecondary,
                                 modifier = Modifier.size(17.dp)
@@ -289,7 +474,7 @@ fun LauncherSettingsOverlay(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Rounded.VisibilityOff,
+                                imageVector = AeroIcons.VisibilityOff,
                                 contentDescription = null,
                                 tint = if (isInvisibleBar) SkyAccent else TextSecondary,
                                 modifier = Modifier.size(17.dp)
@@ -361,7 +546,7 @@ fun LauncherSettingsOverlay(
                             .testTag("floating_mode_${mode.name.lowercase()}")
                     ) {
                         Icon(
-                            imageVector = if (selected) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
+                            imageVector = if (selected) AeroIcons.RadioButtonChecked else AeroIcons.RadioButtonUnchecked,
                             contentDescription = mode.label,
                             tint = if (selected) SkyAccent else TextSecondary,
                             modifier = Modifier.size(20.dp)
@@ -401,7 +586,6 @@ fun LauncherSettingsOverlay(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Recents Fallback Timeout Slider
                     Row(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
@@ -516,7 +700,7 @@ fun LauncherSettingsOverlay(
                             .testTag("btn_preview_tap_dot")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.MyLocation,
+                            imageVector = AeroIcons.MyLocation,
                             contentDescription = null,
                             tint = SkyAccent,
                             modifier = Modifier.size(18.dp)
@@ -696,77 +880,66 @@ fun LauncherSettingsOverlay(
                 }
             }
 
-            // SECTION 5: Home Screen & Layout
-            SettingsSectionCard(title = "Home Screen & Layout") {
-                SettingsToggleRow(
-                    title = "Enable App Drawer",
-                    subtitle = if (settings.appDrawerEnabled) {
-                        "Drawer Mode: swipe up on Home for all apps"
-                    } else {
-                        "Standard Mode: all installed apps shown directly on Home pages"
-                    },
-                    checked = settings.appDrawerEnabled,
-                    testTag = "switch_app_drawer",
-                    onCheckedChange = { enabled ->
-                        onUpdateSettings { it.copy(appDrawerEnabled = enabled) }
-                    }
+            // SECTION 5: Backup & Restore (forkyhome-launcher JSON backup feature)
+            SettingsSectionCard(title = "Backup & Restore (Layout, Folders & Settings)") {
+                Text(
+                    text = "Export your 5×6 desktop grid, 2×2 folders, dock, widgets, and floating window settings to a JSON file, or restore a previous backup.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                SettingsToggleRow(
-                    title = "Page 1 Date & Clock Header",
-                    subtitle = "Optional header above Page 1 (OFF by default for tight 5×6 grid)",
-                    checked = settings.showClockHeader,
-                    testTag = "switch_clock_header",
-                    onCheckedChange = { enabled ->
-                        onUpdateSettings { it.copy(showClockHeader = enabled) }
-                    }
-                )
-                Spacer(modifier = Modifier.height(14.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Button(
-                        onClick = onCreateFolder,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SkyAccent,
-                            contentColor = OnSkyAccent
-                        ),
+                    OutlinedButton(
+                        onClick = { exportLauncher.launch("aerolauncher_backup.json") },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("settings_create_folder_btn")
+                            .testTag("settings_export_backup_btn")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CreateNewFolder,
+                            imageVector = AeroIcons.Upload,
                             contentDescription = null,
+                            tint = SkyAccent,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("New Folder", fontWeight = FontWeight.SemiBold)
+                        Text("Export JSON", color = SkyAccent)
                     }
 
                     OutlinedButton(
-                        onClick = { showResetConfirm = true },
+                        onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("settings_reset_layout_btn")
+                            .testTag("settings_import_backup_btn")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.RestartAlt,
+                            imageVector = AeroIcons.Download,
                             contentDescription = null,
-                            tint = DangerCoral,
+                            tint = TextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Reset Grid", color = DangerCoral)
+                        Text("Import JSON", color = TextPrimary)
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(20.dp))
         }
+    }
+
+    if (showHiddenAppsDialog && iconProvider != null) {
+        HiddenAppsManagerDialog(
+            allApps = allApps,
+            hiddenPackages = settings.hiddenApps,
+            iconProvider = iconProvider,
+            onToggleHideApp = onToggleHideApp,
+            onDismiss = { showHiddenAppsDialog = false }
+        )
     }
 
     if (showFreeformDialog) {
@@ -836,6 +1009,155 @@ fun LauncherSettingsOverlay(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun QuickTileButton(
+    icon: ImageVector,
+    label: String,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(ObsidianCard)
+            .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp, horizontal = 8.dp)
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = SkyAccent,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun HiddenAppsManagerDialog(
+    allApps: List<AppEntry>,
+    hiddenPackages: Set<String>,
+    iconProvider: (String) -> ImageBitmap?,
+    onToggleHideApp: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var search by remember { mutableStateOf("") }
+    val filtered = remember(allApps, search, hiddenPackages) {
+        val list = if (search.isBlank()) allApps
+        else allApps.filter { it.label.contains(search, ignoreCase = true) }
+        list.sortedByDescending { it.packageName in hiddenPackages }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(PopupGlassSurface)
+                .border(1.dp, PopupGlassBorder, RoundedCornerShape(24.dp))
+                .padding(18.dp)
+        ) {
+            Text(
+                text = "Hidden Apps (${hiddenPackages.size})",
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary
+            )
+            Text(
+                text = "Checked apps are hidden from the Home screen and App Drawer.",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                singleLine = true,
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary) },
+                placeholder = { Text("Search apps…", color = TextSecondary) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = SkyAccent,
+                    unfocusedBorderColor = ObsidianBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+            ) {
+                items(filtered, key = { it.packageName }) { app ->
+                    val isHidden = app.packageName in hiddenPackages
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onToggleHideApp(app.packageName) }
+                            .padding(horizontal = 6.dp, vertical = 6.dp)
+                    ) {
+                        AppIconImage(
+                            packageName = app.packageName,
+                            label = app.label,
+                            iconProvider = iconProvider,
+                            size = 34.dp,
+                            cornerRadius = 9.dp
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = app.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Checkbox(
+                            checked = isHidden,
+                            onCheckedChange = { onToggleHideApp(app.packageName) },
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = SkyAccent,
+                                checkmarkColor = OnSkyAccent,
+                                uncheckedColor = TextSecondary
+                            )
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SkyAccent,
+                        contentColor = OnSkyAccent
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Done", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
     }
 }
 
@@ -966,7 +1288,7 @@ private fun PermissionActionRow(
                 )
                 Spacer(modifier = Modifier.width(5.dp))
                 Icon(
-                    imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                    imageVector = if (granted) Icons.Default.CheckCircle else Icons.Default.Warning,
                     contentDescription = if (granted) "Granted" else "Needs attention",
                     tint = if (granted) StatusEmerald else StatusAmber,
                     modifier = Modifier.size(15.dp)
@@ -1030,7 +1352,9 @@ private fun SettingsToggleRow(
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = OnSkyAccent,
-                checkedTrackColor = SkyAccent
+                checkedTrackColor = SkyAccent,
+                uncheckedThumbColor = TextSecondary,
+                uncheckedTrackColor = ObsidianSurface
             ),
             modifier = Modifier.testTag(testTag)
         )

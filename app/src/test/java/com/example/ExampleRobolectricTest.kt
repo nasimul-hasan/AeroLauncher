@@ -117,4 +117,74 @@ class ExampleRobolectricTest {
         assertEquals(4, folder.row)
         assertEquals(listOf("com.test.b", "com.test.a"), folder.appPackages)
     }
+
+    @Test
+    fun `cross-page drag across 4 pages and widget resize preserve layout and serialize cleanly`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storage = com.example.data.LauncherStorage(context)
+
+        val apps = (1..35).map { i ->
+            AppEntry("com.test.app$i", "com.test.app$i/.Main", "App $i")
+        }
+        val packed = GridPacker.packInitialApps(apps, emptyList(), showClockHeader = false)
+        val firstItem = packed.items.first { it.page == 0 }
+
+        // Drag item from Page 0 all the way to Page 3 (4th page)
+        val afterCrossPageDrag = GridPacker.dropGridItemOnCell(
+            items = packed.items,
+            itemId = firstItem.id,
+            targetPage = 3,
+            targetCol = 2,
+            targetRow = 3,
+            showClockHeader = false
+        )
+        val landedOnPage4 = afterCrossPageDrag.first { it.id == firstItem.id }
+        assertEquals(3, landedOnPage4.page)
+        assertEquals(2, landedOnPage4.col)
+        assertEquals(3, landedOnPage4.row)
+
+        // Add a 2x2 Widget on Page 0 and resize it to 4x2 without overlapping apps
+        val withWidget = GridPacker.placeWidgetAtPage(
+            items = afterCrossPageDrag,
+            appWidgetId = 777,
+            providerPackage = "com.android.deskclock",
+            label = "Clock",
+            colSpan = 2,
+            rowSpan = 2,
+            preferredPage = 0,
+            showClockHeader = false
+        )
+        val widget = withWidget.filterIsInstance<DesktopItem.WidgetItem>().first { it.appWidgetId == 777 }
+        val resizedItems = GridPacker.resizeWidget(
+            items = withWidget,
+            widgetId = widget.id,
+            newCol = 0,
+            newRow = 0,
+            newColSpan = 4,
+            newRowSpan = 2,
+            showClockHeader = false
+        )
+        val resizedWidget = resizedItems.filterIsInstance<DesktopItem.WidgetItem>().first { it.id == widget.id }
+        assertEquals(4, resizedWidget.colSpan)
+        assertEquals(2, resizedWidget.rowSpan)
+
+        // Export and re-import JSON backup
+        val layout = com.example.data.PersistedLayout(
+            items = resizedItems,
+            dockPackages = listOf("com.test.app1", "com.test.app2"),
+            pageCount = GridPacker.computePageCount(resizedItems)
+        )
+        val settings = com.example.data.LauncherSettings(
+            showHomeLabels = false,
+            lockDesktop = true,
+            hiddenApps = setOf("com.test.secret")
+        )
+        val json = storage.exportBackupJson(layout, settings)
+        val restored = storage.importBackupJson(json)
+        assertNotNull(restored)
+        assertEquals(false, restored!!.second.showHomeLabels)
+        assertEquals(true, restored.second.lockDesktop)
+        assertTrue("com.test.secret" in restored.second.hiddenApps)
+        assertTrue(restored.first.items.any { it is DesktopItem.WidgetItem && it.appWidgetId == 777 })
+    }
 }

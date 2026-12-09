@@ -19,10 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Android
-import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +57,7 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import com.example.data.AppEntry
 import com.example.data.DesktopItem
+import com.example.ui.AeroIcons
 import com.example.ui.detectLauncherTileGestures
 import com.example.ui.theme.FolderGlassBorder
 import com.example.ui.theme.FolderGlassSurface
@@ -127,7 +124,7 @@ fun AppIconImage(
                 .background(ObsidianCard)
         ) {
             Icon(
-                imageVector = Icons.Rounded.Android,
+                imageVector = AeroIcons.Android,
                 contentDescription = label,
                 tint = TextPrimary.copy(alpha = 0.85f),
                 modifier = Modifier.size(size * 0.56f)
@@ -728,7 +725,7 @@ fun ClockDateHeader(
                     .testTag("header_new_folder_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.CreateNewFolder,
+                    imageVector = AeroIcons.CreateNewFolder,
                     contentDescription = "New Folder",
                     tint = TextPrimary,
                     modifier = Modifier.size(21.dp)
@@ -744,7 +741,7 @@ fun ClockDateHeader(
                     .testTag("header_settings_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Tune,
+                    imageVector = AeroIcons.Tune,
                     contentDescription = "Launcher Settings",
                     tint = TextPrimary,
                     modifier = Modifier.size(21.dp)

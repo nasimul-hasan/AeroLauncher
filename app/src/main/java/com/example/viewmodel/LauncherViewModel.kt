@@ -60,19 +60,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val settings = withContext(Dispatchers.IO) { storage.loadSettings() }
             val apps = withContext(Dispatchers.IO) { repository.loadInstalledApps() }
             val appMap = apps.associateBy { it.packageName }
+            val visibleApps = apps.filterNot { it.packageName in settings.hiddenApps }
             val layout = withContext(Dispatchers.IO) {
                 val saved = storage.loadLayout()
                 val reconciled = if (saved == null) {
-                    val defaultDock = repository.pickDefaultDockApps(apps)
+                    val defaultDock = repository.pickDefaultDockApps(visibleApps)
                     GridPacker.packInitialApps(
-                        apps = apps,
+                        apps = visibleApps,
                         dockPackages = defaultDock,
                         showClockHeader = settings.showClockHeader
                     )
                 } else {
                     GridPacker.reconcileWithInstalledApps(
                         layout = saved,
-                        installedApps = apps,
+                        installedApps = visibleApps,
                         showClockHeader = settings.showClockHeader,
                         appDrawerEnabled = settings.appDrawerEnabled
                     )
@@ -89,6 +90,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     when (item) {
                         is DesktopItem.AppShortcut -> add(item.packageName)
                         is DesktopItem.FolderItem -> addAll(item.appPackages.take(12))
+                        is DesktopItem.WidgetItem -> Unit
                     }
                 }
             }
@@ -488,13 +490,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         storage.saveSettings(newSettings)
 
         val needsReconcile = oldState.settings.showClockHeader != newSettings.showClockHeader ||
-            oldState.settings.appDrawerEnabled != newSettings.appDrawerEnabled
+            oldState.settings.appDrawerEnabled != newSettings.appDrawerEnabled ||
+            oldState.settings.hiddenApps != newSettings.hiddenApps
 
         if (needsReconcile) {
+            val visibleApps = oldState.installedApps.filterNot { it.packageName in newSettings.hiddenApps }
             val currentLayout = PersistedLayout(oldState.items, oldState.dockPackages, oldState.pageCount)
             val reconciled = GridPacker.reconcileWithInstalledApps(
                 layout = currentLayout,
-                installedApps = oldState.installedApps,
+                installedApps = visibleApps,
                 showClockHeader = newSettings.showClockHeader,
                 appDrawerEnabled = newSettings.appDrawerEnabled
             )
@@ -513,12 +517,106 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun addWidgetToHome(
+        appWidgetId: Int,
+        providerPackage: String,
+        label: String,
+        colSpan: Int,
+        rowSpan: Int,
+        preferredPage: Int
+    ) {
+        val state = _uiState.value
+        val updated = GridPacker.placeWidgetAtPage(
+            items = state.items,
+            appWidgetId = appWidgetId,
+            providerPackage = providerPackage,
+            label = label,
+            colSpan = colSpan,
+            rowSpan = rowSpan,
+            preferredPage = preferredPage,
+            showClockHeader = state.settings.showClockHeader
+        )
+        persistAndEmit(updated, state.dockPackages, "Widget added")
+    }
+
+    fun resizeWidget(
+        widgetId: String,
+        newCol: Int,
+        newRow: Int,
+        newColSpan: Int,
+        newRowSpan: Int
+    ) {
+        val state = _uiState.value
+        val updated = GridPacker.resizeWidget(
+            items = state.items,
+            widgetId = widgetId,
+            newCol = newCol,
+            newRow = newRow,
+            newColSpan = newColSpan,
+            newRowSpan = newRowSpan,
+            showClockHeader = state.settings.showClockHeader
+        )
+        persistAndEmit(updated, state.dockPackages, null)
+    }
+
+    fun removeWidget(widgetId: String) {
+        val state = _uiState.value
+        val updated = state.items.filterNot { it.id == widgetId }
+        persistAndEmit(updated, state.dockPackages, "Widget removed")
+    }
+
+    fun toggleHideApp(packageName: String) {
+        updateSettings { current ->
+            val nextHidden = if (packageName in current.hiddenApps) {
+                current.hiddenApps - packageName
+            } else {
+                current.hiddenApps + packageName
+            }
+            current.copy(hiddenApps = nextHidden)
+        }
+    }
+
+    fun exportBackupJson(): String {
+        val state = _uiState.value
+        val layout = PersistedLayout(state.items, state.dockPackages, state.pageCount)
+        return storage.exportBackupJson(layout, state.settings)
+    }
+
+    fun importBackupJson(rawJson: String): Boolean {
+        val restored = storage.importBackupJson(rawJson)
+        if (restored == null) {
+            _uiState.update { it.copy(statusToast = "Invalid backup file") }
+            return false
+        }
+        val (layout, settings) = restored
+        val state = _uiState.value
+        val visibleApps = state.installedApps.filterNot { it.packageName in settings.hiddenApps }
+        val reconciled = GridPacker.reconcileWithInstalledApps(
+            layout = layout,
+            installedApps = visibleApps,
+            showClockHeader = settings.showClockHeader,
+            appDrawerEnabled = settings.appDrawerEnabled
+        )
+        storage.saveLayout(reconciled)
+        _uiState.update {
+            it.copy(
+                settings = settings,
+                items = reconciled.items,
+                dockPackages = reconciled.dockPackages,
+                pageCount = reconciled.pageCount,
+                statusToast = "Backup restored successfully"
+            )
+        }
+        return true
+    }
+
     fun resetLayoutToDefault() {
         val state = _uiState.value
         storage.clearLayout()
-        val defaultDock = repository.pickDefaultDockApps(state.installedApps)
+        val visibleApps = state.installedApps.filterNot { it.packageName in state.settings.hiddenApps }
+        val defaultDock = repository.pickDefaultDockApps(visibleApps)
         val fresh = GridPacker.packInitialApps(
-            apps = state.installedApps,
+            apps = visibleApps,
             dockPackages = defaultDock,
             showClockHeader = state.settings.showClockHeader
         )

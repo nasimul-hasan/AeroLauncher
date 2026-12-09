@@ -137,13 +137,21 @@ class AppRepository(private val context: Context) {
     }
 
     fun launchApp(packageName: String): Boolean {
-        val intent = context.packageManager.getLaunchIntentForPackage(packageName)
-        if (intent == null) {
-            Toast.makeText(context, "Unable to launch app", Toast.LENGTH_SHORT).show()
-            return false
-        }
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         return runCatching {
+            val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? android.content.pm.LauncherApps
+            val userHandle = android.os.Process.myUserHandle()
+            val activities = launcherApps?.getActivityList(packageName, userHandle)
+            val mainActivity = activities?.firstOrNull()
+            if (launcherApps != null && mainActivity != null) {
+                launcherApps.startMainActivity(mainActivity.componentName, userHandle, null, null)
+                return true
+            }
+            val intent = context.packageManager.getLaunchIntentForPackage(packageName)
+            if (intent == null) {
+                Toast.makeText(context, "Unable to launch app", Toast.LENGTH_SHORT).show()
+                return false
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             context.startActivity(intent)
             true
         }.getOrElse {

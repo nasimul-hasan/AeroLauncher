@@ -67,6 +67,19 @@ sealed interface DesktopItem {
         override val colSpan: Int get() = if (isLarge) 2 else 1
         override val rowSpan: Int get() = if (isLarge) 2 else 1
     }
+
+    @Immutable
+    data class WidgetItem(
+        override val id: String,
+        val appWidgetId: Int,
+        val providerPackage: String,
+        val label: String,
+        override val page: Int,
+        override val col: Int,
+        override val row: Int,
+        override val colSpan: Int,
+        override val rowSpan: Int
+    ) : DesktopItem
 }
 
 @Immutable
@@ -75,6 +88,10 @@ data class LauncherSettings(
     val showClockHeader: Boolean = false,
     val showStatusBar: Boolean = true,
     val showNavigationBar: Boolean = true,
+    val showHomeLabels: Boolean = true,
+    val lockDesktop: Boolean = false,
+    val swipeDownNotifications: Boolean = true,
+    val hiddenApps: Set<String> = emptySet(),
     val floatingHandleEnabled: Boolean = true,
     val invisibleHandle: Boolean = true,
     val handlePosition: HandlePosition = HandlePosition.BOTTOM_RIGHT,
