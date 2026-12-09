@@ -49,6 +49,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
@@ -71,11 +72,10 @@ fun ExpandedFolderOverlay(
     folder: DesktopItem.FolderItem,
     appMap: Map<String, AppEntry>,
     iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int = 0,
     draggedOutPackage: String? = null,
-    onStartDragFolderApp: ((pkg: String, fingerPos: Offset, grabOffset: Offset, tileBounds: Rect) -> Unit)? = null,
-    onMoveDragFolderApp: ((fingerPos: Offset, isOutsideModalCard: Boolean) -> Unit)? = null,
-    onEndDragFolderApp: (() -> Unit)? = null,
-    onCancelDragFolderApp: (() -> Unit)? = null,
+    onCardBoundsChanged: ((Rect) -> Unit)? = null,
+    onStartDragFolderApp: ((pointerId: PointerId, pkg: String, fingerPos: Offset, grabOffset: Offset, tileBounds: Rect) -> Unit)? = null,
     onDismiss: () -> Unit,
     onLaunchApp: (String) -> Unit,
     onLongPressApp: (String) -> Unit,
@@ -85,12 +85,11 @@ fun ExpandedFolderOverlay(
 ) {
     BackHandler(onBack = onDismiss)
 
-    var cardBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     val enterProgress by rememberFrameTransition(
         triggerKey = folder.id,
         from = 0f,
         to = 1f,
-        durationMs = 150L,
+        durationMs = 130L,
         easing = TransitionTiming::easeOutCubic
     )
 
@@ -112,7 +111,7 @@ fun ExpandedFolderOverlay(
                 .fillMaxWidth()
                 .onGloballyPositioned { coords ->
                     if (coords.isAttached) {
-                        cardBoundsInRoot = coords.boundsInRoot()
+                        onCardBoundsChanged?.invoke(coords.boundsInRoot())
                     }
                 }
                 .graphicsLayer {
@@ -222,23 +221,20 @@ fun ExpandedFolderOverlay(
                 ) {
                     items(apps, key = { it.packageName }) { app ->
                         val isBeingDragged = draggedOutPackage == app.packageName
-                        val tileDrag = if (onStartDragFolderApp != null) {
-                            TileDragCallbacks(
-                                onDragStart = { fingerPos, grabOffset, bounds ->
-                                    onStartDragFolderApp(app.packageName, fingerPos, grabOffset, bounds)
-                                },
-                                onDragMove = { fingerPos ->
-                                    val outside = cardBoundsInRoot?.let { !it.contains(fingerPos) } ?: false
-                                    onMoveDragFolderApp?.invoke(fingerPos, outside)
-                                },
-                                onDragEnd = { onEndDragFolderApp?.invoke() },
-                                onDragCancel = { onCancelDragFolderApp?.invoke() }
-                            )
-                        } else null
+                        val tileDrag = remember(app.packageName, onStartDragFolderApp) {
+                            if (onStartDragFolderApp != null) {
+                                TileDragCallbacks(
+                                    onDragStart = { pointerId, fingerPos, grabOffset, bounds ->
+                                        onStartDragFolderApp(pointerId, app.packageName, fingerPos, grabOffset, bounds)
+                                    }
+                                )
+                            } else null
+                        }
 
                         AppIconTile(
                             app = app,
                             iconProvider = iconProvider,
+                            iconCacheVersion = iconCacheVersion,
                             iconSize = 50.dp,
                             dragCallbacks = tileDrag,
                             onClick = { onLaunchApp(app.packageName) },

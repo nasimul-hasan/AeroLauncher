@@ -33,6 +33,7 @@ import com.example.data.FloatingMode
 import com.example.data.HandlePosition
 import com.example.data.LauncherSettings
 import com.example.data.LauncherStorage
+import com.example.util.MyBugLog
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -89,6 +90,9 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
         settings = storage.loadSettings()
         refreshPackageCaches()
         storage.prefs.registerOnSharedPreferenceChangeListener(prefsListener)
+        MyBugLog.d("A11Y_FLOAT") {
+            "onServiceConnected mode=${settings.floatingMode} handleEnabled=${settings.floatingHandleEnabled} pos=${settings.handlePosition}"
+        }
     }
 
     private fun refreshPackageCaches() {
@@ -147,6 +151,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
 
         if (isHomeOrRecentsPackage(detectedAppPkg)) {
             if (currentForegroundApp != null) {
+                MyBugLog.d("A11Y_FLOAT") { "Foreground -> HOME/RECENTS ($detectedAppPkg) from $currentForegroundApp" }
                 currentForegroundApp = null
                 updateHandleVisibility(forceRecreate = false)
             }
@@ -154,6 +159,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
         }
 
         if (currentForegroundApp != detectedAppPkg) {
+            MyBugLog.d("A11Y_FLOAT") { "Foreground -> APP ($detectedAppPkg)" }
             currentForegroundApp = detectedAppPkg
             updateHandleVisibility(forceRecreate = false)
         }
@@ -530,14 +536,19 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
     }
 
     private fun triggerNativeFloatAfterHomeLaunch(packageName: String) {
-        if (isAutomationRunning) return
+        if (isAutomationRunning) {
+            MyBugLog.w("A11Y_FLOAT") { "triggerNativeFloatAfterHomeLaunch ignored (already running) pkg=$packageName" }
+            return
+        }
         currentForegroundApp = packageName
         isAutomationRunning = true
         hideOverlaysImmediately()
         val animationsOff = areSystemAnimationsDisabled()
+        val delayMs = if (animationsOff) 260L else 480L
+        MyBugLog.d("A11Y_FLOAT") { "triggerNativeFloatAfterHomeLaunch pkg=$packageName animOff=$animationsOff delay=${delayMs}ms" }
         mainHandler.postDelayed({
             runTurboRecentsAutoFloat(useHomeFirst = true, animationsOff = animationsOff)
-        }, if (animationsOff) 260L else 480L)
+        }, delayMs)
     }
 
     /**
@@ -549,6 +560,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
     private fun runTurboRecentsAutoFloat(useHomeFirst: Boolean, animationsOff: Boolean) {
         isAutomationRunning = true
         hideOverlaysImmediately()
+        MyBugLog.d("A11Y_FLOAT") { "runTurboRecentsAutoFloat useHomeFirst=$useHomeFirst animOff=$animationsOff" }
 
         if (useHomeFirst) {
             performGlobalAction(GLOBAL_ACTION_HOME)
@@ -574,12 +586,16 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
             val nextElapsed = elapsedMs + step
             val clickedNode = tryClickRecentsMoreButton()
             when {
-                clickedNode -> pollAndClickFloatingOption(attempt = 0, animationsOff = animationsOff)
+                clickedNode -> {
+                    MyBugLog.d("A11Y_FLOAT") { "Clicked Recents 3-dot node at ${nextElapsed}ms" }
+                    pollAndClickFloatingOption(attempt = 0, animationsOff = animationsOff)
+                }
                 nextElapsed >= maxWait -> {
                     // Fallback coordinate tap on the 3-dot button
                     val dm = resources.displayMetrics
                     val tapX = dm.widthPixels * settings.fallbackTapXPercent
                     val tapY = dm.heightPixels * settings.fallbackTapYPercent
+                    MyBugLog.w("A11Y_FLOAT") { "3-dot node not found after ${nextElapsed}ms -> fallback tap (${tapX.toInt()},${tapY.toInt()})" }
                     dispatchTapGesture(tapX, tapY)
                     pollAndClickFloatingOption(attempt = 0, animationsOff = animationsOff)
                 }
@@ -594,6 +610,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
             val clicked = tryClickFloatingMenuItem()
             when {
                 clicked -> {
+                    MyBugLog.d("A11Y_FLOAT") { "Clicked Floating Window menu item on attempt=$attempt" }
                     isAutomationRunning = false
                     mainHandler.postDelayed({ syncForegroundAppFromWindows() }, 350L)
                 }
@@ -602,12 +619,14 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
                     val dm = resources.displayMetrics
                     val menuX = dm.widthPixels * (settings.fallbackTapXPercent - 0.17f).coerceIn(0.42f, 0.72f)
                     val menuY = dm.heightPixels * (settings.fallbackTapYPercent + 0.12f).coerceIn(0.20f, 0.42f)
+                    MyBugLog.w("A11Y_FLOAT") { "Floating menu node missing at attempt=4 -> fallback tap (${menuX.toInt()},${menuY.toInt()})" }
                     dispatchTapGesture(menuX, menuY)
                     isAutomationRunning = false
                     mainHandler.postDelayed({ syncForegroundAppFromWindows() }, 400L)
                 }
                 attempt < 8 -> pollAndClickFloatingOption(attempt + 1, animationsOff)
                 else -> {
+                    MyBugLog.w("A11Y_FLOAT") { "Floating menu item timed out after 8 attempts" }
                     isAutomationRunning = false
                     mainHandler.postDelayed({ syncForegroundAppFromWindows() }, 350L)
                 }

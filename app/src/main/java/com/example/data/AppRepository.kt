@@ -143,18 +143,22 @@ class AppRepository(private val context: Context) {
             val activities = launcherApps?.getActivityList(packageName, userHandle)
             val mainActivity = activities?.firstOrNull()
             if (launcherApps != null && mainActivity != null) {
+                com.example.util.MyBugLog.d("LAUNCH") { "startMainActivity pkg=$packageName cmp=${mainActivity.componentName}" }
                 launcherApps.startMainActivity(mainActivity.componentName, userHandle, null, null)
                 return true
             }
             val intent = context.packageManager.getLaunchIntentForPackage(packageName)
             if (intent == null) {
+                com.example.util.MyBugLog.w("LAUNCH") { "No launch intent for pkg=$packageName" }
                 Toast.makeText(context, "Unable to launch app", Toast.LENGTH_SHORT).show()
                 return false
             }
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            com.example.util.MyBugLog.d("LAUNCH") { "startActivity fallback pkg=$packageName" }
             context.startActivity(intent)
             true
-        }.getOrElse {
+        }.getOrElse { err ->
+            com.example.util.MyBugLog.w("LAUNCH") { "launchApp failed pkg=$packageName err=${err.message}" }
             Toast.makeText(context, "Could not open app", Toast.LENGTH_SHORT).show()
             false
         }

@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
@@ -16,6 +17,7 @@ import com.example.data.MAX_DOCK_APPS
 import com.example.data.PersistedLayout
 import com.example.data.SystemPermissionStatus
 import com.example.service.FreeformLauncher
+import com.example.util.MyBugLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,6 +59,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun refreshAll() {
         viewModelScope.launch {
+            val t0 = SystemClock.elapsedRealtime()
             val settings = withContext(Dispatchers.IO) { storage.loadSettings() }
             val apps = withContext(Dispatchers.IO) { repository.loadInstalledApps() }
             val appMap = apps.associateBy { it.packageName }
@@ -97,6 +100,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             repository.preloadIcons(priorityPackages)
 
             val perms = FreeformLauncher.queryPermissionStatus(appContext)
+            MyBugLog.d("VM") {
+                "refreshAll ready in ${SystemClock.elapsedRealtime() - t0}ms apps=${apps.size} items=${layout.items.size} pages=${layout.pageCount} priorityIcons=${priorityPackages.size}"
+            }
 
             _uiState.update { current ->
                 current.copy(
@@ -116,7 +122,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             launch(Dispatchers.Default) {
                 val remaining = apps.map { it.packageName }.filterNot { it in priorityPackages }
                 if (remaining.isNotEmpty()) {
+                    val t1 = SystemClock.elapsedRealtime()
                     repository.preloadIcons(remaining)
+                    MyBugLog.d("VM") { "preloadIcons remaining=${remaining.size} done in ${SystemClock.elapsedRealtime() - t1}ms" }
                     _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
                 }
             }
@@ -159,11 +167,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         val state = _uiState.value
         val accessibilityReady = FreeformLauncher.isAccessibilityServiceEnabled(appContext)
+        com.example.util.MyBugLog.d("FLOAT") {
+            "launchAppFloating pkg=$packageName mode=${state.settings.floatingMode} accessibilityReady=$accessibilityReady"
+        }
         if (state.settings.floatingMode == FloatingMode.SMART_RECENTS && accessibilityReady) {
             if (repository.launchApp(packageName)) {
                 storage.triggerFloatAfterLaunch(packageName)
             }
         } else {
+            if (state.settings.floatingMode == FloatingMode.SMART_RECENTS && !accessibilityReady) {
+                com.example.util.MyBugLog.w("FLOAT") {
+                    "SMART_RECENTS requested but AccessibilityService is OFF -> falling back to FreeformLauncher"
+                }
+            }
             FreeformLauncher.launchInFloatingWindow(appContext, packageName)
         }
     }
@@ -215,6 +231,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     // -------------------------------------------------------------------------
 
     fun onDropGridItemOnCell(itemId: String, targetPage: Int, targetCol: Int, targetRow: Int) {
+        MyBugLog.d("VM") { "onDropGridItemOnCell id=$itemId -> p=$targetPage ($targetCol,$targetRow)" }
         val state = _uiState.value
         val updated = GridPacker.dropGridItemOnCell(
             items = state.items,
@@ -235,6 +252,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         targetCol: Int,
         targetRow: Int
     ) {
+        MyBugLog.d("VM") { "onDropExternalAppOnGrid pkg=$packageName fromFolder=$sourceFolderId fromDock=$isFromDock -> p=$targetPage ($targetCol,$targetRow)" }
         val state = _uiState.value
         val (updatedItems, updatedDock) = GridPacker.dropExternalAppOnGrid(
             items = state.items,
@@ -258,6 +276,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         isFromDock: Boolean,
         targetShortcutId: String
     ) {
+        MyBugLog.d("VM") { "onMergeAppsIntoFolder pkg=$draggedPackage targetShortcut=$targetShortcutId" }
         val state = _uiState.value
         val (updatedItems, updatedDock) = GridPacker.mergeAppsIntoFolder(
             items = state.items,
@@ -279,6 +298,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         isFromDock: Boolean,
         targetFolderId: String
     ) {
+        MyBugLog.d("VM") { "onDropAppIntoFolder pkg=$draggedPackage -> folder=$targetFolderId" }
         val state = _uiState.value
         val (updatedItems, updatedDock) = GridPacker.addDraggedAppToFolder(
             items = state.items,
@@ -301,6 +321,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         targetDockSlot: Int,
         fallbackPage: Int
     ) {
+        MyBugLog.d("VM") { "onDropAppOnDock pkg=$draggedPackage srcSlot=$sourceDockIndex -> dstSlot=$targetDockSlot" }
         val state = _uiState.value
         val (updatedItems, updatedDock) = GridPacker.dropAppOnDock(
             items = state.items,

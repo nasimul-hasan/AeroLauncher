@@ -24,6 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -76,13 +78,16 @@ val HOME_ICON_CORNER = 14.dp
 val HOME_LABEL_GAP = 4.dp
 val HOME_LABEL_HEIGHT = 15.dp
 val HOME_TILE_VISUAL_HEIGHT = HOME_ICON_SIZE + HOME_LABEL_GAP + HOME_LABEL_HEIGHT
+private val DRAG_START_THRESHOLD = 12.dp
 
+@Immutable
 data class TileDragCallbacks(
     val onPressHoldChange: (Boolean) -> Unit = {},
-    val onDragStart: (fingerRootPos: Offset, grabOffsetInTile: Offset, tileBounds: Rect) -> Unit,
-    val onDragMove: (fingerRootPos: Offset) -> Unit,
-    val onDragEnd: () -> Unit,
-    val onDragCancel: () -> Unit
+    val onDragStart: (pointerId: PointerId, fingerRootPos: Offset, grabOffsetInTile: Offset, tileBounds: Rect) -> Unit,
+    val onDragMove: (fingerRootPos: Offset) -> Unit = {},
+    val onDragEnd: () -> Unit = {},
+    val onDragCancel: () -> Unit = {},
+    val isRootTrackingDrag: () -> Boolean = { true }
 )
 
 @Composable
@@ -104,9 +109,10 @@ fun AppIconImage(
     iconProvider: (String) -> ImageBitmap?,
     size: Dp,
     cornerRadius: Dp = HOME_ICON_CORNER,
+    iconCacheVersion: Int = 0,
     modifier: Modifier = Modifier
 ) {
-    val bitmap = remember(packageName) { iconProvider(packageName) }
+    val bitmap = remember(packageName, iconCacheVersion) { iconProvider(packageName) }
     val shape = RoundedCornerShape(cornerRadius)
     if (bitmap != null) {
         Image(
@@ -141,6 +147,7 @@ fun AppIconImage(
 fun AppIconTile(
     app: AppEntry,
     iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int = 0,
     showLabel: Boolean = true,
     iconSize: Dp = HOME_ICON_SIZE,
     topInset: Dp = 0.dp,
@@ -153,8 +160,7 @@ fun AppIconTile(
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    // 5.dp threshold (< 8.dp touchSlop) matches forkyhome-launcher so drag engages before Pager slop
-    val dragThresholdPx = remember(density) { with(density) { 5.dp.toPx() } }
+    val dragThresholdPx = remember(density) { with(density) { DRAG_START_THRESHOLD.toPx() } }
     val coordsHolder = remember { TileCoordsHolder() }
 
     val currentOnClick by rememberUpdatedState(onClick)
@@ -176,8 +182,8 @@ fun AppIconTile(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         currentOnLongClick()
                     },
-                    onDragStart = { fingerPos, grabOffset, bounds ->
-                        currentDragCallbacks?.onDragStart?.invoke(fingerPos, grabOffset, bounds)
+                    onDragStart = { pointerId, fingerPos, grabOffset, bounds ->
+                        currentDragCallbacks?.onDragStart?.invoke(pointerId, fingerPos, grabOffset, bounds)
                     },
                     onDragMove = { fingerPos ->
                         currentDragCallbacks?.onDragMove?.invoke(fingerPos)
@@ -187,6 +193,9 @@ fun AppIconTile(
                     },
                     onDragCancel = {
                         currentDragCallbacks?.onDragCancel?.invoke()
+                    },
+                    isRootTrackingDrag = {
+                        currentDragCallbacks?.isRootTrackingDrag?.invoke() == true
                     }
                 )
             }
@@ -235,7 +244,8 @@ fun AppIconTile(
                 label = app.label,
                 iconProvider = iconProvider,
                 size = iconSize,
-                cornerRadius = HOME_ICON_CORNER
+                cornerRadius = HOME_ICON_CORNER,
+                iconCacheVersion = iconCacheVersion
             )
         }
         if (showLabel) {
@@ -270,6 +280,7 @@ fun CompactFolderTile(
     folder: DesktopItem.FolderItem,
     appMap: Map<String, AppEntry>,
     iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int = 0,
     topInset: Dp = 0.dp,
     isDropTargetHighlighted: Boolean = false,
     dragCallbacks: TileDragCallbacks? = null,
@@ -279,7 +290,7 @@ fun CompactFolderTile(
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val dragThresholdPx = remember(density) { with(density) { 5.dp.toPx() } }
+    val dragThresholdPx = remember(density) { with(density) { DRAG_START_THRESHOLD.toPx() } }
     val coordsHolder = remember { TileCoordsHolder() }
 
     val currentOnOpen by rememberUpdatedState(onOpenFolder)
@@ -301,8 +312,8 @@ fun CompactFolderTile(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         currentOnLongClick()
                     },
-                    onDragStart = { fingerPos, grabOffset, bounds ->
-                        currentDragCallbacks?.onDragStart?.invoke(fingerPos, grabOffset, bounds)
+                    onDragStart = { pointerId, fingerPos, grabOffset, bounds ->
+                        currentDragCallbacks?.onDragStart?.invoke(pointerId, fingerPos, grabOffset, bounds)
                     },
                     onDragMove = { fingerPos ->
                         currentDragCallbacks?.onDragMove?.invoke(fingerPos)
@@ -312,6 +323,9 @@ fun CompactFolderTile(
                     },
                     onDragCancel = {
                         currentDragCallbacks?.onDragCancel?.invoke()
+                    },
+                    isRootTrackingDrag = {
+                        currentDragCallbacks?.isRootTrackingDrag?.invoke() == true
                     }
                 )
             }
@@ -378,7 +392,8 @@ fun CompactFolderTile(
                                         label = appMap[pkg]?.label ?: pkg,
                                         iconProvider = iconProvider,
                                         size = 13.dp,
-                                        cornerRadius = 3.5.dp
+                                        cornerRadius = 3.5.dp,
+                                        iconCacheVersion = iconCacheVersion
                                     )
                                 }
                             }
@@ -424,6 +439,7 @@ fun LargeFolderCard(
     folder: DesktopItem.FolderItem,
     appMap: Map<String, AppEntry>,
     iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int = 0,
     cellWidth: Dp,
     cellHeight: Dp,
     topInset: Dp,
@@ -436,7 +452,7 @@ fun LargeFolderCard(
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val dragThresholdPx = remember(density) { with(density) { 5.dp.toPx() } }
+    val dragThresholdPx = remember(density) { with(density) { DRAG_START_THRESHOLD.toPx() } }
     val cardPaddingPx = remember(density) { with(density) { 10.dp.toPx() } }
     val cardHolder = remember { TileCoordsHolder() }
     val boxHolder = remember { TileCoordsHolder() }
@@ -499,7 +515,7 @@ fun LargeFolderCard(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         currentOnLongClickFolder()
                     },
-                    onDragStart = { fingerPos, _, fallbackBounds ->
+                    onDragStart = { pointerId, fingerPos, _, fallbackBounds ->
                         val c = cardHolder.coords
                         val cardBounds = if (c != null && c.isAttached) {
                             c.boundsInRoot()
@@ -510,7 +526,7 @@ fun LargeFolderCard(
                             x = (fingerPos.x - cardBounds.left).coerceIn(0f, cardBounds.width.coerceAtLeast(1f)),
                             y = (fingerPos.y - cardBounds.top).coerceIn(0f, cardBounds.height.coerceAtLeast(1f))
                         )
-                        currentDragCallbacks?.onDragStart?.invoke(fingerPos, grabInCard, cardBounds)
+                        currentDragCallbacks?.onDragStart?.invoke(pointerId, fingerPos, grabInCard, cardBounds)
                     },
                     onDragMove = { fingerPos ->
                         currentDragCallbacks?.onDragMove?.invoke(fingerPos)
@@ -520,6 +536,9 @@ fun LargeFolderCard(
                     },
                     onDragCancel = {
                         currentDragCallbacks?.onDragCancel?.invoke()
+                    },
+                    isRootTrackingDrag = {
+                        currentDragCallbacks?.isRootTrackingDrag?.invoke() == true
                     }
                 )
             }
@@ -535,7 +554,7 @@ fun LargeFolderCard(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         currentOnLongClickFolder()
                     },
-                    onDragStart = { _, _, _ -> },
+                    onDragStart = { _, _, _, _ -> },
                     onDragMove = {},
                     onDragEnd = {},
                     onDragCancel = {}
@@ -629,7 +648,8 @@ fun LargeFolderCard(
                                                                         label = appMap[subPkg]?.label ?: subPkg,
                                                                         iconProvider = iconProvider,
                                                                         size = subSize,
-                                                                        cornerRadius = 4.dp
+                                                                        cornerRadius = 4.dp,
+                                                                        iconCacheVersion = iconCacheVersion
                                                                     )
                                                                 }
                                                             }
@@ -656,7 +676,8 @@ fun LargeFolderCard(
                                                 label = appLabel,
                                                 iconProvider = iconProvider,
                                                 size = slotIconSize,
-                                                cornerRadius = iconCorner
+                                                cornerRadius = iconCorner,
+                                                iconCacheVersion = iconCacheVersion
                                             )
                                         }
                                     }

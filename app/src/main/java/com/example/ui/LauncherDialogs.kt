@@ -78,18 +78,11 @@ private fun DarkRoundedPopupCard(
     content: @Composable () -> Unit
 ) {
     androidx.activity.compose.BackHandler(onBack = onDismiss)
-    val enterProgress by rememberFrameTransition(
-        triggerKey = title,
-        from = 0f,
-        to = 1f,
-        durationMs = 120L,
-        easing = TransitionTiming::easeOutCubic
-    )
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x88000000).copy(alpha = 0.53f * enterProgress))
+            .background(Color(0x88000000))
             .clickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null,

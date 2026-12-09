@@ -105,6 +105,7 @@ fun WidgetView(
     id: Int,
     controller: WidgetController,
     isBeingDragged: Boolean = false,
+    onPressHoldChange: (Boolean) -> Unit = {},
     onActivateResizeFrame: () -> Unit = {},
     onStartDrag: (startRootPos: Offset, touchOffsetInWidget: Offset, bounds: Rect) -> Unit = { _, _, _ -> },
     onDrag: (currentRootPos: Offset) -> Unit = {},
@@ -116,6 +117,7 @@ fun WidgetView(
     var dragTouchOffset by remember { mutableStateOf(Offset.Zero) }
     var startedDragging by remember { mutableStateOf(false) }
 
+    val currentOnPressHoldChange by rememberUpdatedState(onPressHoldChange)
     val currentOnActivateResizeFrame by rememberUpdatedState(onActivateResizeFrame)
     val currentOnStartDrag by rememberUpdatedState(onStartDrag)
     val currentOnDrag by rememberUpdatedState(onDrag)
@@ -147,6 +149,9 @@ fun WidgetView(
                 controller.getOrCreateView(ctx, id)
             },
             update = { v ->
+                v.onPressHoldChange = { held ->
+                    currentOnPressHoldChange(held)
+                }
                 v.onLongPressStart = { touchOffset, _ ->
                     startedDragging = false
                     dragTouchOffset = touchOffset

@@ -4,12 +4,18 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import com.example.data.DesktopItem
+import com.example.util.MyBugLog
 
 /**
  * Lightweight mutable holder for LayoutCoordinates (ported from forkyhome-launcher's AppIconRef)
@@ -110,13 +116,55 @@ sealed interface DragHoverTarget {
 }
 
 /**
- * Ported directly from forkyhome-launcher's `AppIcon.kt` & `FolderIcon` gesture detector:
+ * Zero-recomposition state holder for active Drag-and-Drop sessions.
+ *
+ * - `fingerPos` is read ONLY inside the top-level DragFloatingOverlay's `graphicsLayer {}`
+ *   (draw/layer phase) and inside the 50ms edge-scroll polling loop — so moving the finger
+ *   across the screen triggers ZERO recompositions of HomeScreen or DesktopPageGrid!
+ * - `activePointerId` is tracked directly by the root `HomeScreen` `Box` (`PointerEventPass.Initial`)
+ *   so scrolling across pages with `beyondViewportPageCount = 1` NEVER loses the pointer or freezes
+ *   when the source tile's page leaves the viewport.
+ */
+@Stable
+class DragOverlayState {
+    var activeSource by mutableStateOf<DragSourceItem?>(null)
+    var fingerPos by mutableStateOf(Offset.Zero)
+    var hoverTarget by mutableStateOf<DragHoverTarget?>(null)
+    var isPressHeld by mutableStateOf(false)
+    var hasExitedExpandedFolder by mutableStateOf(true)
+    var hoveringAppShortcutId by mutableStateOf<String?>(null)
+    var mergeRingReady by mutableStateOf(false)
+
+    // Non-state geometry fields read during drag without invalidating composition
+    var grabOffset: Offset = Offset.Zero
+    var tileWidthPx: Float = 160f
+    var tileHeightPx: Float = 180f
+    var activePointerId: PointerId? = null
+    var expandedFolderCardBounds: Rect? = null
+
+    val isDragging: Boolean
+        get() = activeSource != null
+
+    fun reset() {
+        activeSource = null
+        hoverTarget = null
+        isPressHeld = false
+        hasExitedExpandedFolder = true
+        hoveringAppShortcutId = null
+        mergeRingReady = false
+        activePointerId = null
+        grabOffset = Offset.Zero
+    }
+}
+
+/**
+ * Reliable long-press + drag detector adapted from forkyhome-launcher's `AppIcon.kt`:
  * - Uses `awaitFirstDown(requireUnconsumed = false)` + `awaitLongPressOrCancellation(down.id)`.
  * - The instant long-press succeeds, `onPressHoldChange(true)` locks `HorizontalPager` scrolling
  *   BEFORE any finger movement occurs, and `onLongPressMenu()` opens the dark popup menu.
- * - Uses `movedDist = (change.position - startLocalPos).getDistance() > dragThresholdPx`
- *   (4.dp..6.dp, smaller than Android's 8.dp touchSlop) to immediately dismiss the popup menu
- *   and lift the tile into 60/120fps Drag Mode.
+ * - The moment finger moves more than `dragThresholdPx` (12.dp), `onDragStart` hands off active
+ *   pointer tracking to the root `HomeScreen` `Box` (`activePointerId = down.id`) so cross-page
+ *   dragging survives source-page disposal seamlessly!
  */
 suspend fun PointerInputScope.detectLauncherTileGestures(
     dragThresholdPx: Float,
@@ -124,10 +172,11 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
     onTap: (localDownPos: Offset) -> Unit,
     onPressHoldChange: (Boolean) -> Unit = {},
     onLongPressMenu: () -> Unit,
-    onDragStart: (fingerRootPos: Offset, grabOffsetInTile: Offset, tileBounds: Rect) -> Unit,
-    onDragMove: (fingerRootPos: Offset) -> Unit,
-    onDragEnd: () -> Unit,
-    onDragCancel: () -> Unit
+    onDragStart: (pointerId: PointerId, fingerRootPos: Offset, grabOffsetInTile: Offset, tileBounds: Rect) -> Unit,
+    onDragMove: (fingerRootPos: Offset) -> Unit = {},
+    onDragEnd: () -> Unit = {},
+    onDragCancel: () -> Unit = {},
+    isRootTrackingDrag: () -> Boolean = { false }
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
@@ -150,6 +199,9 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
         currentEvent.changes.forEach { it.consume() }
         onPressHoldChange(true)
         onLongPressMenu()
+        MyBugLog.d("DRAG") {
+            "Tile longPress pointer=${down.id.value} local=(${longPress.position.x.toInt()},${longPress.position.y.toInt()})"
+        }
 
         var dragging = false
         var finishedHandled = false
@@ -182,29 +234,47 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
                     break
                 }
 
+                // Once root Box owns active drag tracking, let root handle all moves/up cleanly
+                // even if this tile's page scrolls away and gets disposed.
+                if (dragging && isRootTrackingDrag()) {
+                    change.consume()
+                    continue
+                }
+
                 val movedDist = (change.position - startLocalPos).getDistance()
                 val activeCoords = getLayoutCoords() ?: coords
                 val rootPos = activeCoords.toRootPos(change.position)
 
                 if (!dragging && movedDist > dragThresholdPx) {
                     dragging = true
-                    onDragStart(rootPos, grabOffset, initialBounds)
-                    onDragMove(rootPos)
+                    MyBugLog.d("DRAG") {
+                        "Tile crossed threshold=${dragThresholdPx.toInt()}px dist=${movedDist.toInt()}px -> handoff pointer=${down.id.value} root=(${rootPos.x.toInt()},${rootPos.y.toInt()})"
+                    }
+                    onDragStart(down.id, rootPos, grabOffset, initialBounds)
+                    if (!isRootTrackingDrag()) {
+                        onDragMove(rootPos)
+                    }
                 } else if (dragging) {
                     onDragMove(rootPos)
                 }
                 change.consume()
             }
 
-            if (dragging) {
+            if (dragging && !isRootTrackingDrag()) {
                 finishedHandled = true
                 onDragEnd()
             }
         } finally {
-            onPressHoldChange(false)
-            if (dragging && !finishedHandled) {
-                finishedHandled = true
-                onDragEnd()
+            // Only release pressHold if root is NOT actively dragging this pointer
+            if (!isRootTrackingDrag()) {
+                onPressHoldChange(false)
+                if (dragging && !finishedHandled) {
+                    finishedHandled = true
+                    MyBugLog.w("DRAG") { "Tile gesture finally fallback -> onDragEnd (root not tracking)" }
+                    onDragEnd()
+                }
+            } else {
+                MyBugLog.d("DRAG") { "Tile coroutine exited while root owns drag pointer=${down.id.value} (cross-page safe)" }
             }
         }
     }

@@ -7,13 +7,16 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
 import android.content.Intent
+import android.os.DeadSystemException
 import android.os.SystemClock
+import android.os.TransactionTooLargeException
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.geometry.Offset
+import com.example.util.MyBugLog
 import java.util.concurrent.Executors
 import kotlin.math.hypot
 
@@ -23,6 +26,7 @@ private const val REQ_RECONFIGURE = 4243
 
 class LongPressHostView(ctx: Context) : AppWidgetHostView(ctx) {
     var lastReportedSize: Pair<Float, Float>? = null
+    var onPressHoldChange: ((Boolean) -> Unit)? = null
     var onLongPressStart: ((touchOffsetInWidget: Offset, rawPos: Offset) -> Unit)? = null
     var onDragMove: ((rawDelta: Offset) -> Unit)? = null
     var onDragFinish: (() -> Unit)? = null
@@ -40,12 +44,14 @@ class LongPressHostView(ctx: Context) : AppWidgetHostView(ctx) {
         fired = true
         dragging = false
         parent?.requestDisallowInterceptTouchEvent(true)
+        onPressHoldChange?.invoke(true)
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         val now = SystemClock.uptimeMillis()
         val cancelEvent = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, downX, downY, 0)
         super.dispatchTouchEvent(cancelEvent)
         cancelEvent.recycle()
 
+        MyBugLog.d("WIDGET") { "LongPressHostView longPress widgetId=$appWidgetId down=($downX,$downY)" }
         onLongPressStart?.invoke(Offset(downX, downY), Offset(downRawX, downRawY))
     }
 
@@ -78,6 +84,7 @@ class LongPressHostView(ctx: Context) : AppWidgetHostView(ctx) {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 if (!dragging && dist > slop * 0.4f) {
                     dragging = true
+                    MyBugLog.d("WIDGET") { "LongPressHostView dragStart widgetId=$appWidgetId" }
                 }
                 if (dragging) {
                     onDragMove?.invoke(Offset(dx, dy))
@@ -88,10 +95,12 @@ class LongPressHostView(ctx: Context) : AppWidgetHostView(ctx) {
                 removeCallbacks(longPressRunnable)
                 if (fired) {
                     parent?.requestDisallowInterceptTouchEvent(false)
+                    onPressHoldChange?.invoke(false)
                     val wasDragging = dragging
                     fired = false
                     dragging = false
                     if (wasDragging) {
+                        MyBugLog.d("WIDGET") { "LongPressHostView dragFinish widgetId=$appWidgetId" }
                         onDragFinish?.invoke()
                     } else {
                         onLongPressRelease?.invoke()
@@ -105,19 +114,47 @@ class LongPressHostView(ctx: Context) : AppWidgetHostView(ctx) {
     }
 }
 
-class LauncherWidgetHost(ctx: Context) : AppWidgetHost(ctx, WIDGET_HOST_ID) {
+/**
+ * Ported from forkyhome-launcher's ResetSafeWidgetHost:
+ * Safely catches DeadSystemException, TransactionTooLargeException, and binder RuntimeExceptions
+ * in startListening()/stopListening() so system-server hiccups on Android 13-16 never crash the launcher.
+ */
+class ResetSafeWidgetHost(ctx: Context) : AppWidgetHost(ctx, WIDGET_HOST_ID) {
     override fun onCreateView(
         context: Context,
         appWidgetId: Int,
         appWidget: AppWidgetProviderInfo?,
     ): AppWidgetHostView = LongPressHostView(context)
+
+    override fun startListening() {
+        try {
+            super.startListening()
+            MyBugLog.d("WIDGET") { "ResetSafeWidgetHost.startListening() ok" }
+        } catch (e: RuntimeException) {
+            val cause = e.cause
+            if (cause is DeadSystemException || cause is TransactionTooLargeException) {
+                MyBugLog.w("WIDGET") { "ResetSafeWidgetHost.startListening() swallowed ${cause.javaClass.simpleName}" }
+            } else {
+                MyBugLog.w("WIDGET") { "ResetSafeWidgetHost.startListening() caught ${e.javaClass.simpleName}: ${e.message}" }
+            }
+        }
+    }
+
+    override fun stopListening() {
+        try {
+            super.stopListening()
+            MyBugLog.d("WIDGET") { "ResetSafeWidgetHost.stopListening() ok" }
+        } catch (e: RuntimeException) {
+            MyBugLog.w("WIDGET") { "ResetSafeWidgetHost.stopListening() caught ${e.javaClass.simpleName}: ${e.message}" }
+        }
+    }
 }
 
 class WidgetController(
     private val activity: ComponentActivity,
     private val onAdded: (id: Int, info: AppWidgetProviderInfo) -> Unit,
 ) {
-    val host = LauncherWidgetHost(activity.applicationContext)
+    val host = ResetSafeWidgetHost(activity.applicationContext)
     val manager: AppWidgetManager = AppWidgetManager.getInstance(activity)
     private val viewCache = HashMap<Int, LongPressHostView>()
     private val hostExecutor = Executors.newSingleThreadExecutor()
@@ -125,12 +162,14 @@ class WidgetController(
     fun startListeningAsync() {
         hostExecutor.execute {
             runCatching { host.startListening() }
+                .onFailure { MyBugLog.w("WIDGET") { "startListeningAsync failed: ${it.message}" } }
         }
     }
 
     fun stopListeningAsync() {
         hostExecutor.execute {
             runCatching { host.stopListening() }
+                .onFailure { MyBugLog.w("WIDGET") { "stopListeningAsync failed: ${it.message}" } }
         }
     }
 
@@ -148,11 +187,13 @@ class WidgetController(
             clipToPadding = false
         }
         viewCache[appWidgetId] = created
+        MyBugLog.d("WIDGET") { "Created AppWidgetHostView id=$appWidgetId provider=${info?.provider}" }
         return created
     }
 
     private val bindLauncher =
         activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+            MyBugLog.d("WIDGET") { "bindLauncher result=${r.resultCode} pendingId=$pendingId" }
             if (r.resultCode == Activity.RESULT_OK) configureOrFinish() else cancel()
         }
 
@@ -160,6 +201,7 @@ class WidgetController(
         cancel()
         pendingInfo = info
         pendingId = host.allocateAppWidgetId()
+        MyBugLog.d("WIDGET") { "request widget id=$pendingId provider=${info.provider}" }
         if (manager.bindAppWidgetIdIfAllowed(pendingId, info.provider)) {
             configureOrFinish()
         } else {
@@ -180,8 +222,11 @@ class WidgetController(
     fun reconfigure(appWidgetId: Int) {
         val info = manager.getAppWidgetInfo(appWidgetId) ?: return
         if (info.configure != null) {
+            MyBugLog.d("WIDGET") { "reconfigure widget id=$appWidgetId" }
             runCatching {
                 host.startAppWidgetConfigureActivityForResult(activity, appWidgetId, 0, REQ_RECONFIGURE, null)
+            }.onFailure {
+                MyBugLog.w("WIDGET") { "reconfigure failed id=$appWidgetId err=${it.message}" }
             }
         }
     }
@@ -193,6 +238,7 @@ class WidgetController(
             runCatching {
                 host.startAppWidgetConfigureActivityForResult(activity, pendingId, 0, REQ_CONFIGURE, null)
             }.onFailure {
+                MyBugLog.w("WIDGET") { "configure activity failed id=$pendingId -> finishing anyway" }
                 finish()
             }
         } else {
@@ -203,6 +249,7 @@ class WidgetController(
     fun onActivityResult(requestCode: Int, resultCode: Int) {
         if (requestCode == REQ_RECONFIGURE) return
         if (requestCode != REQ_CONFIGURE) return
+        MyBugLog.d("WIDGET") { "configure result=$resultCode pendingId=$pendingId" }
         if (resultCode == Activity.RESULT_OK) finish() else cancel()
     }
 
@@ -215,12 +262,16 @@ class WidgetController(
     }
 
     private fun cancel() {
-        if (pendingId != -1) host.deleteAppWidgetId(pendingId)
+        if (pendingId != -1) {
+            MyBugLog.d("WIDGET") { "cancel pending widget id=$pendingId" }
+            runCatching { host.deleteAppWidgetId(pendingId) }
+        }
         pendingId = -1
         pendingInfo = null
     }
 
     fun delete(id: Int) {
+        MyBugLog.d("WIDGET") { "delete widget id=$id" }
         viewCache.remove(id)?.let { v ->
             (v.parent as? android.view.ViewGroup)?.removeView(v)
         }

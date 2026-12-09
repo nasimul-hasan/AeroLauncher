@@ -15,6 +15,7 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
 import com.example.data.SystemPermissionStatus
+import com.example.util.MyBugLog
 
 /**
  * Launches any installed app in Android Freeform / Floating Window mode without Root or Shizuku.
@@ -33,6 +34,7 @@ object FreeformLauncher {
     fun launchInFloatingWindow(context: Context, packageName: String): Boolean {
         val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
         if (launchIntent == null) {
+            MyBugLog.w("FLOAT") { "FreeformLauncher: no launchIntent for pkg=$packageName" }
             Toast.makeText(context, "Cannot open app in floating window", Toast.LENGTH_SHORT).show()
             return false
         }
@@ -49,24 +51,33 @@ object FreeformLauncher {
             options.launchBounds = bounds
         }
 
-        // Reflection attempt for older Android versions
-        runCatching {
-            val method = ActivityOptions::class.java.getMethod(
-                "setLaunchWindowingMode",
-                Int::class.javaPrimitiveType
-            )
-            method.invoke(options, WINDOWING_MODE_FREEFORM)
+        // Reflection only on pre-Android 12 (API < 31) so Android 12-16 never log hiddenapi denied
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            runCatching {
+                val method = ActivityOptions::class.java.getMethod(
+                    "setLaunchWindowingMode",
+                    Int::class.javaPrimitiveType
+                )
+                method.invoke(options, WINDOWING_MODE_FREEFORM)
+            }.onFailure { err ->
+                MyBugLog.w("FLOAT") { "FreeformLauncher reflection failed sdk=${Build.VERSION.SDK_INT}: ${err.message}" }
+            }
         }
 
-        // Direct Bundle injection bypasses Android 12/13+ hidden-API reflection block cleanly
+        // Direct Bundle injection works cleanly on Android 12-16 without triggering hiddenapi blocks
         val bundle: Bundle = options.toBundle() ?: Bundle()
         bundle.putInt(KEY_LAUNCH_WINDOWING_MODE, WINDOWING_MODE_FREEFORM)
         bundle.putParcelable(KEY_LAUNCH_BOUNDS, bounds)
 
+        MyBugLog.d("FLOAT") {
+            "FreeformLauncher startActivity pkg=$packageName sdk=${Build.VERSION.SDK_INT} bounds=$bounds"
+        }
+
         return runCatching {
             context.startActivity(launchIntent, bundle)
             true
-        }.getOrElse {
+        }.getOrElse { err ->
+            MyBugLog.w("FLOAT") { "FreeformLauncher bundle start failed pkg=$packageName err=${err.message} -> plain fallback" }
             runCatching {
                 context.startActivity(launchIntent)
                 true
