@@ -13,23 +13,26 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import com.example.util.MyBugLog
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
 /**
- * Queries installed user apps, manages a bounded density-optimized LRU icon cache
- * (minimizing CPU + GPU texture RAM footprint), and handles smooth app launches.
+ * Queries installed user apps, manages a zero-main-thread-decode density-optimized LRU icon cache,
+ * and handles smooth app launches with sourceBounds support.
  */
 class AppRepository(private val context: Context) {
 
-    // Bounded LRU cache caps total resident icon bitmaps + GPU texture uploads (~3-4 MB max)
-    // instead of keeping 120+ full-resolution icons resident forever.
+    // 180-slot LRU cache keeps all desktop + folder icons warm (~4-6 MB at 96x96 ARGB_8888)
+    // so page swipes and Home returns NEVER thrash the cache or trigger main-thread re-decodes.
     private val iconCache = LruCache<String, ImageBitmap>(MAX_CACHED_ICONS)
+    private val inFlightLoads = ConcurrentHashMap.newKeySet<String>()
 
-    // Capped at 104px (down from 144px): ~45% less bitmap + GPU texture RAM while staying crisp on 54dp slots.
+    // 96px max (~36 KB per icon): crisp on 54dp tiles while cutting bitmap + GPU RAM by ~56% vs 144px.
     private val optimalIconPx: Int by lazy {
         val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-        (48f * density).toInt().coerceIn(72, 104)
+        (44f * density).toInt().coerceIn(72, 96)
     }
 
     fun cachedIconCount(): Int = iconCache.size()
@@ -85,15 +88,57 @@ class AppRepository(private val context: Context) {
         return picked
     }
 
+    /**
+     * Strict O(1) memory-only lookup. NEVER calls PackageManager on the main thread.
+     */
     fun getCachedIcon(packageName: String): ImageBitmap? = iconCache.get(packageName)
 
-    fun getAppIcon(packageName: String): ImageBitmap? {
-        iconCache.get(packageName)?.let { return it }
-        return loadAndCacheIcon(packageName)
+    /**
+     * Alias to strict O(1) memory-only lookup so Compose draw/composition passes can never hitch.
+     */
+    fun getAppIcon(packageName: String): ImageBitmap? = iconCache.get(packageName)
+
+    /**
+     * Decodes a single icon off the main thread with deduplication so concurrent requests
+     * for the same package never waste CPU or PackageManager binder IPC.
+     */
+    suspend fun loadIconOffThread(packageName: String): Boolean = withContext(Dispatchers.Default) {
+        if (iconCache.get(packageName) != null) return@withContext false
+        if (!inFlightLoads.add(packageName)) return@withContext false
+        try {
+            decodeAndCacheIcon(packageName)
+        } finally {
+            inFlightLoads.remove(packageName)
+        }
     }
 
-    fun loadAndCacheIcon(packageName: String): ImageBitmap? {
-        iconCache.get(packageName)?.let { return it }
+    /**
+     * Pre-warms missing icons on Dispatchers.Default, yielding periodically so background
+     * decoding never competes with UI/render threads during swipes or Home return.
+     */
+    suspend fun preloadIcons(packageNames: Collection<String>): Int = withContext(Dispatchers.Default) {
+        var loaded = 0
+        var processed = 0
+        for (pkg in packageNames) {
+            if (iconCache.get(pkg) != null) continue
+            if (!inFlightLoads.add(pkg)) continue
+            try {
+                if (decodeAndCacheIcon(pkg)) {
+                    loaded++
+                }
+            } finally {
+                inFlightLoads.remove(pkg)
+            }
+            processed++
+            if (processed % 6 == 0) {
+                yield()
+            }
+        }
+        loaded
+    }
+
+    private fun decodeAndCacheIcon(packageName: String): Boolean {
+        if (iconCache.get(packageName) != null) return false
         return runCatching {
             val drawable = context.packageManager.getApplicationIcon(packageName)
             val px = optimalIconPx
@@ -103,33 +148,13 @@ class AppRepository(private val context: Context) {
                 config = Bitmap.Config.ARGB_8888
             ).asImageBitmap()
             iconCache.put(packageName, bitmap)
-            bitmap
-        }.getOrNull()
-    }
-
-    suspend fun preloadIcons(packageNames: Collection<String>): Int = withContext(Dispatchers.Default) {
-        val pm = context.packageManager
-        val px = optimalIconPx
-        var loaded = 0
-        for (pkg in packageNames) {
-            if (iconCache.get(pkg) != null) continue
-            runCatching {
-                val drawable = pm.getApplicationIcon(pkg)
-                val bitmap = drawable.toBitmap(
-                    width = px,
-                    height = px,
-                    config = Bitmap.Config.ARGB_8888
-                ).asImageBitmap()
-                iconCache.put(pkg, bitmap)
-                loaded++
-            }
-        }
-        loaded
+            true
+        }.getOrDefault(false)
     }
 
     /**
-     * Trims off-screen icons under memory pressure while keeping Page 0 + Dock icons warm
-     * so returning to Home never re-decodes visible icons on the main thread.
+     * Trims off-screen icons ONLY under severe/critical memory pressure while keeping
+     * Page 0 + Dock icons warm so returning Home never blocks or flashes placeholders.
      */
     fun trimIconCache(keepPackages: Set<String>) {
         val before = iconCache.size()
@@ -143,6 +168,10 @@ class AppRepository(private val context: Context) {
             }
         }
         MyBugLog.d("MEM") { "trimIconCache evicted=$evicted remaining=${iconCache.size()} (was $before)" }
+    }
+
+    fun invalidateIcon(packageName: String) {
+        iconCache.remove(packageName)
     }
 
     fun clearIconCache() {
@@ -209,6 +238,6 @@ class AppRepository(private val context: Context) {
     }
 
     companion object {
-        private const val MAX_CACHED_ICONS = 72
+        private const val MAX_CACHED_ICONS = 180
     }
 }

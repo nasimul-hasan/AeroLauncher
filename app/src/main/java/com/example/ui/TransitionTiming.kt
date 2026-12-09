@@ -8,6 +8,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalContext
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.pow
@@ -16,24 +17,20 @@ import kotlin.math.pow
  * Physics-based VSYNC spring & easing engine for AeroLauncher.
  *
  * Key properties:
- * - Analytical critically-damped spring (zeta = 1.0): zero overshoot ("dhakka"),
- *   continuous velocity, silk-smooth deceleration at 60/90/120Hz.
- * - Driven via `withFrameNanos` so transitions remain silky even when Android / Realme UI
- *   "Remove animations" (0x animator scale) is turned ON.
- * - Returns a `State<Float>` that callers MUST read ONLY inside `Modifier.graphicsLayer {}`
- *   or `Modifier.drawBehind {}` (draw/layer phase) so animations trigger ZERO recompositions
- *   and ZERO layout passes!
+ * - Strictly respects Android's "Remove animations" (0x animator/transition/window scale):
+ *   when disabled, popups, folders, drawer, settings, and Home return open/close in 0ms (instant).
+ * - When system animations are enabled, runs an analytical critically-damped spring (zeta = 1.0)
+ *   with zero overshoot ("dhakka") and crisp 60/90/120Hz GPU-only deceleration.
+ * - Returns a `State<Float>` that callers read ONLY inside `Modifier.graphicsLayer {}`
+ *   or `Modifier.drawBehind {}` so animations trigger ZERO recompositions and ZERO layout passes.
  */
 object TransitionTiming {
 
     /**
      * Exact analytical critically-damped spring response from 0f -> 1f:
      * x(t) = 1 - (1 + omega * t) * e^(-omega * t)
-     *
-     * @param elapsedSec seconds since animation start
-     * @param omega angular frequency (higher = snappier; 22f ≈ 240ms settle, 28f ≈ 180ms settle, 34f ≈ 140ms settle)
      */
-    fun criticallyDampedSpring(elapsedSec: Float, omega: Float = 26f): Float {
+    fun criticallyDampedSpring(elapsedSec: Float, omega: Float = 36f): Float {
         if (elapsedSec <= 0f) return 0f
         val wt = omega * elapsedSec
         val value = 1f - (1f + wt) * exp(-wt.toDouble()).toFloat()
@@ -65,22 +62,35 @@ object TransitionTiming {
 
 /**
  * Runs a VSYNC critically-damped physics spring towards [targetValue] (0f or 1f) with
- * continuous velocity if interrupted mid-flight (e.g. closing an overlay while it is still opening).
+ * continuous velocity if interrupted mid-flight.
  *
- * IMPORTANT: Read `.value` ONLY inside `Modifier.graphicsLayer {}` or `Modifier.drawBehind {}`
- * to keep animations 100% in the GPU draw phase with zero Compose recompositions!
+ * When Android's "Remove animations" is ON, snaps immediately to [targetValue] on Frame 0 (0ms).
+ * Read `.value` ONLY inside `Modifier.graphicsLayer {}` or `Modifier.drawBehind {}`.
  */
 @Composable
 fun rememberSpringProgress(
     targetValue: Float,
     initialValue: Float = targetValue,
-    stiffnessOmega: Float = 26f,
+    stiffnessOmega: Float = 38f,
     onSettled: ((Float) -> Unit)? = null
 ): State<Float> {
-    val progress = remember { mutableFloatStateOf(initialValue) }
+    val context = LocalContext.current
+    val animationsDisabledOnMount = remember(context) {
+        TransitionTiming.areSystemAnimationsDisabled(context)
+    }
+    val progress = remember {
+        mutableFloatStateOf(if (animationsDisabledOnMount) targetValue else initialValue)
+    }
     val velocityHolder = remember { object { var v: Float = 0f } }
 
     LaunchedEffect(targetValue, stiffnessOmega) {
+        if (TransitionTiming.areSystemAnimationsDisabled(context)) {
+            progress.floatValue = targetValue
+            velocityHolder.v = 0f
+            onSettled?.invoke(targetValue)
+            return@LaunchedEffect
+        }
+
         if (abs(progress.floatValue - targetValue) < 0.002f && abs(velocityHolder.v) < 0.01f) {
             progress.floatValue = targetValue
             velocityHolder.v = 0f
@@ -89,17 +99,15 @@ fun rememberSpringProgress(
         }
 
         var lastNanos = withFrameNanos { it }
-        val omega = stiffnessOmega.coerceIn(10f, 60f)
+        val omega = stiffnessOmega.coerceIn(14f, 80f)
         val omegaSq = omega * omega
         val twoOmega = 2f * omega
 
         while (true) {
             val nowNanos = withFrameNanos { it }
-            // Cap dt to 33ms so a single OS frame hitch never causes spring overshoot/explosion
             val dt = ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.033f)
             lastNanos = nowNanos
 
-            // Semi-implicit Euler integration for critically damped spring: a = -w^2*(x - target) - 2*w*v
             val x = progress.floatValue
             val v = velocityHolder.v
             val accel = -omegaSq * (x - targetValue) - twoOmega * v
@@ -109,7 +117,7 @@ fun rememberSpringProgress(
             velocityHolder.v = nextV
             progress.floatValue = nextX
 
-            if (abs(nextX - targetValue) < 0.003f && abs(nextV) < 0.04f) {
+            if (abs(nextX - targetValue) < 0.006f && abs(nextV) < 0.08f) {
                 progress.floatValue = targetValue
                 velocityHolder.v = 0f
                 onSettled?.invoke(targetValue)
@@ -123,31 +131,32 @@ fun rememberSpringProgress(
 
 /**
  * Fires a one-shot critically-damped physics spring from [from] -> [to] whenever [triggerKey]
- * increments (> 0). Returns a `State<Float>` to be read ONLY in `graphicsLayer {}`.
+ * increments (> 0). Respects system "Remove animations" (returns instant [to] with 0ms loop).
  */
 @Composable
 fun rememberPulseSpring(
     triggerKey: Int,
     from: Float = 0f,
     to: Float = 1f,
-    stiffnessOmega: Float = 28f
+    stiffnessOmega: Float = 36f
 ): State<Float> {
+    val context = LocalContext.current
     val progress = remember { mutableFloatStateOf(to) }
 
     LaunchedEffect(triggerKey) {
-        if (triggerKey <= 0) {
+        if (triggerKey <= 0 || TransitionTiming.areSystemAnimationsDisabled(context)) {
             progress.floatValue = to
             return@LaunchedEffect
         }
         progress.floatValue = from
         val startNanos = withFrameNanos { it }
-        val omega = stiffnessOmega.coerceIn(12f, 60f)
+        val omega = stiffnessOmega.coerceIn(14f, 80f)
         while (true) {
             val now = withFrameNanos { it }
             val elapsedSec = ((now - startNanos) / 1_000_000_000f).coerceAtLeast(0f)
             val t = TransitionTiming.criticallyDampedSpring(elapsedSec, omega)
             progress.floatValue = from + (to - from) * t
-            if (t >= 0.996f) {
+            if (t >= 0.995f) {
                 progress.floatValue = to
                 break
             }

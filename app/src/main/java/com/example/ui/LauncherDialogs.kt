@@ -79,10 +79,15 @@ private fun DarkRoundedPopupCard(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var isClosing by remember { mutableStateOf(false) }
-    val requestDismiss = remember(onDismiss) {
+    val requestDismiss = remember(onDismiss, context) {
         {
-            if (!isClosing) isClosing = true
+            if (TransitionTiming.areSystemAnimationsDisabled(context)) {
+                onDismiss()
+            } else if (!isClosing) {
+                isClosing = true
+            }
         }
     }
     androidx.activity.compose.BackHandler(onBack = requestDismiss)
@@ -90,7 +95,7 @@ private fun DarkRoundedPopupCard(
     val springProgressState = rememberSpringProgress(
         targetValue = if (isClosing) 0f else 1f,
         initialValue = 0f,
-        stiffnessOmega = if (isClosing) 40f else 32f,
+        stiffnessOmega = if (isClosing) 70f else 58f,
         onSettled = { settled ->
             if (isClosing && settled <= 0.01f) {
                 onDismiss()
@@ -499,6 +504,7 @@ fun RenameFolderDialog(
 fun CreateFolderDialog(
     installedApps: List<AppEntry>,
     iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int = 0,
     preselectedPackages: List<String>,
     onDismiss: () -> Unit,
     onConfirm: (name: String, selectedPackages: List<String>, isLarge: Boolean) -> Unit
@@ -606,6 +612,7 @@ fun CreateFolderDialog(
                         app = app,
                         checked = isChecked,
                         iconProvider = iconProvider,
+                        iconCacheVersion = iconCacheVersion,
                         onToggle = {
                             if (isChecked) selected.remove(app.packageName)
                             else selected.add(app.packageName)
@@ -653,6 +660,7 @@ fun ManageFolderAppsDialog(
     installedApps: List<AppEntry>,
     initialSelected: List<String>,
     iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int = 0,
     onDismiss: () -> Unit,
     onConfirm: (List<String>) -> Unit
 ) {
@@ -708,6 +716,7 @@ fun ManageFolderAppsDialog(
                         app = app,
                         checked = isChecked,
                         iconProvider = iconProvider,
+                        iconCacheVersion = iconCacheVersion,
                         onToggle = {
                             if (isChecked) selected.remove(app.packageName)
                             else selected.add(app.packageName)
@@ -753,6 +762,7 @@ private fun SelectableAppRow(
     app: AppEntry,
     checked: Boolean,
     iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int = 0,
     onToggle: () -> Unit
 ) {
     Row(
@@ -768,7 +778,8 @@ private fun SelectableAppRow(
             label = app.label,
             iconProvider = iconProvider,
             size = 34.dp,
-            cornerRadius = 9.dp
+            cornerRadius = 9.dp,
+            iconCacheVersion = iconCacheVersion
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(

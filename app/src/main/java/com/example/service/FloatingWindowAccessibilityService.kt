@@ -174,9 +174,14 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
     }
 
     private fun syncForegroundAppFromWindows() {
-        val pkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
-        if (!pkg.isNullOrBlank()) {
-            onForegroundPackageEvent(pkg)
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return
+        try {
+            val pkg = root.packageName?.toString()
+            if (!pkg.isNullOrBlank()) {
+                onForegroundPackageEvent(pkg)
+            }
+        } finally {
+            safeRecycleNode(root)
         }
     }
 
@@ -666,85 +671,123 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
 
         val keywords = listOf("more", "menu", "option", "three", "overflow")
         val candidates = mutableListOf<Pair<AccessibilityNodeInfo, Float>>()
+        val visited = mutableListOf<AccessibilityNodeInfo>()
 
         val roots = collectActiveRoots()
-        for (root in roots) {
-            traverseNodes(root) { node ->
-                val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
-                val text = node.text?.toString()?.lowercase().orEmpty()
-                val viewId = node.viewIdResourceName?.lowercase().orEmpty()
+        try {
+            for (root in roots) {
+                traverseNodes(root, visited) { node ->
+                    val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
+                    val text = node.text?.toString()?.lowercase().orEmpty()
+                    val viewId = node.viewIdResourceName?.lowercase().orEmpty()
 
-                val matches = keywords.any { kw ->
-                    desc.contains(kw) || text.contains(kw) || viewId.contains(kw)
-                }
-                if (matches && node.isVisibleToUser) {
-                    val rect = Rect()
-                    node.getBoundsInScreen(rect)
-                    val cx = rect.exactCenterX()
-                    val cy = rect.exactCenterY()
-                    if (rect.width() > 8 && rect.height() > 8 &&
-                        cy in (screenH * 0.08f)..(screenH * 0.28f) &&
-                        cx in (screenW * 0.56f)..(screenW * 0.90f)
-                    ) {
-                        val dist = hypot(cx - preferredX, cy - preferredY)
-                        candidates.add(node to dist)
+                    val matches = keywords.any { kw ->
+                        desc.contains(kw) || text.contains(kw) || viewId.contains(kw)
+                    }
+                    if (matches && node.isVisibleToUser) {
+                        val rect = Rect()
+                        node.getBoundsInScreen(rect)
+                        val cx = rect.exactCenterX()
+                        val cy = rect.exactCenterY()
+                        if (rect.width() > 8 && rect.height() > 8 &&
+                            cy in (screenH * 0.08f)..(screenH * 0.28f) &&
+                            cx in (screenW * 0.56f)..(screenW * 0.90f)
+                        ) {
+                            val dist = hypot(cx - preferredX, cy - preferredY)
+                            candidates.add(node to dist)
+                        }
                     }
                 }
             }
-        }
 
-        val best = candidates.minByOrNull { it.second }?.first ?: return false
-        return clickNodeOrClickableParent(best)
+            val best = candidates.minByOrNull { it.second }?.first ?: return false
+            return clickNodeOrClickableParent(best)
+        } finally {
+            visited.forEach { safeRecycleNode(it) }
+        }
     }
 
     private fun tryClickFloatingMenuItem(): Boolean {
         val keywords = listOf("floating window", "flexible window", "mini window", "float", "ভাসমান")
         val roots = collectActiveRoots()
-        for (root in roots) {
-            var matched: AccessibilityNodeInfo? = null
-            traverseNodes(root) { node ->
-                if (matched != null) return@traverseNodes
-                val text = node.text?.toString()?.lowercase().orEmpty()
-                val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
-                if (keywords.any { kw -> text.contains(kw) || desc.contains(kw) }) {
-                    matched = node
+        val visited = mutableListOf<AccessibilityNodeInfo>()
+        try {
+            for (root in roots) {
+                var matched: AccessibilityNodeInfo? = null
+                traverseNodes(root, visited) { node ->
+                    if (matched != null) return@traverseNodes
+                    val text = node.text?.toString()?.lowercase().orEmpty()
+                    val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
+                    if (keywords.any { kw -> text.contains(kw) || desc.contains(kw) }) {
+                        matched = node
+                    }
+                }
+                val target = matched
+                if (target != null && clickNodeOrClickableParent(target)) {
+                    return true
                 }
             }
-            val target = matched
-            if (target != null && clickNodeOrClickableParent(target)) {
-                return true
-            }
+            return false
+        } finally {
+            visited.forEach { safeRecycleNode(it) }
         }
-        return false
     }
 
     private fun clickNodeOrClickableParent(node: AccessibilityNodeInfo): Boolean {
         var current: AccessibilityNodeInfo? = node
+        val parentsToRecycle = mutableListOf<AccessibilityNodeInfo>()
         var depth = 0
-        while (current != null && depth < 6) {
-            if (current.isClickable && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+        try {
+            while (current != null && depth < 6) {
+                if (current.isClickable && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    return true
+                }
+                val parent = current.parent
+                if (parent != null) {
+                    parentsToRecycle.add(parent)
+                }
+                current = parent
+                depth++
+            }
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            if (!rect.isEmpty) {
+                dispatchTapGesture(rect.exactCenterX(), rect.exactCenterY())
                 return true
             }
-            current = current.parent
-            depth++
+            return false
+        } finally {
+            parentsToRecycle.forEach { safeRecycleNode(it) }
         }
-        val rect = Rect()
-        node.getBoundsInScreen(rect)
-        if (!rect.isEmpty) {
-            dispatchTapGesture(rect.exactCenterX(), rect.exactCenterY())
-            return true
-        }
-        return false
     }
 
     private fun traverseNodes(
-        node: AccessibilityNodeInfo?,
+        root: AccessibilityNodeInfo?,
+        visited: MutableList<AccessibilityNodeInfo>,
         visitor: (AccessibilityNodeInfo) -> Unit
     ) {
-        if (node == null) return
-        visitor(node)
-        for (i in 0 until node.childCount) {
-            traverseNodes(node.getChild(i), visitor)
+        if (root == null) return
+        val stack = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        stack.addLast(root to 0)
+        var count = 0
+        while (stack.isNotEmpty() && count < MAX_A11Y_TRAVERSE_NODES) {
+            val (node, depth) = stack.removeLast()
+            visited.add(node)
+            count++
+            visitor(node)
+            if (depth >= MAX_A11Y_TRAVERSE_DEPTH) continue
+            for (i in (node.childCount - 1) downTo 0) {
+                node.getChild(i)?.let { child ->
+                    stack.addLast(child to (depth + 1))
+                }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun safeRecycleNode(node: AccessibilityNodeInfo) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            runCatching { node.recycle() }
         }
     }
 
@@ -832,5 +875,10 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
             value,
             resources.displayMetrics
         ).toInt()
+    }
+
+    companion object {
+        private const val MAX_A11Y_TRAVERSE_DEPTH = 18
+        private const val MAX_A11Y_TRAVERSE_NODES = 250
     }
 }

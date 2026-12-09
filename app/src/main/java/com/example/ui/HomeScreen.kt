@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -227,28 +228,32 @@ fun HomeScreen(
         onPageChanged(pagerState.currentPage)
     }
 
-    // Home button smoothly returns to Page 1 with critically-damped spring physics
+    // Home button smoothly returns to Page 1 (instant if Remove animations is ON)
     LaunchedEffect(homeButtonTick) {
         if (homeButtonTick > 0 && pagerState.currentPage != 0 && !dragState.isDragging) {
             runCatching {
-                pagerState.animateScrollToPage(
-                    page = 0,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow
+                if (TransitionTiming.areSystemAnimationsDisabled(context)) {
+                    pagerState.scrollToPage(0)
+                } else {
+                    pagerState.animateScrollToPage(
+                        page = 0,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
                     )
-                )
+                }
             }
         }
     }
 
     // Subtle GPU-only critically-damped physics settle when returning to Home from an app.
-    // Read ONLY inside graphicsLayer {} (zero recomposition, zero layout jump, never blocks input).
+    // Automatically bypassed (instant 1.0f) when system "Remove animations" is enabled.
     val homeSettleProgress = rememberPulseSpring(
         triggerKey = homeReturnTick,
         from = 0f,
         to = 1f,
-        stiffnessOmega = 26f
+        stiffnessOmega = 36f
     )
 
     // 350ms hover timer for Drag-to-Create Folder ring preview
@@ -696,10 +701,10 @@ fun HomeScreen(
                     .graphicsLayer {
                         val p = homeSettleProgress.value
                         if (p < 0.999f) {
-                            val s = 0.974f + 0.026f * p
+                            val s = 0.985f + 0.015f * p
                             scaleX = s
                             scaleY = s
-                            alpha = 0.90f + 0.10f * p
+                            alpha = 0.94f + 0.06f * p
                         }
                     }
             ) {
@@ -713,12 +718,22 @@ fun HomeScreen(
                     val cellWidth = ((maxWidth - 20.dp) / GRID_COLUMNS).coerceAtLeast(48.dp)
                     val cellHeight = ((maxHeight - 8.dp) / GRID_ROWS).coerceAtLeast(64.dp)
 
+                    val pagerFlingBehavior = PagerDefaults.flingBehavior(
+                        state = pagerState,
+                        snapAnimationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    )
+
                     HorizontalPager(
                         state = pagerState,
+                        key = { it },
+                        flingBehavior = pagerFlingBehavior,
                         userScrollEnabled = !dragState.isPressHeld &&
                             dragState.activeSource == null &&
                             activeResizeWidgetId == null,
-                        beyondViewportPageCount = 2,
+                        beyondViewportPageCount = (pageCount - 1).coerceIn(1, 3),
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("home_horizontal_pager")
@@ -977,6 +992,7 @@ fun HomeScreen(
                 apps = drawerApps,
                 query = state.drawerQuery,
                 iconProvider = iconProvider,
+                iconCacheVersion = state.iconCacheVersion,
                 onQueryChange = onUpdateDrawerQuery,
                 onDismiss = { onSetDrawerOpen(false) },
                 onLaunchApp = { pkg -> onLaunchApp(pkg, null) },
@@ -1163,6 +1179,7 @@ fun HomeScreen(
             CreateFolderDialog(
                 installedApps = state.installedApps,
                 iconProvider = iconProvider,
+                iconCacheVersion = state.iconCacheVersion,
                 preselectedPackages = listOfNotNull(createFolderPreselectedPkg),
                 onDismiss = { showCreateFolderDialog = false },
                 onConfirm = { name, selected, isLarge ->
@@ -1191,6 +1208,7 @@ fun HomeScreen(
                 installedApps = state.installedApps,
                 initialSelected = folder.appPackages,
                 iconProvider = iconProvider,
+                iconCacheVersion = state.iconCacheVersion,
                 onDismiss = { manageFolderTarget = null },
                 onConfirm = { selected ->
                     manageFolderTarget = null

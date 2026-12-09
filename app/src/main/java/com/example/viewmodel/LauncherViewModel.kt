@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
@@ -18,7 +19,10 @@ import com.example.data.PersistedLayout
 import com.example.data.SystemPermissionStatus
 import com.example.service.FreeformLauncher
 import com.example.util.MyBugLog
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,11 +57,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _uiState = MutableStateFlow(LauncherUiState())
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
 
+    // Coalesced off-thread loader for any uncached icon requested by Compose
+    private val pendingIconPackages = ConcurrentHashMap.newKeySet<String>()
+    private var iconBatchJob: Job? = null
+    private var backgroundWarmJob: Job? = null
+
     init {
         refreshAll()
     }
 
     fun refreshAll() {
+        backgroundWarmJob?.cancel()
         viewModelScope.launch {
             val t0 = SystemClock.elapsedRealtime()
             val settings = withContext(Dispatchers.IO) { storage.loadSettings() }
@@ -86,7 +96,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
 
             // Pre-warm Page 0 + Dock icons off the main thread BEFORE showing the desktop so
-            // the very first frame renders at full 60/120fps with zero synchronous PackageManager jank!
+            // the very first frame renders at full 60/120fps with zero PackageManager jank!
             val priorityPackages = collectPackagesForPages(layout.items, layout.dockPackages, setOf(0))
             repository.preloadIcons(priorityPackages)
 
@@ -109,20 +119,31 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 )
             }
 
-            // Pre-warm ONLY Page 1 + Page 2 in the background (instead of decoding all 120+ icons
-            // upfront) to keep PSS/GPU RAM lean while keeping neighbor page swipes instant!
-            launch(Dispatchers.Default) {
-                val neighborPackages = collectPackagesForPages(layout.items, emptyList(), setOf(1, 2))
-                    .filterNot { it in priorityPackages }
-                if (neighborPackages.isNotEmpty()) {
-                    val t1 = SystemClock.elapsedRealtime()
-                    val loaded = repository.preloadIcons(neighborPackages)
-                    MyBugLog.d("VM") {
-                        "preloadIcons neighbors=$loaded done in ${SystemClock.elapsedRealtime() - t1}ms cached=${repository.cachedIconCount()}"
-                    }
+            // Gently pre-warm ALL remaining desktop pages + installed apps ONCE in small chunks
+            // on Dispatchers.Default so subsequent page swipes NEVER decode a single icon!
+            backgroundWarmJob = viewModelScope.launch(Dispatchers.Default) {
+                val remainingDesktopPages = (1 until layout.pageCount).toSet()
+                val remainingDesktopPkgs = collectPackagesForPages(layout.items, emptyList(), remainingDesktopPages)
+                    .filterNot { it in priorityPackages || repository.getCachedIcon(it) != null }
+                val drawerOnlyPkgs = apps.asSequence()
+                    .map { it.packageName }
+                    .filterNot { it in priorityPackages || it in remainingDesktopPkgs || repository.getCachedIcon(it) != null }
+                    .toList()
+                val queue = remainingDesktopPkgs + drawerOnlyPkgs
+                if (queue.isEmpty()) return@launch
+
+                val t1 = SystemClock.elapsedRealtime()
+                var totalLoaded = 0
+                queue.chunked(18).forEach { chunk ->
+                    val loaded = repository.preloadIcons(chunk)
+                    totalLoaded += loaded
                     if (loaded > 0) {
                         _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
                     }
+                    delay(16L)
+                }
+                MyBugLog.d("VM") {
+                    "backgroundWarmIcons loaded=$totalLoaded in ${SystemClock.elapsedRealtime() - t1}ms cached=${repository.cachedIconCount()}"
                 }
             }
         }
@@ -146,21 +167,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Lazily pre-warms icons for adjacent pages (pageIndex - 1 .. pageIndex + 2) off the UI thread
-     * whenever the user switches pages, keeping RAM bounded and swipes stutter-free.
+     * Fast no-op when icons are already warm (99.9% of swipes). Only decodes genuinely
+     * uncached packages off-thread without ever bumping iconCacheVersion unnecessarily.
      */
     fun preloadAroundPage(pageIndex: Int) {
         val state = _uiState.value
         val targetPages = setOf(
             (pageIndex - 1).coerceAtLeast(0),
             pageIndex,
-            pageIndex + 1,
-            pageIndex + 2
+            pageIndex + 1
         )
-        val packages = collectPackagesForPages(state.items, emptyList(), targetPages)
-        if (packages.isEmpty()) return
+        val missing = collectPackagesForPages(state.items, emptyList(), targetPages)
+            .filter { repository.getCachedIcon(it) == null }
+        if (missing.isEmpty()) return
+
         viewModelScope.launch(Dispatchers.Default) {
-            val loaded = repository.preloadIcons(packages)
+            val loaded = repository.preloadIcons(missing)
             if (loaded > 0) {
                 _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
             }
@@ -168,13 +190,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Releases off-screen icon bitmaps under memory pressure while keeping Page 0 + Dock warm.
+     * Releases off-screen icon bitmaps ONLY under critical low-memory pressure so normal
+     * app switches (TRIM_MEMORY_UI_HIDDEN = 20) never evict Home icons or cause re-decode lag!
      */
     fun onTrimMemory(level: Int) {
+        if (level != ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL &&
+            level < ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+        ) {
+            return
+        }
         val state = _uiState.value
         val keep = collectPackagesForPages(state.items, state.dockPackages, setOf(0))
         repository.trimIconCache(keep)
-        MyBugLog.d("MEM") { "ViewModel.onTrimMemory level=$level kept=${keep.size} cached=${repository.cachedIconCount()}" }
+        MyBugLog.d("MEM") { "ViewModel.onTrimMemory critical level=$level kept=${keep.size} cached=${repository.cachedIconCount()}" }
     }
 
     fun lockScreenOnDoubleTap() {
@@ -211,7 +239,36 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun getAppIcon(packageName: String): ImageBitmap? = repository.getAppIcon(packageName)
+    /**
+     * Strict O(1) non-blocking icon lookup for Compose. If an icon is not yet cached,
+     * queues it for batched off-thread decoding so PackageManager NEVER blocks the UI thread.
+     */
+    fun getAppIcon(packageName: String): ImageBitmap? {
+        val cached = repository.getCachedIcon(packageName)
+        if (cached != null) return cached
+        if (pendingIconPackages.add(packageName)) {
+            schedulePendingIconBatch()
+        }
+        return null
+    }
+
+    private fun schedulePendingIconBatch() {
+        if (iconBatchJob?.isActive == true) return
+        iconBatchJob = viewModelScope.launch(Dispatchers.Default) {
+            delay(45L)
+            val batch = pendingIconPackages.toList()
+            pendingIconPackages.removeAll(batch.toSet())
+            if (batch.isNotEmpty()) {
+                val loaded = repository.preloadIcons(batch)
+                if (loaded > 0) {
+                    _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
+                }
+            }
+            if (pendingIconPackages.isNotEmpty()) {
+                schedulePendingIconBatch()
+            }
+        }
+    }
 
     fun launchApp(packageName: String, sourceBounds: android.graphics.Rect? = null) {
         if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen) {

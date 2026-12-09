@@ -84,10 +84,15 @@ fun ExpandedFolderOverlay(
     onManageAppsClick: () -> Unit,
     onToggleLargeClick: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var isClosing by remember(folder.id) { mutableStateOf(false) }
-    val requestDismiss = remember(folder.id, onDismiss) {
+    val requestDismiss = remember(folder.id, onDismiss, context) {
         {
-            if (!isClosing) isClosing = true
+            if (TransitionTiming.areSystemAnimationsDisabled(context)) {
+                onDismiss()
+            } else if (!isClosing) {
+                isClosing = true
+            }
         }
     }
     BackHandler(onBack = requestDismiss)
@@ -95,7 +100,7 @@ fun ExpandedFolderOverlay(
     val springProgressState = rememberSpringProgress(
         targetValue = if (isClosing) 0f else 1f,
         initialValue = 0f,
-        stiffnessOmega = if (isClosing) 36f else 28f,
+        stiffnessOmega = if (isClosing) 52f else 42f,
         onSettled = { settled ->
             if (isClosing && settled <= 0.01f) {
                 onDismiss()
@@ -267,15 +272,21 @@ fun AppDrawerOverlay(
     apps: List<AppEntry>,
     query: String,
     iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int = 0,
     onQueryChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onLaunchApp: (String) -> Unit,
     onLongPressApp: (AppEntry) -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var isClosing by remember { mutableStateOf(false) }
-    val requestDismiss = remember(onDismiss) {
+    val requestDismiss = remember(onDismiss, context) {
         {
-            if (!isClosing) isClosing = true
+            if (TransitionTiming.areSystemAnimationsDisabled(context)) {
+                onDismiss()
+            } else if (!isClosing) {
+                isClosing = true
+            }
         }
     }
     BackHandler(onBack = requestDismiss)
@@ -291,7 +302,7 @@ fun AppDrawerOverlay(
     val springProgressState = rememberSpringProgress(
         targetValue = if (isClosing) 0f else 1f,
         initialValue = 0f,
-        stiffnessOmega = if (isClosing) 36f else 28f,
+        stiffnessOmega = if (isClosing) 50f else 40f,
         onSettled = { settled ->
             if (isClosing && settled <= 0.01f) {
                 onDismiss()
@@ -398,6 +409,7 @@ fun AppDrawerOverlay(
                     AppIconTile(
                         app = app,
                         iconProvider = iconProvider,
+                        iconCacheVersion = iconCacheVersion,
                         iconSize = 46.dp,
                         onClick = { onLaunchApp(app.packageName) },
                         onLongClick = { onLongPressApp(app) }

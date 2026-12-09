@@ -119,10 +119,15 @@ fun LauncherSettingsOverlay(
     onCreateFolder: () -> Unit,
     onResetLayout: () -> Unit
 ) {
+    val context = LocalContext.current
     var isClosing by remember { mutableStateOf(false) }
-    val requestDismiss = remember(onDismiss) {
+    val requestDismiss = remember(onDismiss, context) {
         {
-            if (!isClosing) isClosing = true
+            if (TransitionTiming.areSystemAnimationsDisabled(context)) {
+                onDismiss()
+            } else if (!isClosing) {
+                isClosing = true
+            }
         }
     }
     BackHandler(onBack = requestDismiss)
@@ -130,7 +135,7 @@ fun LauncherSettingsOverlay(
     val springProgressState = rememberSpringProgress(
         targetValue = if (isClosing) 0f else 1f,
         initialValue = 0f,
-        stiffnessOmega = if (isClosing) 36f else 28f,
+        stiffnessOmega = if (isClosing) 50f else 40f,
         onSettled = { settled ->
             if (isClosing && settled <= 0.01f) {
                 onDismiss()
@@ -138,7 +143,6 @@ fun LauncherSettingsOverlay(
         }
     )
 
-    val context = LocalContext.current
     var showFreeformDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showHiddenAppsDialog by remember { mutableStateOf(false) }
@@ -411,7 +415,11 @@ fun LauncherSettingsOverlay(
                 PermissionActionRow(
                     icon = AeroIcons.AccessibilityNew,
                     title = "Open Accessibility Settings",
-                    subtitle = "Enables Smart Recents Auto-Float & gesture detection",
+                    subtitle = if (permissionStatus.isAccessibilityEnabled) {
+                        "Active: Smart Recents Auto-Float & double-tap lock ready"
+                    } else {
+                        "Android 13+ APK: if blocked, open App Info → ⋮ → Allow restricted settings"
+                    },
                     granted = permissionStatus.isAccessibilityEnabled,
                     buttonLabel = if (permissionStatus.isAccessibilityEnabled) "Active" else "Enable",
                     testTag = "btn_open_accessibility",

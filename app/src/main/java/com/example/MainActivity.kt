@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     // MY_BUG_MARKER: Track Home return latency from onStart -> first drawn frame
     private var lastStartElapsedMs: Long = 0L
     private var wasStopped: Boolean = false
+    private var isActivityResumed: Boolean = false
     private val homeReturnTick = mutableIntStateOf(0)
     private val homeButtonTick = mutableIntStateOf(0)
 
@@ -202,10 +203,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        MyBugLog.d("LIFECYCLE") { "MainActivity.onNewIntent action=${intent.action} isHome=${intent.hasCategory(Intent.CATEGORY_HOME)}" }
+        val alreadyOnHome = isActivityResumed && !wasStopped
+        MyBugLog.d("LIFECYCLE") {
+            "MainActivity.onNewIntent action=${intent.action} isHome=${intent.hasCategory(Intent.CATEGORY_HOME)} alreadyOnHome=$alreadyOnHome"
+        }
         if (intent.hasCategory(Intent.CATEGORY_HOME) || Intent.ACTION_MAIN == intent.action) {
             viewModel.closeOverlaysIfOpen()
-            homeButtonTick.intValue += 1
+            // Only jump back to Page 0 when the user taps Home while ALREADY on Home.
+            // Returning from another app keeps the exact page the user launched from (no snap/jump!).
+            if (alreadyOnHome) {
+                homeButtonTick.intValue += 1
+            }
         }
     }
 
@@ -270,16 +278,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isActivityResumed = true
         val delta = SystemClock.elapsedRealtime() - lastStartElapsedMs
         MyBugLog.d("LIFECYCLE") { "MainActivity.onResume (+${delta}ms from onStart)" }
     }
 
     override fun onPause() {
+        isActivityResumed = false
         MyBugLog.d("LIFECYCLE") { "MainActivity.onPause" }
         super.onPause()
     }
 
     override fun onStop() {
+        isActivityResumed = false
         wasStopped = true
         MyBugLog.d("LIFECYCLE") { "MainActivity.onStop ${memorySummary()}" }
         if (::widgetController.isInitialized) {
@@ -296,8 +307,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
-            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+        if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
         ) {
             viewModel.onTrimMemory(level)
         }
