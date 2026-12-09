@@ -305,7 +305,11 @@ class AppRepository(private val context: Context) {
             val chosen = raw
                 .filter { it.isEnabled }
                 .distinctBy { it.id }
-                .sortedWith(compareByDescending<ShortcutInfo> { it.isDynamic }.thenBy { it.rank })
+                .sortedWith(
+                    compareByDescending<ShortcutInfo> { it.isDeclaredInManifest }
+                        .thenByDescending { it.isDynamic }
+                        .thenBy { it.rank }
+                )
                 .take(4)
 
             val densityDpi = context.resources.displayMetrics.densityDpi

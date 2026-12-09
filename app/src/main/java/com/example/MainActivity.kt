@@ -194,6 +194,7 @@ class MainActivity : ComponentActivity() {
                     onResizeWidget = viewModel::resizeWidget,
                     onRemoveWidget = viewModel::removeWidget,
                     onToggleHideApp = viewModel::toggleHideApp,
+                    onRenameApp = viewModel::renameApp,
                     onExportBackupJson = viewModel::exportBackupJson,
                     onImportBackupJson = viewModel::importBackupJson,
                     onSetDrawerOpen = viewModel::setDrawerOpen,

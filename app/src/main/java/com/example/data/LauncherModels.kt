@@ -137,6 +137,7 @@ data class LauncherSettings(
     val swipeDownNotifications: Boolean = true,
     val doubleTapToLock: Boolean = true,
     val hiddenApps: Set<String> = emptySet(),
+    val customAppLabels: Map<String, String> = emptyMap(),
     val iconShape: IconShape = IconShape.REALME_SQUIRCLE,
     val iconPackPackage: String? = null,
     val dynamicColorEnabled: Boolean = true,

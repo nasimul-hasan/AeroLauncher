@@ -200,6 +200,7 @@ fun HomeScreen(
     onResizeWidget: (itemId: String, col: Int, row: Int, colSpan: Int, rowSpan: Int) -> Unit = { _, _, _, _, _ -> },
     onRemoveWidget: (itemId: String) -> Unit = {},
     onToggleHideApp: (String) -> Unit = {},
+    onRenameApp: (packageName: String, newLabel: String?) -> Unit = { _, _ -> },
     onExportBackupJson: () -> String = { "" },
     onImportBackupJson: (String) -> Unit = {},
     onSetDrawerOpen: (Boolean) -> Unit,
@@ -249,6 +250,7 @@ fun HomeScreen(
     var createFolderPreselectedPkg by remember { mutableStateOf<String?>(null) }
     var addToFolderPkg by remember { mutableStateOf<String?>(null) }
     var renameFolderTarget by remember { mutableStateOf<DesktopItem.FolderItem?>(null) }
+    var renameAppTarget by remember { mutableStateOf<AppEntry?>(null) }
     var manageFolderTarget by remember { mutableStateOf<DesktopItem.FolderItem?>(null) }
     var movePageItemId by remember { mutableStateOf<String?>(null) }
 
@@ -1337,6 +1339,10 @@ fun HomeScreen(
                         appMenuTarget = null
                         onOpenAppInfo(app.packageName)
                     },
+                    onEditApp = {
+                        appMenuTarget = null
+                        renameAppTarget = app
+                    },
                     onAddToFolder = {
                         appMenuTarget = null
                         addToFolderPkg = app.packageName
@@ -1491,6 +1497,23 @@ fun HomeScreen(
                 onConfirm = { newName ->
                     renameFolderTarget = null
                     onRenameFolder(folder.id, newName)
+                }
+            )
+        }
+
+        // Rename App Dialog
+        renameAppTarget?.let { app ->
+            RenameAppDialog(
+                currentName = app.label,
+                hasCustomLabel = app.packageName in state.settings.customAppLabels,
+                onDismiss = { renameAppTarget = null },
+                onConfirm = { newName ->
+                    renameAppTarget = null
+                    onRenameApp(app.packageName, newName)
+                },
+                onResetDefault = {
+                    renameAppTarget = null
+                    onRenameApp(app.packageName, null)
                 }
             )
         }

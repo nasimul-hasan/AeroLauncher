@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -68,6 +69,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,24 +82,27 @@ import com.example.ui.components.AppIconImage
 import com.example.ui.theme.DangerCoral
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
+import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.PopupGlassBorder
 import com.example.ui.theme.PopupGlassSurface
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlin.math.roundToInt
 
-private val CompactPopupShape = RoundedCornerShape(18.dp)
+private val CompactPopupShape = RoundedCornerShape(20.dp)
+private val AppPopupShape = RoundedCornerShape(22.dp)
 
 /**
- * Compact anchored popup card that opens directly ABOVE (or BELOW if near top edge)
- * the long-pressed app icon / folder, falling back to centered only when [anchorBounds] is null.
+ * Shared anchored popup container that opens smoothly right ABOVE (or BELOW if near top edge)
+ * the long-pressed app icon / folder with zero layout jitter and crisp spring scaling.
  */
 @Composable
-private fun CompactAnchoredPopupCard(
-    title: String,
-    subtitle: String? = null,
+private fun AnchoredPopupOverlay(
     anchorBounds: Rect? = null,
     rootBounds: Rect? = null,
+    anchoredWidth: Dp = 248.dp,
+    centeredWidth: Dp = 264.dp,
+    shape: RoundedCornerShape = CompactPopupShape,
     onDismiss: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -121,7 +126,7 @@ private fun CompactAnchoredPopupCard(
 
     val density = LocalDensity.current
     val edgeMarginPx = with(density) { 12.dp.toPx() }
-    val gapPx = with(density) { 8.dp.toPx() }
+    val gapPx = with(density) { 10.dp.toPx() }
     val topSafePx = with(density) { 42.dp.toPx() }
     val bottomSafePx = with(density) { 48.dp.toPx() }
     var cardWidthPx by remember { mutableIntStateOf(0) }
@@ -131,7 +136,7 @@ private fun CompactAnchoredPopupCard(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                drawRect(Color.Black.copy(alpha = 0.42f * springProgressState.value))
+                drawRect(Color.Black.copy(alpha = 0.44f * springProgressState.value))
             }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -151,8 +156,8 @@ private fun CompactAnchoredPopupCard(
             val aBottom = anchorBounds.bottom - rTop
             val aCenterX = (aLeft + aRight) * 0.5f
 
-            val cw = if (cardWidthPx > 0) cardWidthPx.toFloat() else with(density) { 232.dp.toPx() }
-            val ch = if (cardHeightPx > 0) cardHeightPx.toFloat() else with(density) { 210.dp.toPx() }
+            val cw = if (cardWidthPx > 0) cardWidthPx.toFloat() else with(density) { anchoredWidth.toPx() }
+            val ch = if (cardHeightPx > 0) cardHeightPx.toFloat() else with(density) { 180.dp.toPx() }
 
             val x = (aCenterX - cw * 0.5f).coerceIn(edgeMarginPx, (containerW - cw - edgeMarginPx).coerceAtLeast(edgeMarginPx))
             val spaceAbove = aTop - topSafePx
@@ -169,11 +174,11 @@ private fun CompactAnchoredPopupCard(
         val cardModifier = if (popupOffset != null) {
             Modifier
                 .offset { popupOffset }
-                .width(232.dp)
+                .width(anchoredWidth)
         } else {
             Modifier
                 .align(Alignment.Center)
-                .width(256.dp)
+                .width(centeredWidth)
         }
 
         Column(
@@ -189,16 +194,41 @@ private fun CompactAnchoredPopupCard(
                     scaleY = s
                     alpha = p
                 }
-                .clip(CompactPopupShape)
+                .clip(shape)
                 .background(PopupGlassSurface)
-                .border(1.dp, PopupGlassBorder, CompactPopupShape)
+                .border(1.dp, PopupGlassBorder, shape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 )
-                .padding(vertical = 8.dp)
         ) {
+            content()
+        }
+    }
+}
+
+/**
+ * Compact anchored popup card with title/subtitle header (for Folder, Desktop, Pinned Shortcut menus).
+ */
+@Composable
+private fun CompactAnchoredPopupCard(
+    title: String,
+    subtitle: String? = null,
+    anchorBounds: Rect? = null,
+    rootBounds: Rect? = null,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    AnchoredPopupOverlay(
+        anchorBounds = anchorBounds,
+        rootBounds = rootBounds,
+        anchoredWidth = 232.dp,
+        centeredWidth = 256.dp,
+        shape = CompactPopupShape,
+        onDismiss = onDismiss
+    ) {
+        Column(modifier = Modifier.padding(vertical = 8.dp)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -268,6 +298,31 @@ private fun CompactPopupRow(
 }
 
 @Composable
+private fun PopupTopActionIcon(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color = TextPrimary,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxHeight()
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(21.dp)
+        )
+    }
+}
+
+@Composable
 private fun AppShortcutPopupRow(
     shortcut: AppShortcutItem,
     iconBitmap: ImageBitmap?,
@@ -279,8 +334,9 @@ private fun AppShortcutPopupRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable(onClick = onLaunch)
-            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+            .padding(start = 15.dp, end = 4.dp, top = 5.dp, bottom = 5.dp)
             .testTag("shortcut_row_${shortcut.shortcutId}")
     ) {
         if (iconBitmap != null) {
@@ -290,31 +346,31 @@ private fun AppShortcutPopupRow(
                 contentScale = ContentScale.Crop,
                 filterQuality = FilterQuality.Low,
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
             )
         } else {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.2f))
+                    .background(accent.copy(alpha = 0.22f))
             ) {
                 Icon(
                     imageVector = AeroIcons.AddToHomeScreen,
                     contentDescription = shortcut.label,
                     tint = accent,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(15.dp)
                 )
             }
         }
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(13.dp))
         Text(
             text = shortcut.label,
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = FontWeight.Medium,
-                fontSize = 12.5.sp
+                fontSize = 14.sp
             ),
             color = TextPrimary,
             maxLines = 1,
@@ -324,24 +380,26 @@ private fun AppShortcutPopupRow(
         IconButton(
             onClick = onPinToHome,
             modifier = Modifier
-                .size(34.dp)
+                .size(44.dp)
                 .testTag("pin_shortcut_${shortcut.shortcutId}")
         ) {
             Icon(
-                imageVector = AeroIcons.PushPin,
+                imageVector = AeroIcons.DragHandle,
                 contentDescription = "Pin ${shortcut.label} to Home",
-                tint = TextSecondary,
-                modifier = Modifier.size(15.dp)
+                tint = TextSecondary.copy(alpha = 0.78f),
+                modifier = Modifier.size(18.dp)
             )
         }
     }
 }
 
 /**
- * Compact anchored App Context Menu:
- * - Opens right above/below the pressed app icon.
- * - Shows native Android App Shortcuts (Gmail Compose, Chrome New Tab, etc.) with 1-tap Pin-to-Home.
- * - Intentionally omits redundant "Add to Dock" & "Launcher Settings" rows per user preference.
+ * Compact Realme / Pixel-style two-tier anchored App Context Menu:
+ * - Opens directly above/below the long-pressed app icon.
+ * - Top elevated strip: horizontal quick-action icons (App Info, Edit/Rename, Floating Window,
+ *   Add to Folder, Hide/Unhide, Uninstall) for an ultra-compact footprint.
+ * - Main body: native Android App Shortcuts (e.g. Gmail Compose + accounts) with circular icons
+ *   and right-side `=` handle to pin directly to Home Grid.
  */
 @Composable
 fun AppContextMenuDialog(
@@ -358,6 +416,7 @@ fun AppContextMenuDialog(
     onPinShortcutToHome: (AppShortcutItem) -> Unit = {},
     onLaunchFloating: () -> Unit,
     onAppInfo: () -> Unit,
+    onEditApp: () -> Unit = {},
     onAddToFolder: () -> Unit,
     onMovePage: () -> Unit,
     onAddToHome: () -> Unit,
@@ -365,75 +424,170 @@ fun AppContextMenuDialog(
     onUninstall: () -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    CompactAnchoredPopupCard(
-        title = app.label,
+    AnchoredPopupOverlay(
         anchorBounds = anchorBounds,
         rootBounds = rootBounds,
+        anchoredWidth = 264.dp,
+        centeredWidth = 272.dp,
+        shape = AppPopupShape,
         onDismiss = onDismiss
     ) {
-        if (shortcuts.isNotEmpty()) {
-            shortcuts.forEach { shortcut ->
-                AppShortcutPopupRow(
-                    shortcut = shortcut,
-                    iconBitmap = shortcutIconProvider(shortcut.packageName, shortcut.shortcutId),
-                    onLaunch = { onLaunchShortcut(shortcut) },
-                    onPinToHome = { onPinShortcutToHome(shortcut) }
+        // Tier 1: Elevated compact top quick-action icon bar (matches screenshot header strip)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .background(ObsidianSurface.copy(alpha = 0.94f))
+                .padding(horizontal = 4.dp)
+        ) {
+            PopupTopActionIcon(
+                icon = AeroIcons.InfoOutlined,
+                contentDescription = "App Info",
+                tint = TextPrimary,
+                testTag = "menu_app_info",
+                modifier = Modifier.weight(1f),
+                onClick = onAppInfo
+            )
+            PopupTopActionIcon(
+                icon = AeroIcons.EditSquare,
+                contentDescription = "Rename App",
+                tint = TextPrimary,
+                testTag = "menu_rename_app",
+                modifier = Modifier.weight(1f),
+                onClick = onEditApp
+            )
+            PopupTopActionIcon(
+                icon = AeroIcons.PictureInPictureAlt,
+                contentDescription = "Floating Window",
+                tint = accent,
+                testTag = "menu_launch_floating",
+                modifier = Modifier.weight(1f),
+                onClick = onLaunchFloating
+            )
+            PopupTopActionIcon(
+                icon = AeroIcons.CreateNewFolder,
+                contentDescription = "Add to Folder",
+                tint = TextPrimary,
+                testTag = "menu_add_to_folder",
+                modifier = Modifier.weight(1f),
+                onClick = onAddToFolder
+            )
+            if (onToggleHideApp != null) {
+                PopupTopActionIcon(
+                    icon = if (isHidden) AeroIcons.Visibility else AeroIcons.VisibilityOff,
+                    contentDescription = if (isHidden) "Unhide App" else "Hide App",
+                    tint = TextPrimary,
+                    testTag = "menu_toggle_hide_app",
+                    modifier = Modifier.weight(1f),
+                    onClick = onToggleHideApp
                 )
             }
-            HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.7f))
+            PopupTopActionIcon(
+                icon = Icons.Default.Delete,
+                contentDescription = "Uninstall",
+                tint = DangerCoral,
+                testTag = "menu_uninstall",
+                modifier = Modifier.weight(1f),
+                onClick = onUninstall
+            )
         }
 
-        CompactPopupRow(
-            icon = AeroIcons.PictureInPictureAlt,
-            label = "Floating Window",
-            tint = accent,
-            testTag = "menu_launch_floating",
-            onClick = onLaunchFloating
-        )
-        CompactPopupRow(
-            icon = Icons.Default.Info,
-            label = "App Info",
-            testTag = "menu_app_info",
-            onClick = onAppInfo
-        )
-        CompactPopupRow(
-            icon = AeroIcons.CreateNewFolder,
-            label = "Add to Folder",
-            testTag = "menu_add_to_folder",
-            onClick = onAddToFolder
-        )
-        if (showAddToHome) {
-            CompactPopupRow(
-                icon = AeroIcons.AddToHomeScreen,
-                label = "Add to Home",
-                testTag = "menu_add_to_home",
-                onClick = onAddToHome
-            )
+        HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.65f))
+
+        // Tier 2: App Shortcuts list (or compact app title when app publishes no shortcuts)
+        if (shortcuts.isNotEmpty()) {
+            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                shortcuts.forEach { shortcut ->
+                    AppShortcutPopupRow(
+                        shortcut = shortcut,
+                        iconBitmap = shortcutIconProvider(shortcut.packageName, shortcut.shortcutId),
+                        onLaunch = { onLaunchShortcut(shortcut) },
+                        onPinToHome = { onPinShortcutToHome(shortcut) }
+                    )
+                }
+            }
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 11.dp)
+            ) {
+                Text(
+                    text = app.label,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.5.sp
+                    ),
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
-        if (canMovePage) {
-            CompactPopupRow(
-                icon = AeroIcons.DriveFileMove,
-                label = "Move to Page",
-                testTag = "menu_move_page",
-                onClick = onMovePage
-            )
+
+        // Optional slim footer only when Add to Home / Move to Page applies
+        if (showAddToHome || canMovePage) {
+            HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.55f))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            ) {
+                if (showAddToHome) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(onClick = onAddToHome)
+                            .testTag("menu_add_to_home")
+                    ) {
+                        Icon(
+                            imageVector = AeroIcons.AddToHomeScreen,
+                            contentDescription = "Add to Home",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Add to Home",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (canMovePage) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(onClick = onMovePage)
+                            .testTag("menu_move_page")
+                    ) {
+                        Icon(
+                            imageVector = AeroIcons.DriveFileMove,
+                            contentDescription = "Move to Page",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Move to Page",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
-        if (onToggleHideApp != null) {
-            CompactPopupRow(
-                icon = if (isHidden) AeroIcons.Visibility else AeroIcons.VisibilityOff,
-                label = if (isHidden) "Unhide App" else "Hide App",
-                testTag = "menu_toggle_hide_app",
-                onClick = onToggleHideApp
-            )
-        }
-        HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.7f))
-        CompactPopupRow(
-            icon = Icons.Default.Delete,
-            label = "Uninstall",
-            tint = DangerCoral,
-            testTag = "menu_uninstall",
-            onClick = onUninstall
-        )
     }
 }
 
@@ -688,6 +842,86 @@ fun RenameFolderDialog(
                     modifier = Modifier.testTag("rename_folder_save")
                 ) {
                     Text("Save", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun RenameAppDialog(
+    currentName: String,
+    hasCustomLabel: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+    onResetDefault: () -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
+    var name by remember(currentName) { mutableStateOf(currentName) }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(PopupGlassSurface)
+                .border(1.dp, PopupGlassBorder, RoundedCornerShape(22.dp))
+                .padding(20.dp)
+        ) {
+            Text(
+                text = "Edit App Name",
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                placeholder = { Text("App label", color = TextSecondary) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accent,
+                    unfocusedBorderColor = ObsidianBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("rename_app_input")
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (hasCustomLabel) {
+                    TextButton(
+                        onClick = onResetDefault,
+                        modifier = Modifier.testTag("rename_app_reset")
+                    ) {
+                        Text("Reset", color = DangerCoral)
+                    }
+                } else {
+                    Spacer(modifier = Modifier.width(1.dp))
+                }
+                Row {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel", color = TextSecondary)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = { onConfirm(name) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accent,
+                            contentColor = onAccent
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.testTag("rename_app_save")
+                    ) {
+                        Text("Save", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }

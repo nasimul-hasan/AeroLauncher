@@ -253,4 +253,33 @@ object AeroIcons {
             }
         }
     }
+
+    val InfoOutlined: ImageVector by lazy {
+        buildIcon("InfoOutlined") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(11f, 7f); horizontalLineTo(13f); verticalLineTo(9f); horizontalLineTo(11f); close()
+                moveTo(11f, 11f); horizontalLineTo(13f); verticalLineTo(17f); horizontalLineTo(11f); close()
+                moveTo(12f, 2f); curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f); curveTo(2f, 17.52f, 6.48f, 22f, 12f, 22f); curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f); curveTo(22f, 6.48f, 17.52f, 2f, 12f, 2f); close()
+                moveTo(12f, 20f); curveTo(7.59f, 20f, 4f, 16.41f, 4f, 12f); curveTo(4f, 7.59f, 7.59f, 4f, 12f, 4f); curveTo(16.41f, 4f, 20f, 7.59f, 20f, 12f); curveTo(20f, 16.41f, 16.41f, 20f, 12f, 20f); close()
+            }
+        }
+    }
+
+    val EditSquare: ImageVector by lazy {
+        buildIcon("EditSquare") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(19f, 19f); horizontalLineTo(5f); verticalLineTo(5f); horizontalLineTo(12f); verticalLineTo(3f); horizontalLineTo(5f); curveTo(3.89f, 3f, 3f, 3.9f, 3f, 5f); verticalLineTo(19f); curveTo(3f, 20.1f, 3.89f, 21f, 5f, 21f); horizontalLineTo(19f); curveTo(20.1f, 21f, 21f, 20.1f, 21f, 19f); verticalLineTo(12f); horizontalLineTo(19f); verticalLineTo(19f); close()
+                moveTo(14f, 3f); verticalLineTo(5f); horizontalLineTo(17.59f); lineTo(9.76f, 12.83f); lineTo(11.17f, 14.24f); lineTo(19f, 6.41f); verticalLineTo(10f); horizontalLineTo(21f); verticalLineTo(3f); horizontalLineTo(14f); close()
+            }
+        }
+    }
+
+    val DragHandle: ImageVector by lazy {
+        buildIcon("DragHandle") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(20f, 9f); horizontalLineTo(4f); verticalLineTo(11f); horizontalLineTo(20f); verticalLineTo(9f); close()
+                moveTo(4f, 15f); horizontalLineTo(20f); verticalLineTo(13f); horizontalLineTo(4f); verticalLineTo(15f); close()
+            }
+        }
+    }
 }

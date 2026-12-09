@@ -204,6 +204,7 @@ class LauncherStorage(context: Context) {
         }.getOrDefault(NotificationBadgeMode.DOT_ONLY)
         val iconPackPkg = prefs.getString(KEY_ICON_PACK_PKG, null)?.takeIf { it.isNotBlank() }
         val hiddenSet = prefs.getStringSet(KEY_HIDDEN_APPS, emptySet())?.toSet() ?: emptySet()
+        val customLabels = parseStringMapJson(prefs.getString(KEY_CUSTOM_APP_LABELS, null))
 
         return LauncherSettings(
             appDrawerEnabled = prefs.getBoolean(KEY_APP_DRAWER, false),
@@ -215,6 +216,7 @@ class LauncherStorage(context: Context) {
             swipeDownNotifications = prefs.getBoolean(KEY_SWIPE_DOWN_NOTIF, true),
             doubleTapToLock = prefs.getBoolean(KEY_DOUBLE_TAP_LOCK, true),
             hiddenApps = hiddenSet,
+            customAppLabels = customLabels,
             iconShape = iconShape,
             iconPackPackage = iconPackPkg,
             dynamicColorEnabled = prefs.getBoolean(KEY_DYNAMIC_COLOR, true),
@@ -245,6 +247,7 @@ class LauncherStorage(context: Context) {
             .putBoolean(KEY_SWIPE_DOWN_NOTIF, settings.swipeDownNotifications)
             .putBoolean(KEY_DOUBLE_TAP_LOCK, settings.doubleTapToLock)
             .putStringSet(KEY_HIDDEN_APPS, settings.hiddenApps)
+            .putString(KEY_CUSTOM_APP_LABELS, serializeStringMapJson(settings.customAppLabels))
             .putString(KEY_ICON_SHAPE, settings.iconShape.name)
             .putString(KEY_ICON_PACK_PKG, settings.iconPackPackage ?: "")
             .putBoolean(KEY_DYNAMIC_COLOR, settings.dynamicColorEnabled)
@@ -279,6 +282,7 @@ class LauncherStorage(context: Context) {
             put("swipeDownNotifications", settings.swipeDownNotifications)
             put("doubleTapToLock", settings.doubleTapToLock)
             put("hiddenApps", JSONArray(settings.hiddenApps.toList()))
+            put("customAppLabels", JSONObject(settings.customAppLabels))
             put("iconShape", settings.iconShape.name)
             put("iconPackPackage", settings.iconPackPackage ?: "")
             put("dynamicColorEnabled", settings.dynamicColorEnabled)
@@ -328,6 +332,17 @@ class LauncherStorage(context: Context) {
                 )
             }.getOrDefault(NotificationBadgeMode.DOT_ONLY)
             val iconPackPkg = sObj.optString("iconPackPackage", "").takeIf { it.isNotBlank() }
+            val customLabelsObj = sObj.optJSONObject("customAppLabels")
+            val customLabels = buildMap {
+                if (customLabelsObj != null) {
+                    val keys = customLabelsObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = customLabelsObj.optString(k).trim()
+                        if (k.isNotBlank() && v.isNotBlank()) put(k, v)
+                    }
+                }
+            }
 
             val settings = LauncherSettings(
                 appDrawerEnabled = sObj.optBoolean("appDrawerEnabled", false),
@@ -339,6 +354,7 @@ class LauncherStorage(context: Context) {
                 swipeDownNotifications = sObj.optBoolean("swipeDownNotifications", true),
                 doubleTapToLock = sObj.optBoolean("doubleTapToLock", true),
                 hiddenApps = hiddenSet,
+                customAppLabels = customLabels,
                 iconShape = iconShape,
                 iconPackPackage = iconPackPkg,
                 dynamicColorEnabled = sObj.optBoolean("dynamicColorEnabled", true),
@@ -379,6 +395,30 @@ class LauncherStorage(context: Context) {
         prefs.edit().putLong(KEY_LOCK_SCREEN_TRIGGER, System.currentTimeMillis()).apply()
     }
 
+    private fun parseStringMapJson(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optString(k).trim()
+                    if (k.isNotBlank() && v.isNotBlank()) put(k, v)
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun serializeStringMapJson(map: Map<String, String>): String {
+        if (map.isEmpty()) return ""
+        val obj = JSONObject()
+        map.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank()) obj.put(k, v)
+        }
+        return obj.toString()
+    }
+
     companion object {
         const val PREFS_NAME = "aero_launcher_prefs"
         const val CURRENT_PREFS_VERSION = 7
@@ -393,6 +433,7 @@ class LauncherStorage(context: Context) {
         const val KEY_SWIPE_DOWN_NOTIF = "swipe_down_notif"
         const val KEY_DOUBLE_TAP_LOCK = "double_tap_to_lock"
         const val KEY_HIDDEN_APPS = "hidden_apps"
+        const val KEY_CUSTOM_APP_LABELS = "custom_app_labels"
         const val KEY_ICON_SHAPE = "icon_shape"
         const val KEY_ICON_PACK_PKG = "icon_pack_package"
         const val KEY_DYNAMIC_COLOR = "dynamic_color_enabled"

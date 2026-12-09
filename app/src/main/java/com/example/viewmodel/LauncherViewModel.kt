@@ -76,6 +76,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var iconBatchJob: Job? = null
     private var backgroundWarmJob: Job? = null
     private var shortcutLoadJob: Job? = null
+    private var rawInstalledApps: List<AppEntry> = emptyList()
     private val persistMutex = Mutex()
 
     init {
@@ -107,7 +108,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val t0 = SystemClock.elapsedRealtime()
             val settings = withContext(Dispatchers.IO) { storage.loadSettings() }
-            val apps = withContext(Dispatchers.IO) { repository.loadInstalledApps() }
+            val rawApps = withContext(Dispatchers.IO) { repository.loadInstalledApps() }
+            rawInstalledApps = rawApps
+            val apps = applyCustomLabels(rawApps, settings.customAppLabels)
             val iconPacks = withContext(Dispatchers.IO) { repository.queryInstalledIconPacks() }
             val appMap = apps.associateBy { it.packageName }
             val visibleApps = apps.filterNot { it.packageName in settings.hiddenApps }
@@ -942,6 +945,45 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun renameApp(packageName: String, newLabel: String?) {
+        val curState = _uiState.value
+        val cleaned = newLabel?.trim().orEmpty()
+        val defaultLabel = rawInstalledApps.firstOrNull { it.packageName == packageName }?.label
+        val nextLabels = curState.settings.customAppLabels.toMutableMap()
+        val isReset = cleaned.isBlank() || (defaultLabel != null && cleaned == defaultLabel)
+        if (isReset) {
+            nextLabels.remove(packageName)
+        } else {
+            nextLabels[packageName] = cleaned
+        }
+        val newSettings = curState.settings.copy(customAppLabels = nextLabels)
+        persistSettingsAsync(newSettings)
+        val baseApps = rawInstalledApps.ifEmpty { curState.installedApps }
+        val updatedApps = applyCustomLabels(baseApps, nextLabels)
+        val updatedMap = updatedApps.associateBy { it.packageName }
+        val visibleApps = updatedApps.filterNot { it.packageName in newSettings.hiddenApps }
+        _uiState.update { cur ->
+            cur.copy(
+                settings = newSettings,
+                installedApps = updatedApps,
+                appMap = updatedMap,
+                t9Index = if (cur.isT9SearchOpen) T9AppIndex.build(visibleApps) else cur.t9Index,
+                statusToast = if (isReset) "App name restored" else "Renamed to \"$cleaned\""
+            )
+        }
+    }
+
+    private fun applyCustomLabels(
+        rawApps: List<AppEntry>,
+        customLabels: Map<String, String>
+    ): List<AppEntry> {
+        if (customLabels.isEmpty()) return rawApps
+        return rawApps.map { app ->
+            val custom = customLabels[app.packageName]?.trim()
+            if (!custom.isNullOrBlank()) app.copy(label = custom) else app
+        }.sortedBy { it.label.lowercase() }
+    }
+
     fun exportBackupJson(): String {
         val state = _uiState.value
         val layout = PersistedLayout(state.items, state.dockPackages, state.pageCount)
@@ -956,7 +998,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         val (layout, settings) = restored
         val state = _uiState.value
-        val visibleApps = state.installedApps.filterNot { it.packageName in settings.hiddenApps }
+        val baseApps = rawInstalledApps.ifEmpty { state.installedApps }
+        val updatedApps = applyCustomLabels(baseApps, settings.customAppLabels)
+        val updatedMap = updatedApps.associateBy { it.packageName }
+        val visibleApps = updatedApps.filterNot { it.packageName in settings.hiddenApps }
         val reconciled = GridPacker.reconcileWithInstalledApps(
             layout = layout,
             installedApps = visibleApps,
@@ -967,6 +1012,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _uiState.update {
             it.copy(
                 settings = settings,
+                installedApps = updatedApps,
+                appMap = updatedMap,
                 t9Index = if (it.isT9SearchOpen) T9AppIndex.build(visibleApps) else T9AppIndex.EMPTY,
                 items = reconciled.items,
                 dockPackages = reconciled.dockPackages,
