@@ -1,7 +1,7 @@
 package com.example.ui.components
 
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,6 +100,35 @@ private val WALLPAPER_SHADOW = Shadow(
     offset = Offset(0f, 1.5f),
     blurRadius = 1.5f
 )
+
+private val STATIC_SCALE_ONE: State<Float> = object : State<Float> {
+    override val value: Float = 1f
+}
+
+/**
+ * Zero-idle-RAM tactile press-down bounce (`1.0f -> 0.93f -> 1.0f`):
+ * At rest, returns [STATIC_SCALE_ONE] with ZERO Animatable, Channel, or LaunchedEffect coroutines.
+ * Allocates a spring Animatable ONLY while the tile is touched and releases it once settled back at 1f.
+ */
+@Composable
+private fun rememberZeroIdlePressScale(pressed: Boolean): State<Float> {
+    var active by remember { mutableStateOf(false) }
+    if (pressed && !active) {
+        active = true
+    }
+    if (!active) return STATIC_SCALE_ONE
+    val anim = remember { Animatable(1f) }
+    LaunchedEffect(pressed) {
+        anim.animateTo(
+            targetValue = if (pressed) 0.93f else 1f,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 550f)
+        )
+        if (!pressed) {
+            active = false
+        }
+    }
+    return anim.asState()
+}
 
 @Immutable
 data class TileDragCallbacks(
@@ -190,14 +220,15 @@ fun AppIconImage(
     val bitmap = bitmapOverride ?: remember(packageName, iconCacheVersion) { iconProvider(packageName) }
     val shape: Shape = iconShape.toComposeShape()
     if (bitmap != null) {
+        val isOriginal = iconShape == IconShape.SYSTEM_DEFAULT
         Image(
             bitmap = bitmap,
             contentDescription = label,
-            contentScale = ContentScale.Crop,
+            contentScale = if (isOriginal) ContentScale.Fit else ContentScale.Crop,
             filterQuality = FilterQuality.Low,
             modifier = modifier
                 .size(size)
-                .clip(shape)
+                .then(if (isOriginal) Modifier else Modifier.clip(shape))
         )
     } else {
         Box(
@@ -245,13 +276,9 @@ fun AppIconTile(
     val currentOnLongClick by rememberUpdatedState(onLongClick)
     val currentDragCallbacks by rememberUpdatedState(dragCallbacks)
 
-    // Lightweight press-bounce: ZERO idle MutableInteractionSource or collectIsPressedAsState coroutines!
+    // Zero-idle-coroutine press-bounce: 0 Animatables/coroutines at rest, crisp spring on touch!
     var pointerPressed by remember { mutableStateOf(false) }
-    val pressScaleState = animateFloatAsState(
-        targetValue = if (pointerPressed) 0.93f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 550f),
-        label = "app_press_scale"
-    )
+    val pressScaleState = rememberZeroIdlePressScale(pointerPressed)
 
     val gestureModifier = if (dragCallbacks != null) {
         Modifier
@@ -407,11 +434,7 @@ fun PinnedShortcutTile(
     val currentDragCallbacks by rememberUpdatedState(dragCallbacks)
 
     var pointerPressed by remember { mutableStateOf(false) }
-    val pressScaleState = animateFloatAsState(
-        targetValue = if (pointerPressed) 0.93f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 550f),
-        label = "shortcut_press_scale"
-    )
+    val pressScaleState = rememberZeroIdlePressScale(pointerPressed)
 
     val gestureModifier = if (dragCallbacks != null) {
         Modifier
@@ -563,11 +586,7 @@ fun CompactFolderTile(
     val currentDragCallbacks by rememberUpdatedState(dragCallbacks)
 
     var pointerPressed by remember { mutableStateOf(false) }
-    val pressScaleState = animateFloatAsState(
-        targetValue = if (pointerPressed) 0.93f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 550f),
-        label = "compact_folder_press_scale"
-    )
+    val pressScaleState = rememberZeroIdlePressScale(pointerPressed)
 
     val gestureModifier = if (dragCallbacks != null) {
         Modifier
@@ -759,11 +778,7 @@ fun LargeFolderCard(
     val currentDragCallbacks by rememberUpdatedState(dragCallbacks)
 
     var isCardPressed by remember { mutableStateOf(false) }
-    val pressScaleState = animateFloatAsState(
-        targetValue = if (isCardPressed) 0.93f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 550f),
-        label = "large_folder_press_scale"
-    )
+    val pressScaleState = rememberZeroIdlePressScale(isCardPressed)
 
     val hasOverflow = folder.appPackages.size > 9
 

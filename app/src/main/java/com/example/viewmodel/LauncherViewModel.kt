@@ -114,11 +114,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
             // Configure unified icon shape / pack / Material You monochrome pipeline off-thread
             repository.configureIconPipeline(
-                IconRenderConfig(
+                config = IconRenderConfig(
                     iconShape = settings.iconShape,
                     iconPackPackage = settings.iconPackPackage,
                     themedIconsEnabled = settings.themedIconsEnabled
-                )
+                ),
+                installedPackages = appMap.keys
             )
 
             val layout = withContext(Dispatchers.IO) {
@@ -213,12 +214,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun reloadIconsForVisualConfigChange(newSettings: LauncherSettings) {
         backgroundWarmJob?.cancel()
         viewModelScope.launch(Dispatchers.Default) {
+            val installedPkgs = _uiState.value.appMap.keys
             val changed = repository.configureIconPipeline(
-                IconRenderConfig(
+                config = IconRenderConfig(
                     iconShape = newSettings.iconShape,
                     iconPackPackage = newSettings.iconPackPackage,
                     themedIconsEnabled = newSettings.themedIconsEnabled
-                )
+                ),
+                installedPackages = installedPkgs
             )
             if (!changed) return@launch
             val state = _uiState.value
@@ -281,7 +284,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         val state = _uiState.value
         val keep = collectPackagesForPages(state.items, state.dockPackages, setOf(0))
-        repository.trimIconCache(keep)
+        val keepShortcuts = state.items
+            .filterIsInstance<DesktopItem.PinnedShortcut>()
+            .map { repository.shortcutCacheKey(it.packageName, it.shortcutId) }
+            .toSet()
+        repository.trimIconCache(keep, keepShortcuts)
     }
 
     fun lockScreenOnDoubleTap() {

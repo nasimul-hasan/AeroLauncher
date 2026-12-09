@@ -66,9 +66,12 @@ class AppRepository(private val context: Context) {
 
     /**
      * Updates active icon shape / pack / Material You themed icons off-thread, parsing `appfilter.xml`
-     * if a third-party icon pack is selected, and cleanly invalidating the icon cache if changed.
+     * filtered to installed apps if a third-party icon pack is selected, and cleanly invalidating the cache.
      */
-    suspend fun configureIconPipeline(config: IconRenderConfig): Boolean = withContext(Dispatchers.Default) {
+    suspend fun configureIconPipeline(
+        config: IconRenderConfig,
+        installedPackages: Set<String>? = null
+    ): Boolean = withContext(Dispatchers.Default) {
         val packChanged = activeConfig.iconPackPackage != config.iconPackPackage
         val configChanged = activeConfig != config
         if (!configChanged && (config.iconPackPackage == null || activeIconPack?.packageName == config.iconPackPackage)) {
@@ -76,8 +79,9 @@ class AppRepository(private val context: Context) {
         }
         activeConfig = config
         if (packChanged || (config.iconPackPackage != null && activeIconPack?.packageName != config.iconPackPackage)) {
+            val allowed = installedPackages?.takeIf { it.isNotEmpty() } ?: componentMap.keys.takeIf { it.isNotEmpty() }
             activeIconPack = config.iconPackPackage?.let { packPkg ->
-                IconPackManager.loadIconPack(context, packPkg)
+                IconPackManager.loadIconPack(context, packPkg, allowed)
             }
         }
         iconCache.clear()
@@ -318,7 +322,7 @@ class AppRepository(private val context: Context) {
                                 shape = activeConfig.iconShape,
                                 useThemedMonochrome = false
                             )
-                            shortcutIconCache[key] = bmp.asImageBitmap()
+                            putBoundedShortcutIcon(key, bmp.asImageBitmap())
                         }
                     }
                 }
@@ -417,17 +421,38 @@ class AppRepository(private val context: Context) {
         }
     }
 
-    fun trimIconCache(keepPackages: Set<String>) {
+    private fun putBoundedShortcutIcon(key: String, bitmap: ImageBitmap) {
+        if (shortcutIconCache.size >= 48 && !shortcutIconCache.containsKey(key)) {
+            val evictKey = shortcutIconCache.keys.firstOrNull()
+            if (evictKey != null) shortcutIconCache.remove(evictKey)
+        }
+        shortcutIconCache[key] = bitmap
+    }
+
+    fun trimIconCache(
+        keepPackages: Set<String>,
+        keepShortcutKeys: Set<String> = emptySet()
+    ) {
         val before = iconCache.size
-        if (before <= keepPackages.size) return
         var evicted = 0
-        for (pkg in iconCache.keys) {
-            if (pkg !in keepPackages) {
-                iconCache.remove(pkg)
-                evicted++
+        if (before > keepPackages.size) {
+            for (pkg in iconCache.keys) {
+                if (pkg !in keepPackages) {
+                    iconCache.remove(pkg)
+                    evicted++
+                }
             }
         }
-        MyBugLog.d("MEM") { "trimIconCache evicted=$evicted remaining=${iconCache.size} (was $before)" }
+        var evictedShortcuts = 0
+        for (scKey in shortcutIconCache.keys) {
+            if (scKey !in keepShortcutKeys) {
+                shortcutIconCache.remove(scKey)
+                evictedShortcuts++
+            }
+        }
+        MyBugLog.d("MEM") {
+            "trimIconCache evicted=$evicted remaining=${iconCache.size} evictedShortcuts=$evictedShortcuts"
+        }
     }
 
     fun invalidateIcon(packageName: String) {

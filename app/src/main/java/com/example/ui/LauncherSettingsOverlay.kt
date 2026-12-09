@@ -283,11 +283,34 @@ fun LauncherSettingsOverlay(
                                 .testTag("icon_shape_${shape.name.lowercase()}")
                         ) {
                             Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(28.dp)
-                                    .clip(shape.toComposeShape())
-                                    .background(if (selected) accent else TextSecondary.copy(alpha = 0.55f))
-                            )
+                                    .then(
+                                        if (shape == IconShape.SYSTEM_DEFAULT) {
+                                            Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .border(
+                                                    1.4.dp,
+                                                    if (selected) accent else TextSecondary.copy(alpha = 0.7f),
+                                                    RoundedCornerShape(8.dp)
+                                                )
+                                        } else {
+                                            Modifier
+                                                .clip(shape.toComposeShape())
+                                                .background(if (selected) accent else TextSecondary.copy(alpha = 0.55f))
+                                        }
+                                    )
+                            ) {
+                                if (shape == IconShape.SYSTEM_DEFAULT) {
+                                    Icon(
+                                        imageVector = AeroIcons.Android,
+                                        contentDescription = null,
+                                        tint = if (selected) accent else TextSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = shape.label,

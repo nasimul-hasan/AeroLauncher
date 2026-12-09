@@ -27,11 +27,11 @@ enum class FloatingMode(val label: String, val description: String) {
 }
 
 enum class IconShape(val label: String) {
+    SYSTEM_DEFAULT("Original"),
     REALME_SQUIRCLE("Realme Squircle"),
     ROUNDED_SQUARE("Rounded Square"),
     CIRCLE("Circle"),
-    TEARDROP("Teardrop"),
-    SYSTEM_DEFAULT("System Default")
+    TEARDROP("Teardrop")
 }
 
 enum class NotificationBadgeMode(val label: String) {

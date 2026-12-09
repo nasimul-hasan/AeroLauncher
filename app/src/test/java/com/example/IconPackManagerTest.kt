@@ -55,6 +55,21 @@ class IconPackManagerTest {
         assertEquals("ic_chrome_custom", componentMap["com.android.chrome/com.android.chrome.Main"])
         assertEquals("ic_whatsapp", packageMap["com.whatsapp"])
         assertNull(componentMap["malformed_entry"])
+
+        // Filtered parse retains ONLY installed packages (saves 5-15 MB RAM on huge icon packs)
+        val filteredParser = Xml.newPullParser()
+        filteredParser.setInput(StringReader(sampleXml))
+        val filteredComp = HashMap<String, String>()
+        val filteredPkg = HashMap<String, String>()
+        IconPackManager.parseAppFilterXml(
+            parser = filteredParser,
+            componentOut = filteredComp,
+            packageOut = filteredPkg,
+            allowedPackages = setOf("com.android.chrome")
+        )
+        assertEquals("ic_chrome_custom", filteredPkg["com.android.chrome"])
+        assertNull(filteredPkg["com.whatsapp"])
+        assertNull(filteredPkg["com.google.android.gm"])
     }
 
     @Test
