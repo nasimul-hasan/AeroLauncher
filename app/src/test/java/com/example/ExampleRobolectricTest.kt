@@ -200,5 +200,62 @@ class ExampleRobolectricTest {
         assertEquals("app_com.test.app1", source.itemIdOrNull)
         assertEquals(null, holder.coords)
     }
+
+    @Test
+    fun `untrusted backup json clamps extreme coordinates, lengths, and rejects oversized payloads`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storage = com.example.data.LauncherStorage(context)
+
+        val longLabel = "A".repeat(500)
+        val craftedJson = """
+            {
+              "version": 7,
+              "layout": {
+                "pageCount": 999999,
+                "dock": ["com.a", "com.b", "com.c", "com.d", "com.e", "com.f", "com.g"],
+                "items": [
+                  {"type": "app", "id": "a1", "packageName": "com.a", "page": 999999, "col": -5, "row": 99},
+                  {"type": "folder", "id": "f1", "name": "$longLabel", "isLarge": true, "page": -3, "col": 99, "row": 99, "apps": ["com.a", "com.b"]},
+                  {"type": "widget", "id": "w1", "appWidgetId": 42, "providerPackage": "com.w", "label": "$longLabel", "page": 500, "col": 4, "row": 5, "colSpan": 3, "rowSpan": 3}
+                ]
+              },
+              "settings": {
+                "handleSizeDp": "NaN",
+                "handleOpacity": 999.0,
+                "customAppLabels": {"com.a": "$longLabel"}
+              }
+            }
+        """.trimIndent()
+
+        val restored = storage.importBackupJson(craftedJson)
+        assertNotNull(restored)
+        val (layout, settings) = restored!!
+        assertEquals(com.example.data.MAX_DOCK_APPS, layout.dockPackages.size)
+        assertTrue(layout.pageCount <= com.example.data.LauncherStorage.MAX_IMPORT_PAGES)
+        val app = layout.items.filterIsInstance<DesktopItem.AppShortcut>().first()
+        assertEquals(com.example.data.LauncherStorage.MAX_IMPORT_PAGES - 1, app.page)
+        assertEquals(0, app.col)
+        assertEquals(com.example.data.GRID_ROWS - 1, app.row)
+
+        val folder = layout.items.filterIsInstance<DesktopItem.FolderItem>().first()
+        assertEquals(com.example.data.LauncherStorage.MAX_LABEL_LEN, folder.name.length)
+        assertEquals(0, folder.page)
+        assertTrue(folder.col <= com.example.data.GRID_COLUMNS - 2)
+        assertTrue(folder.row <= com.example.data.GRID_ROWS - 2)
+
+        val widget = layout.items.filterIsInstance<DesktopItem.WidgetItem>().first()
+        assertTrue(widget.col + widget.colSpan <= com.example.data.GRID_COLUMNS)
+        assertTrue(widget.row + widget.rowSpan <= com.example.data.GRID_ROWS)
+
+        assertTrue(settings.handleSizeDp.isFinite())
+        assertEquals(88f, settings.handleSizeDp, 0.01f)
+        assertEquals(0.90f, settings.handleOpacity, 0.01f)
+        assertEquals(com.example.data.LauncherStorage.MAX_LABEL_LEN, settings.customAppLabels["com.a"]!!.length)
+
+        // Oversized > 1 MiB backup string must be rejected cleanly
+        val hugePayload = "{" + " ".repeat(com.example.data.LauncherStorage.MAX_BACKUP_BYTES + 16) + "}"
+        assertEquals(null, storage.importBackupJson(hugePayload))
+    }
 }
+
 

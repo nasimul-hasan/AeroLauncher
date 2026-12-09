@@ -123,8 +123,7 @@ object FreeformLauncher {
             context.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ).orEmpty()
-        return flatSetting.contains(expectedComponent.flattenToString(), ignoreCase = true) ||
-            flatSetting.contains(expectedComponent.flattenToShortString(), ignoreCase = true)
+        return containsEnabledComponent(flatSetting, expectedComponent)
     }
 
     fun isFreeformFeatureSupported(context: Context): Boolean {
@@ -152,9 +151,17 @@ object FreeformLauncher {
             "enabled_notification_listeners"
         ).orEmpty()
         val expected = ComponentName(context, AeroNotificationListenerService::class.java)
-        return flat.contains(expected.flattenToString(), ignoreCase = true) ||
-            flat.contains(expected.flattenToShortString(), ignoreCase = true) ||
-            flat.contains(context.packageName, ignoreCase = true)
+        return containsEnabledComponent(flat, expected)
+    }
+
+    private fun containsEnabledComponent(flatList: String, expected: ComponentName): Boolean {
+        if (flatList.isBlank()) return false
+        return flatList.split(':').any { rawEntry ->
+            val parsed = ComponentName.unflattenFromString(rawEntry.trim())
+            parsed != null &&
+                parsed.packageName == expected.packageName &&
+                parsed.className == expected.className
+        }
     }
 
     fun queryPermissionStatus(context: Context): SystemPermissionStatus {

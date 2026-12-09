@@ -79,8 +79,15 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
             LauncherStorage.KEY_LOCK_DESKTOP,
             LauncherStorage.KEY_SWIPE_DOWN_NOTIF,
             LauncherStorage.KEY_DOUBLE_TAP_LOCK,
-            LauncherStorage.KEY_HIDDEN_APPS -> {
-                // Layout/desktop-only prefs never affect the in-app floating handle overlay
+            LauncherStorage.KEY_HIDDEN_APPS,
+            LauncherStorage.KEY_CUSTOM_APP_LABELS,
+            LauncherStorage.KEY_ICON_SHAPE,
+            LauncherStorage.KEY_ICON_PACK_PKG,
+            LauncherStorage.KEY_DYNAMIC_COLOR,
+            LauncherStorage.KEY_THEMED_ICONS,
+            LauncherStorage.KEY_NOTIF_BADGES_ENABLED,
+            LauncherStorage.KEY_NOTIF_BADGE_MODE -> {
+                // Layout/desktop/visual-only prefs never affect the in-app floating handle overlay
                 return@OnSharedPreferenceChangeListener
             }
             LauncherStorage.KEY_PREVIEW_TAP_TRIGGER -> {

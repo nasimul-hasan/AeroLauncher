@@ -49,38 +49,50 @@ class LauncherStorage(context: Context) {
     }
 
     fun deserializeLayoutJson(raw: String): PersistedLayout {
+        require(raw.length <= MAX_BACKUP_BYTES) { "Layout JSON exceeds maximum safe size" }
         val root = JSONObject(raw)
         val dockArray = root.optJSONArray("dock") ?: JSONArray()
         val dockList = buildList {
-            for (i in 0 until dockArray.length()) {
-                val pkg = dockArray.optString(i)
+            val dockLimit = minOf(dockArray.length(), MAX_DOCK_APPS)
+            for (i in 0 until dockLimit) {
+                val pkg = dockArray.optString(i).trim().take(MAX_IDENTIFIER_LEN)
                 if (pkg.isNotBlank()) add(pkg)
             }
         }
         val itemsArray = root.optJSONArray("items") ?: JSONArray()
+        val itemsLimit = minOf(itemsArray.length(), MAX_IMPORT_ITEMS)
         val itemsList = buildList<DesktopItem> {
-            for (i in 0 until itemsArray.length()) {
+            for (i in 0 until itemsLimit) {
                 val obj = itemsArray.optJSONObject(i) ?: continue
                 val type = obj.optString("type")
-                val id = obj.optString("id")
-                val page = obj.optInt("page", 0)
-                val col = obj.optInt("col", 0)
-                val row = obj.optInt("row", 0)
+                val id = obj.optString("id").trim().take(MAX_IDENTIFIER_LEN)
+                val page = obj.optInt("page", 0).coerceIn(0, MAX_IMPORT_PAGES - 1)
+                val col = obj.optInt("col", 0).coerceIn(0, GRID_COLUMNS - 1)
+                val row = obj.optInt("row", 0).coerceIn(0, GRID_ROWS - 1)
                 when (type) {
                     "app" -> {
-                        val pkg = obj.optString("packageName")
+                        val pkg = obj.optString("packageName").trim().take(MAX_IDENTIFIER_LEN)
                         if (pkg.isNotBlank()) {
-                            add(DesktopItem.AppShortcut(id, pkg, page, col, row))
+                            add(
+                                DesktopItem.AppShortcut(
+                                    id = id.ifBlank { "app_${pkg}_$i" },
+                                    packageName = pkg,
+                                    page = page,
+                                    col = col,
+                                    row = row
+                                )
+                            )
                         }
                     }
                     "pinned_shortcut" -> {
-                        val pkg = obj.optString("packageName")
-                        val shortcutId = obj.optString("shortcutId")
-                        val label = obj.optString("label", "Shortcut")
+                        val pkg = obj.optString("packageName").trim().take(MAX_IDENTIFIER_LEN)
+                        val shortcutId = obj.optString("shortcutId").trim().take(MAX_IDENTIFIER_LEN)
+                        val label = obj.optString("label", "Shortcut").trim().take(MAX_LABEL_LEN)
+                            .ifBlank { "Shortcut" }
                         if (pkg.isNotBlank() && shortcutId.isNotBlank()) {
                             add(
                                 DesktopItem.PinnedShortcut(
-                                    id = id.ifBlank { "pin_${pkg}_$shortcutId" },
+                                    id = id.ifBlank { "pin_${pkg}_$shortcutId" }.take(MAX_IDENTIFIER_LEN),
                                     packageName = pkg,
                                     shortcutId = shortcutId,
                                     label = label,
@@ -92,23 +104,40 @@ class LauncherStorage(context: Context) {
                         }
                     }
                     "folder" -> {
-                        val name = obj.optString("name", "Folder")
+                        val name = obj.optString("name", "Folder").trim().take(MAX_LABEL_LEN)
+                            .ifBlank { "Folder" }
                         val isLarge = obj.optBoolean("isLarge", false)
                         val appsJson = obj.optJSONArray("apps") ?: JSONArray()
+                        val appsLimit = minOf(appsJson.length(), MAX_APPS_PER_FOLDER)
                         val apps = buildList {
-                            for (j in 0 until appsJson.length()) {
-                                val p = appsJson.optString(j)
+                            for (j in 0 until appsLimit) {
+                                val p = appsJson.optString(j).trim().take(MAX_IDENTIFIER_LEN)
                                 if (p.isNotBlank()) add(p)
                             }
                         }
-                        add(DesktopItem.FolderItem(id, name, apps, isLarge, page, col, row))
+                        val safeCol = if (isLarge) col.coerceIn(0, GRID_COLUMNS - 2) else col
+                        val safeRow = if (isLarge) row.coerceIn(0, GRID_ROWS - 2) else row
+                        add(
+                            DesktopItem.FolderItem(
+                                id = id.ifBlank { "folder_$i" },
+                                name = name,
+                                appPackages = apps,
+                                isLarge = isLarge,
+                                page = page,
+                                col = safeCol,
+                                row = safeRow
+                            )
+                        )
                     }
                     "widget" -> {
                         val appWidgetId = obj.optInt("appWidgetId", -1)
-                        val providerPackage = obj.optString("providerPackage", "")
-                        val label = obj.optString("label", "Widget")
+                        val providerPackage = obj.optString("providerPackage", "").trim().take(MAX_IDENTIFIER_LEN)
+                        val label = obj.optString("label", "Widget").trim().take(MAX_LABEL_LEN)
+                            .ifBlank { "Widget" }
                         val colSpan = obj.optInt("colSpan", 2).coerceIn(1, GRID_COLUMNS)
                         val rowSpan = obj.optInt("rowSpan", 2).coerceIn(1, GRID_ROWS)
+                        val safeCol = col.coerceIn(0, GRID_COLUMNS - colSpan)
+                        val safeRow = row.coerceIn(0, GRID_ROWS - rowSpan)
                         if (appWidgetId != -1) {
                             add(
                                 DesktopItem.WidgetItem(
@@ -117,8 +146,8 @@ class LauncherStorage(context: Context) {
                                     providerPackage = providerPackage,
                                     label = label,
                                     page = page,
-                                    col = col,
-                                    row = row,
+                                    col = safeCol,
+                                    row = safeRow,
                                     colSpan = colSpan,
                                     rowSpan = rowSpan
                                 )
@@ -128,8 +157,9 @@ class LauncherStorage(context: Context) {
                 }
             }
         }
-        val pageCount = root.optInt("pageCount", GridPacker.computePageCount(itemsList))
-        return PersistedLayout(items = itemsList, dockPackages = dockList, pageCount = maxOf(1, pageCount))
+        val minPages = maxOf(1, GridPacker.computePageCount(itemsList))
+        val pageCount = root.optInt("pageCount", minPages).coerceIn(minPages, MAX_IMPORT_PAGES)
+        return PersistedLayout(items = itemsList, dockPackages = dockList, pageCount = pageCount)
     }
 
     fun serializeLayoutJson(layout: PersistedLayout): String {
@@ -305,15 +335,17 @@ class LauncherStorage(context: Context) {
     }
 
     fun importBackupJson(rawJson: String): Pair<PersistedLayout, LauncherSettings>? {
+        if (rawJson.length > MAX_BACKUP_BYTES) return null
         return runCatching {
             val root = JSONObject(rawJson)
             val layoutObj = root.getJSONObject("layout")
             val layout = deserializeLayoutJson(layoutObj.toString())
             val sObj = root.optJSONObject("settings") ?: JSONObject()
             val hiddenArr = sObj.optJSONArray("hiddenApps") ?: JSONArray()
+            val hiddenLimit = minOf(hiddenArr.length(), MAX_IMPORT_ITEMS)
             val hiddenSet = buildSet {
-                for (i in 0 until hiddenArr.length()) {
-                    val pkg = hiddenArr.optString(i)
+                for (i in 0 until hiddenLimit) {
+                    val pkg = hiddenArr.optString(i).trim().take(MAX_IDENTIFIER_LEN)
                     if (pkg.isNotBlank()) add(pkg)
                 }
             }
@@ -331,15 +363,22 @@ class LauncherStorage(context: Context) {
                     sObj.optString("notificationBadgeMode", NotificationBadgeMode.DOT_ONLY.name)
                 )
             }.getOrDefault(NotificationBadgeMode.DOT_ONLY)
-            val iconPackPkg = sObj.optString("iconPackPackage", "").takeIf { it.isNotBlank() }
+            val iconPackPkg = sObj.optString("iconPackPackage", "")
+                .trim()
+                .take(MAX_IDENTIFIER_LEN)
+                .takeIf { it.isNotBlank() }
             val customLabelsObj = sObj.optJSONObject("customAppLabels")
             val customLabels = buildMap {
                 if (customLabelsObj != null) {
                     val keys = customLabelsObj.keys()
-                    while (keys.hasNext()) {
-                        val k = keys.next()
-                        val v = customLabelsObj.optString(k).trim()
-                        if (k.isNotBlank() && v.isNotBlank()) put(k, v)
+                    var count = 0
+                    while (keys.hasNext() && count < MAX_IMPORT_ITEMS) {
+                        val k = keys.next().trim().take(MAX_IDENTIFIER_LEN)
+                        val v = customLabelsObj.optString(k).trim().take(MAX_LABEL_LEN)
+                        if (k.isNotBlank() && v.isNotBlank()) {
+                            put(k, v)
+                            count++
+                        }
                     }
                 }
             }
@@ -364,18 +403,22 @@ class LauncherStorage(context: Context) {
                 floatingHandleEnabled = sObj.optBoolean("floatingHandleEnabled", true),
                 invisibleHandle = sObj.optBoolean("invisibleHandle", true),
                 handlePosition = pos,
-                handleSizeDp = sObj.optDouble("handleSizeDp", 88.0).toFloat().coerceIn(56f, 160f),
-                handleOpacity = sObj.optDouble("handleOpacity", 0.35).toFloat().coerceIn(0.05f, 0.90f),
+                handleSizeDp = safeBoundedFloat(sObj.optDouble("handleSizeDp", 88.0), 88f, 56f, 160f),
+                handleOpacity = safeBoundedFloat(sObj.optDouble("handleOpacity", 0.35), 0.35f, 0.05f, 0.90f),
                 floatingMode = mode,
                 fastDirectRecents = sObj.optBoolean("fastDirectRecents", true),
                 recentsDelayMs = sObj.optInt("recentsDelayMs", 280).coerceIn(160, 850),
-                fallbackTapXPercent = sObj.optDouble("fallbackTapXPercent", 0.73).toFloat().coerceIn(0.10f, 0.95f),
-                fallbackTapYPercent = sObj.optDouble("fallbackTapYPercent", 0.14).toFloat().coerceIn(0.05f, 0.65f)
+                fallbackTapXPercent = safeBoundedFloat(sObj.optDouble("fallbackTapXPercent", 0.73), 0.73f, 0.10f, 0.95f),
+                fallbackTapYPercent = safeBoundedFloat(sObj.optDouble("fallbackTapYPercent", 0.14), 0.14f, 0.05f, 0.65f)
             )
             saveLayout(layout)
             saveSettings(settings)
             layout to settings
         }.getOrNull()
+    }
+
+    private fun safeBoundedFloat(raw: Double, fallback: Float, min: Float, max: Float): Float {
+        return if (raw.isFinite()) raw.toFloat().coerceIn(min, max) else fallback
     }
 
     fun triggerPreviewTapDot() {
@@ -420,6 +463,12 @@ class LauncherStorage(context: Context) {
     }
 
     companion object {
+        const val MAX_BACKUP_BYTES = 1_048_576 // 1 MiB safe ceiling for external JSON backups
+        const val MAX_IMPORT_PAGES = 25
+        const val MAX_IMPORT_ITEMS = 500
+        const val MAX_APPS_PER_FOLDER = 100
+        const val MAX_LABEL_LEN = 64
+        const val MAX_IDENTIFIER_LEN = 256
         const val PREFS_NAME = "aero_launcher_prefs"
         const val CURRENT_PREFS_VERSION = 7
         const val KEY_PREFS_VERSION = "prefs_version"

@@ -10,6 +10,7 @@
 -keep public class com.example.MainActivity { *; }
 -keep public class com.example.AeroLauncherApp { *; }
 -keep public class com.example.service.FloatingWindowAccessibilityService { *; }
+-keep public class com.example.service.AeroNotificationListenerService { *; }
 -keep public class com.example.viewmodel.LauncherViewModel {
     public <init>(android.app.Application);
 }

@@ -77,13 +77,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.rememberCoroutineScope
 import com.example.data.AppEntry
 import com.example.data.FloatingMode
 import com.example.data.HandlePosition
 import com.example.data.IconPackInfo
 import com.example.data.IconShape
 import com.example.data.LauncherSettings
+import com.example.data.LauncherStorage
 import com.example.data.NotificationBadgeMode
 import com.example.data.SystemPermissionStatus
 import com.example.ui.components.AppIconImage
@@ -99,6 +102,10 @@ import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.IconShapeGeometry.toComposeShape
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 @Composable
@@ -149,16 +156,28 @@ fun LauncherSettingsOverlay(
     var showFreeformDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showHiddenAppsDialog by remember { mutableStateOf(false) }
+    val ioScope = rememberCoroutineScope()
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                val json = onExportBackupJson()
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(json.toByteArray(Charsets.UTF_8))
+            val json = onExportBackupJson()
+            ioScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(json.toByteArray(Charsets.UTF_8))
+                            out.flush()
+                            true
+                        } ?: false
+                    }.getOrDefault(false)
                 }
+                Toast.makeText(
+                    context,
+                    if (ok) "Backup exported successfully" else "Failed to export backup",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }
@@ -167,12 +186,24 @@ fun LauncherSettingsOverlay(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                val json = context.contentResolver.openInputStream(uri)
-                    ?.bufferedReader(Charsets.UTF_8)
-                    ?.use { it.readText() }
-                if (!json.isNullOrBlank()) {
-                    onImportBackupJson(json)
+            ioScope.launch {
+                val readResult = withContext(Dispatchers.IO) {
+                    readBoundedUtf8Text(context, uri, LauncherStorage.MAX_BACKUP_BYTES)
+                }
+                when (readResult) {
+                    is BoundedReadResult.Success -> {
+                        if (readResult.text.isNotBlank()) {
+                            onImportBackupJson(readResult.text)
+                        } else {
+                            Toast.makeText(context, "Backup file is empty", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    BoundedReadResult.TooLarge -> {
+                        Toast.makeText(context, "Backup file is too large (max 1 MB)", Toast.LENGTH_SHORT).show()
+                    }
+                    BoundedReadResult.Failed -> {
+                        Toast.makeText(context, "Could not read backup file", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         }
@@ -1669,3 +1700,36 @@ private fun SettingsToggleRow(
         )
     }
 }
+
+private sealed interface BoundedReadResult {
+    data class Success(val text: String) : BoundedReadResult
+    data object TooLarge : BoundedReadResult
+    data object Failed : BoundedReadResult
+}
+
+private fun readBoundedUtf8Text(
+    context: android.content.Context,
+    uri: android.net.Uri,
+    maxBytes: Int
+): BoundedReadResult {
+    return runCatching {
+        val stream = context.contentResolver.openInputStream(uri)
+            ?: return@runCatching BoundedReadResult.Failed
+        stream.use { input ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) {
+                    return@runCatching BoundedReadResult.TooLarge
+                }
+                out.write(buffer, 0, read)
+            }
+            BoundedReadResult.Success(out.toString(Charsets.UTF_8.name()))
+        }
+    }.getOrDefault(BoundedReadResult.Failed)
+}
+
