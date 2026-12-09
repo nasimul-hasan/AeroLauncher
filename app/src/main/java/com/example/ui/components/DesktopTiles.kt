@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -80,6 +79,19 @@ val HOME_LABEL_HEIGHT = 15.dp
 val HOME_TILE_VISUAL_HEIGHT = HOME_ICON_SIZE + HOME_LABEL_GAP + HOME_LABEL_HEIGHT
 private val DRAG_START_THRESHOLD = 12.dp
 
+// Hoisted static shapes & shadow to avoid per-item heap allocations during HorizontalPager swipes
+private val HOME_ICON_SHAPE = RoundedCornerShape(HOME_ICON_CORNER)
+private val MERGE_RING_SHAPE = RoundedCornerShape(HOME_ICON_CORNER + 4.dp)
+private val COMPACT_MINI_SHAPE = RoundedCornerShape(3.5.dp)
+private val OVERFLOW_SUB_SHAPE = RoundedCornerShape(4.dp)
+private val LARGE_FOLDER_SHAPE = RoundedCornerShape(24.dp)
+private val LARGE_FOLDER_SLOT_SHAPE = RoundedCornerShape(10.dp)
+private val WALLPAPER_SHADOW = Shadow(
+    color = LabelShadowColor,
+    offset = Offset(0f, 1.5f),
+    blurRadius = 3.5f
+)
+
 @Immutable
 data class TileDragCallbacks(
     val onPressHoldChange: (Boolean) -> Unit = {},
@@ -92,14 +104,12 @@ data class TileDragCallbacks(
 
 @Composable
 fun wallpaperTextStyle(base: TextStyle): TextStyle {
-    return base.copy(
-        color = TextPrimary,
-        shadow = Shadow(
-            color = LabelShadowColor,
-            offset = Offset(0f, 1.5f),
-            blurRadius = 3.5f
+    return remember(base) {
+        base.copy(
+            color = TextPrimary,
+            shadow = WALLPAPER_SHADOW
         )
-    )
+    }
 }
 
 @Composable
@@ -113,7 +123,13 @@ fun AppIconImage(
     modifier: Modifier = Modifier
 ) {
     val bitmap = remember(packageName, iconCacheVersion) { iconProvider(packageName) }
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = when (cornerRadius) {
+        HOME_ICON_CORNER -> HOME_ICON_SHAPE
+        3.5.dp -> COMPACT_MINI_SHAPE
+        4.dp -> OVERFLOW_SUB_SHAPE
+        10.dp -> LARGE_FOLDER_SLOT_SHAPE
+        else -> remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    }
     if (bitmap != null) {
         Image(
             bitmap = bitmap,
@@ -213,7 +229,7 @@ fun AppIconTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = if (showLabel) Arrangement.Top else Arrangement.Center,
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(HOME_ICON_SHAPE)
             .then(gestureModifier)
             .padding(horizontal = 2.dp)
             .testTag("app_tile_${app.packageName}")
@@ -223,11 +239,10 @@ fun AppIconTile(
         }
         Box(contentAlignment = Alignment.Center) {
             if (showFolderMergeRing) {
-                val ringShape = RoundedCornerShape(HOME_ICON_CORNER + 4.dp)
                 Box(
                     modifier = Modifier
                         .size(iconSize + 10.dp)
-                        .clip(ringShape)
+                        .clip(MERGE_RING_SHAPE)
                         .background(
                             if (isMergeRingReady) FolderGlassSurface
                             else Color(0x45FFFFFF)
@@ -235,7 +250,7 @@ fun AppIconTile(
                         .border(
                             width = if (isMergeRingReady) 1.8.dp else 1.2.dp,
                             color = if (isMergeRingReady) SkyAccent else Color(0xAAFFFFFF),
-                            shape = ringShape
+                            shape = MERGE_RING_SHAPE
                         )
                 )
             }
@@ -339,12 +354,11 @@ fun CompactFolderTile(
         )
     }
 
-    val shape = RoundedCornerShape(HOME_ICON_CORNER)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top,
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(HOME_ICON_SHAPE)
             .then(gestureModifier)
             .padding(horizontal = 2.dp)
             .testTag("compact_folder_${folder.id}")
@@ -355,11 +369,11 @@ fun CompactFolderTile(
         Box(
             modifier = Modifier
                 .size(HOME_ICON_SIZE)
-                .clip(shape)
+                .clip(HOME_ICON_SHAPE)
                 .background(FolderGlassSurface)
                 .then(
                     if (isDropTargetHighlighted) {
-                        Modifier.border(1.8.dp, SkyAccent, shape)
+                        Modifier.border(1.8.dp, SkyAccent, HOME_ICON_SHAPE)
                     } else {
                         Modifier
                     }
@@ -463,13 +477,22 @@ fun LargeFolderCard(
     val currentOnLaunchApp by rememberUpdatedState(onLaunchApp)
     val currentDragCallbacks by rememberUpdatedState(dragCallbacks)
 
-    val shape = RoundedCornerShape(24.dp)
     val hasOverflow = folder.appPackages.size > 9
 
     val horizontalInset = ((cellWidth - HOME_ICON_SIZE) / 2f).coerceIn(4.dp, 12.dp)
     val maxAllowedCardHeight = (cellHeight * 2 - topInset - HOME_LABEL_GAP - HOME_LABEL_HEIGHT)
         .coerceAtLeast(110.dp)
     val alignedCardHeight = (cellHeight + HOME_ICON_SIZE).coerceAtMost(maxAllowedCardHeight)
+
+    // Mathematical 3x3 slot sizing: eliminates ALL 13 nested BoxWithConstraints SubcomposeLayouts!
+    val cardWidth = (cellWidth * 2 - horizontalInset * 2).coerceAtLeast(100.dp)
+    val slotIconSize = min(
+        (cardWidth - 32.dp) / 3f,
+        (alignedCardHeight - 32.dp) / 3f
+    ).coerceAtLeast(20.dp)
+    val slotCorner = (slotIconSize * 0.24f).coerceIn(8.dp, 12.dp)
+    val slotShape = remember(slotCorner) { RoundedCornerShape(slotCorner) }
+    val overflowSubSize = ((slotIconSize - 8.dp) / 2f).coerceAtLeast(8.dp)
 
     fun handleCardTap(localPos: Offset) {
         val boxCoords = boxHolder.coords
@@ -578,11 +601,11 @@ fun LargeFolderCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(alignedCardHeight)
-                .clip(shape)
+                .clip(LARGE_FOLDER_SHAPE)
                 .background(FolderGlassSurface)
                 .then(
                     if (isDropTargetHighlighted) {
-                        Modifier.border(1.8.dp, SkyAccent, shape)
+                        Modifier.border(1.8.dp, SkyAccent, LARGE_FOLDER_SHAPE)
                     } else {
                         Modifier
                     }
@@ -603,21 +626,19 @@ fun LargeFolderCard(
                     ) {
                         for (c in 0 until 3) {
                             val idx = r * 3 + c
-                            BoxWithConstraints(
+                            Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxSize()
                             ) {
-                                val slotIconSize = min(maxWidth, maxHeight)
                                 when {
                                     idx == 8 && hasOverflow -> {
                                         val overflowApps = folder.appPackages.drop(8).take(4)
-                                        val miniCorner = (slotIconSize * 0.24f).coerceIn(8.dp, 12.dp)
                                         Box(
                                             modifier = Modifier
                                                 .size(slotIconSize)
-                                                .clip(RoundedCornerShape(miniCorner))
+                                                .clip(slotShape)
                                                 .background(Color(0x2EFFFFFF))
                                                 .padding(3.dp)
                                                 .testTag("large_folder_more_${folder.id}")
@@ -635,19 +656,18 @@ fun LargeFolderCard(
                                                     ) {
                                                         for (mc in 0 until 2) {
                                                             val subPkg = overflowApps.getOrNull(mr * 2 + mc)
-                                                            BoxWithConstraints(
+                                                            Box(
                                                                 contentAlignment = Alignment.Center,
                                                                 modifier = Modifier
                                                                     .weight(1f)
                                                                     .fillMaxSize()
                                                             ) {
                                                                 if (subPkg != null) {
-                                                                    val subSize = min(maxWidth, maxHeight)
                                                                     AppIconImage(
                                                                         packageName = subPkg,
                                                                         label = appMap[subPkg]?.label ?: subPkg,
                                                                         iconProvider = iconProvider,
-                                                                        size = subSize,
+                                                                        size = overflowSubSize,
                                                                         cornerRadius = 4.dp,
                                                                         iconCacheVersion = iconCacheVersion
                                                                     )
@@ -663,23 +683,15 @@ fun LargeFolderCard(
                                     idx < folder.appPackages.size -> {
                                         val pkg = folder.appPackages[idx]
                                         val appLabel = appMap[pkg]?.label ?: pkg
-                                        val iconCorner = (slotIconSize * 0.24f).coerceIn(8.dp, 12.dp)
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(slotIconSize)
-                                                .clip(RoundedCornerShape(iconCorner))
-                                                .testTag("large_folder_app_${folder.id}_$idx")
-                                        ) {
-                                            AppIconImage(
-                                                packageName = pkg,
-                                                label = appLabel,
-                                                iconProvider = iconProvider,
-                                                size = slotIconSize,
-                                                cornerRadius = iconCorner,
-                                                iconCacheVersion = iconCacheVersion
-                                            )
-                                        }
+                                        AppIconImage(
+                                            packageName = pkg,
+                                            label = appLabel,
+                                            iconProvider = iconProvider,
+                                            size = slotIconSize,
+                                            cornerRadius = slotCorner,
+                                            iconCacheVersion = iconCacheVersion,
+                                            modifier = Modifier.testTag("large_folder_app_${folder.id}_$idx")
+                                        )
                                     }
 
                                     else -> {

@@ -87,21 +87,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
             // Pre-warm Page 0 + Dock icons off the main thread BEFORE showing the desktop so
             // the very first frame renders at full 60/120fps with zero synchronous PackageManager jank!
-            val priorityPackages = buildSet {
-                addAll(layout.dockPackages)
-                layout.items.filter { it.page == 0 }.forEach { item ->
-                    when (item) {
-                        is DesktopItem.AppShortcut -> add(item.packageName)
-                        is DesktopItem.FolderItem -> addAll(item.appPackages.take(12))
-                        is DesktopItem.WidgetItem -> Unit
-                    }
-                }
-            }
+            val priorityPackages = collectPackagesForPages(layout.items, layout.dockPackages, setOf(0))
             repository.preloadIcons(priorityPackages)
 
             val perms = FreeformLauncher.queryPermissionStatus(appContext)
             MyBugLog.d("VM") {
-                "refreshAll ready in ${SystemClock.elapsedRealtime() - t0}ms apps=${apps.size} items=${layout.items.size} pages=${layout.pageCount} priorityIcons=${priorityPackages.size}"
+                "refreshAll ready in ${SystemClock.elapsedRealtime() - t0}ms apps=${apps.size} items=${layout.items.size} pages=${layout.pageCount} priorityIcons=${priorityPackages.size} cached=${repository.cachedIconCount()}"
             }
 
             _uiState.update { current ->
@@ -118,15 +109,83 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 )
             }
 
-            // Pre-warm all remaining app icons in the background so swiping to Page 2/3/Drawer is instant!
+            // Pre-warm ONLY Page 1 + Page 2 in the background (instead of decoding all 120+ icons
+            // upfront) to keep PSS/GPU RAM lean while keeping neighbor page swipes instant!
             launch(Dispatchers.Default) {
-                val remaining = apps.map { it.packageName }.filterNot { it in priorityPackages }
-                if (remaining.isNotEmpty()) {
+                val neighborPackages = collectPackagesForPages(layout.items, emptyList(), setOf(1, 2))
+                    .filterNot { it in priorityPackages }
+                if (neighborPackages.isNotEmpty()) {
                     val t1 = SystemClock.elapsedRealtime()
-                    repository.preloadIcons(remaining)
-                    MyBugLog.d("VM") { "preloadIcons remaining=${remaining.size} done in ${SystemClock.elapsedRealtime() - t1}ms" }
-                    _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
+                    val loaded = repository.preloadIcons(neighborPackages)
+                    MyBugLog.d("VM") {
+                        "preloadIcons neighbors=$loaded done in ${SystemClock.elapsedRealtime() - t1}ms cached=${repository.cachedIconCount()}"
+                    }
+                    if (loaded > 0) {
+                        _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
+                    }
                 }
+            }
+        }
+    }
+
+    private fun collectPackagesForPages(
+        items: List<DesktopItem>,
+        dockPackages: List<String>,
+        pages: Set<Int>
+    ): Set<String> = buildSet {
+        addAll(dockPackages)
+        items.forEach { item ->
+            if (item.page in pages) {
+                when (item) {
+                    is DesktopItem.AppShortcut -> add(item.packageName)
+                    is DesktopItem.FolderItem -> addAll(item.appPackages.take(12))
+                    is DesktopItem.WidgetItem -> Unit
+                }
+            }
+        }
+    }
+
+    /**
+     * Lazily pre-warms icons for adjacent pages (pageIndex - 1 .. pageIndex + 2) off the UI thread
+     * whenever the user switches pages, keeping RAM bounded and swipes stutter-free.
+     */
+    fun preloadAroundPage(pageIndex: Int) {
+        val state = _uiState.value
+        val targetPages = setOf(
+            (pageIndex - 1).coerceAtLeast(0),
+            pageIndex,
+            pageIndex + 1,
+            pageIndex + 2
+        )
+        val packages = collectPackagesForPages(state.items, emptyList(), targetPages)
+        if (packages.isEmpty()) return
+        viewModelScope.launch(Dispatchers.Default) {
+            val loaded = repository.preloadIcons(packages)
+            if (loaded > 0) {
+                _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
+            }
+        }
+    }
+
+    /**
+     * Releases off-screen icon bitmaps under memory pressure while keeping Page 0 + Dock warm.
+     */
+    fun onTrimMemory(level: Int) {
+        val state = _uiState.value
+        val keep = collectPackagesForPages(state.items, state.dockPackages, setOf(0))
+        repository.trimIconCache(keep)
+        MyBugLog.d("MEM") { "ViewModel.onTrimMemory level=$level kept=${keep.size} cached=${repository.cachedIconCount()}" }
+    }
+
+    fun lockScreenOnDoubleTap() {
+        val state = _uiState.value
+        if (!state.settings.doubleTapToLock) return
+        if (FreeformLauncher.isAccessibilityServiceEnabled(appContext)) {
+            MyBugLog.d("GESTURE") { "Double-tap empty space -> triggerLockScreen()" }
+            storage.triggerLockScreen()
+        } else {
+            _uiState.update {
+                it.copy(statusToast = "Enable AeroLauncher Accessibility Service in Settings for double-tap lock")
             }
         }
     }
@@ -154,11 +213,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun getAppIcon(packageName: String): ImageBitmap? = repository.getAppIcon(packageName)
 
-    fun launchApp(packageName: String) {
+    fun launchApp(packageName: String, sourceBounds: android.graphics.Rect? = null) {
         if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen) {
             _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false) }
         }
-        repository.launchApp(packageName)
+        repository.launchApp(packageName, sourceBounds)
     }
 
     fun launchAppFloating(packageName: String) {

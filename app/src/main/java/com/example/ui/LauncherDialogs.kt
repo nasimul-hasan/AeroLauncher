@@ -48,8 +48,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -77,22 +79,49 @@ private fun DarkRoundedPopupCard(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    var isClosing by remember { mutableStateOf(false) }
+    val requestDismiss = remember(onDismiss) {
+        {
+            if (!isClosing) isClosing = true
+        }
+    }
+    androidx.activity.compose.BackHandler(onBack = requestDismiss)
+
+    val springProgressState = rememberSpringProgress(
+        targetValue = if (isClosing) 0f else 1f,
+        initialValue = 0f,
+        stiffnessOmega = if (isClosing) 40f else 32f,
+        onSettled = { settled ->
+            if (isClosing && settled <= 0.01f) {
+                onDismiss()
+            }
+        }
+    )
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x88000000))
+            .drawBehind {
+                drawRect(Color.Black.copy(alpha = 0.53f * springProgressState.value))
+            }
             .clickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null,
-                onClick = onDismiss
+                onClick = requestDismiss
             )
             .padding(horizontal = 24.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    val p = springProgressState.value
+                    val s = 0.93f + 0.07f * p
+                    scaleX = s
+                    scaleY = s
+                    alpha = p
+                }
                 .clip(RoundedCornerShape(22.dp))
                 .background(PopupGlassSurface)
                 .border(1.dp, PopupGlassBorder, RoundedCornerShape(22.dp))

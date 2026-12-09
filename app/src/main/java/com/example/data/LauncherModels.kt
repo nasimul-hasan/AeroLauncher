@@ -91,6 +91,7 @@ data class LauncherSettings(
     val showHomeLabels: Boolean = true,
     val lockDesktop: Boolean = false,
     val swipeDownNotifications: Boolean = true,
+    val doubleTapToLock: Boolean = true,
     val hiddenApps: Set<String> = emptySet(),
     val floatingHandleEnabled: Boolean = true,
     val invisibleHandle: Boolean = true,

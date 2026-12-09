@@ -68,6 +68,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -118,7 +119,24 @@ fun LauncherSettingsOverlay(
     onCreateFolder: () -> Unit,
     onResetLayout: () -> Unit
 ) {
-    BackHandler(onBack = onDismiss)
+    var isClosing by remember { mutableStateOf(false) }
+    val requestDismiss = remember(onDismiss) {
+        {
+            if (!isClosing) isClosing = true
+        }
+    }
+    BackHandler(onBack = requestDismiss)
+
+    val springProgressState = rememberSpringProgress(
+        targetValue = if (isClosing) 0f else 1f,
+        initialValue = 0f,
+        stiffnessOmega = if (isClosing) 36f else 28f,
+        onSettled = { settled ->
+            if (isClosing && settled <= 0.01f) {
+                onDismiss()
+            }
+        }
+    )
 
     val context = LocalContext.current
     var showFreeformDialog by remember { mutableStateOf(false) }
@@ -156,6 +174,14 @@ fun LauncherSettingsOverlay(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                val p = springProgressState.value
+                alpha = p
+                translationY = (1f - p) * 44f
+                val s = 0.98f + 0.02f * p
+                scaleX = s
+                scaleY = s
+            }
             .background(ObsidianBg)
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -170,7 +196,7 @@ fun LauncherSettingsOverlay(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
-                    onClick = onDismiss,
+                    onClick = requestDismiss,
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("settings_back_button")
@@ -285,6 +311,20 @@ fun LauncherSettingsOverlay(
                     testTag = "switch_swipe_down_notifications",
                     onCheckedChange = { enabled ->
                         onUpdateSettings { it.copy(swipeDownNotifications = enabled) }
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SettingsToggleRow(
+                    title = "Double-Tap Empty Space to Lock Screen",
+                    subtitle = if (permissionStatus.isAccessibilityEnabled) {
+                        "Double-tap any empty spot on Home to sleep/lock instantly"
+                    } else {
+                        "Requires AeroLauncher Accessibility Service (enable below)"
+                    },
+                    checked = settings.doubleTapToLock,
+                    testTag = "switch_double_tap_lock",
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(doubleTapToLock = enabled) }
                     }
                 )
                 Spacer(modifier = Modifier.height(8.dp))

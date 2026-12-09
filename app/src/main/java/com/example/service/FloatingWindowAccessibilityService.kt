@@ -77,6 +77,14 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
                     mainHandler.post { triggerNativeFloatAfterHomeLaunch(targetPkg) }
                 }
             }
+            LauncherStorage.KEY_LOCK_SCREEN_TRIGGER -> {
+                mainHandler.post {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        MyBugLog.d("A11Y_FLOAT") { "Executing GLOBAL_ACTION_LOCK_SCREEN" }
+                        performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+                    }
+                }
+            }
             else -> {
                 mainHandler.post { updateHandleVisibility(forceRecreate = true) }
             }
@@ -464,6 +472,8 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            // Android 12+ requires alpha <= 0.80 on FLAG_NOT_TOUCHABLE overlays for touch pass-through
+            alpha = 0.8f
         }
 
         runCatching {
@@ -783,6 +793,8 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
             gravity = Gravity.TOP or Gravity.START
             x = targetX
             y = targetY
+            // Android 12+ requires alpha <= 0.80 on FLAG_NOT_TOUCHABLE overlays for touch pass-through
+            alpha = 0.8f
         }
 
         runCatching {

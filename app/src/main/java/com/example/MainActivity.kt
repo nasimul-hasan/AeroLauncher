@@ -13,6 +13,7 @@ import android.os.UserHandle
 import android.provider.Settings
 import android.view.Choreographer
 import android.view.View
+import android.content.ComponentCallbacks2
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -20,7 +21,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -41,6 +45,9 @@ class MainActivity : ComponentActivity() {
 
     // MY_BUG_MARKER: Track Home return latency from onStart -> first drawn frame
     private var lastStartElapsedMs: Long = 0L
+    private var wasStopped: Boolean = false
+    private val homeReturnTick = mutableIntStateOf(0)
+    private val homeButtonTick = mutableIntStateOf(0)
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var launcherAppsService: LauncherApps? = null
@@ -84,6 +91,8 @@ class MainActivity : ComponentActivity() {
         // Eliminates AutofillManager: requestHideFillUi(null) spam on every desktop touch
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            findViewById<View>(android.R.id.content)?.importantForAutofill =
+                View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         }
         lockNativeHighRefreshRateIfSupported()
         registerLauncherAppsCallback()
@@ -115,6 +124,14 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            val composeView = LocalView.current
+            SideEffect {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    composeView.importantForAutofill != View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                ) {
+                    composeView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                }
+            }
             AeroLauncherTheme {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -134,8 +151,12 @@ class MainActivity : ComponentActivity() {
 
                 HomeScreen(
                     state = state,
+                    homeReturnTick = homeReturnTick.intValue,
+                    homeButtonTick = homeButtonTick.intValue,
                     iconProvider = viewModel::getAppIcon,
                     widgetController = widgetController,
+                    onPageChanged = viewModel::preloadAroundPage,
+                    onDoubleTapEmptySpace = viewModel::lockScreenOnDoubleTap,
                     onLaunchApp = viewModel::launchApp,
                     onLaunchAppFloating = viewModel::launchAppFloating,
                     onOpenAppInfo = viewModel::openAppInfo,
@@ -184,6 +205,7 @@ class MainActivity : ComponentActivity() {
         MyBugLog.d("LIFECYCLE") { "MainActivity.onNewIntent action=${intent.action} isHome=${intent.hasCategory(Intent.CATEGORY_HOME)}" }
         if (intent.hasCategory(Intent.CATEGORY_HOME) || Intent.ACTION_MAIN == intent.action) {
             viewModel.closeOverlaysIfOpen()
+            homeButtonTick.intValue += 1
         }
     }
 
@@ -223,6 +245,10 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         lastStartElapsedMs = SystemClock.elapsedRealtime()
+        if (wasStopped) {
+            wasStopped = false
+            homeReturnTick.intValue += 1
+        }
         MyBugLog.d("LIFECYCLE") { "MainActivity.onStart ${animScaleSummary()} ${memorySummary()}" }
         window.decorView.doOnPreDraw {
             val delta = SystemClock.elapsedRealtime() - lastStartElapsedMs
@@ -254,6 +280,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        wasStopped = true
         MyBugLog.d("LIFECYCLE") { "MainActivity.onStop ${memorySummary()}" }
         if (::widgetController.isInitialized) {
             widgetController.stopListeningAsync()
@@ -269,6 +296,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+        ) {
+            viewModel.onTrimMemory(level)
+        }
         MyBugLog.d("MEM") { "onTrimMemory level=$level ${memorySummary()}" }
     }
 

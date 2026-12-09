@@ -1,0 +1,291 @@
+--------- cleaned log (warnings/errors only; repeated messages collapsed)
+Original: 19,895 lines | Kept unique warning/error patterns: 288 | Matching entries: 7,905
+
+12-09 15:01:21.485 W/DevicePolicyManager( 1898): Unknown user type: UserInfo{999:MultiApp:4001010}  [repeated 6,206 times]
+12-09 15:01:21.947 W/AccessibilityManagerService( 1898):  wait for adding window timeout: 2817  [repeated 10 times]
+12-09 15:01:22.601 W/ContextImpl( 1898): Calling a method in the system process without a qualified user: android.app.ContextImpl.startService:1871 s6.f.a:1 s6.e.a:6 o6.c.run:2 android.os.Handler.handleCallback:942   [repeated 9 times]
+12-09 15:01:22.602 W/ActivityManager( 1898): Unable to start service Intent { cmp=com.nearme.statistics.rom/.service.ReceiverService (has extras) } U=0: not found  [repeated 25 times]
+12-09 15:01:23.360 E/OplusZoomDragAnimManager( 1898): setMover isMini =:true, mMover =:Mover{author=null, body=null, frame=Rect(717, 98 - 1041, 638), shape=RECTANGLE, constraintType=2, linearDamping=8.0, activeRect=Rect(39, 98 - 1041, 2302), enableFling=true, enableOverBounds=true, hasLinkedToBody=false, constraintPosition=null, hookPosition=(0.0,0.0), boundsSide=bounds side=[ LEFT  RIGHT  TOP  BOTTOM ]}@98649855, area = 29147.8515625, dampingRatio = 8.0
+12-09 15:01:23.656 E/OplusZoomDragAnimManager( 1898): stopPhysicsAnimation mPhysics is null  [repeated 4 times]
+12-09 15:01:24.133 E/TaskPersister( 1898): File error accessing recents directory (directory doesn't exist?).  [repeated 12 times]
+12-09 15:01:24.389 E/SystemServiceRegistry( 1898): Manager wrapper not available: linearmotor
+12-09 15:01:24.538 W/OplusAccessControlManagerService( 1898): notifyZoomWindowExit: stack=Task{df365af #12025 type=standard I=com.google.android.apps.authenticator2/.main.MainActivity U=0 visible=true visibleRequested=true mode=100 translucent=false sz=1}  windowMode=100 topActivity=ActivityRecord{385a589 u0 com.google.android.apps.authenticator2/.main.MainActivity} t12025} toFullScreen =false flags = 14
+12-09 15:01:24.543 W/OplusZoomWindowManagerService( 1898): adjustInsetsStateForZoomWindow current zoom state is idle  [repeated 24 times]
+12-09 15:01:24.636 W/OplusAccessControlManagerService( 1898): notifyZoomWindowExit: stack=Task{df365af #12025 type=standard I=com.google.android.apps.authenticator2/.main.MainActivity U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}  windowMode=1 topActivity=ActivityRecord{385a589 u0 com.google.android.apps.authenticator2/.main.MainActivity} t12025} toFullScreen =false flags = 1
+12-09 15:01:24.861 E/OplusZoomWindowManagerService( 1898): null stack in getZoomScaleRect  [repeated 12 times]
+12-09 15:01:25.048 W/NotificationService( 1898): Toast already killed. pkg=com.oplus.exserviceui token=android.os.BinderProxy@cf2a705
+12-09 15:01:27.446 E/ActivityThread( 3295): Failed to find provider info for com.oplus.statistics.provider  [repeated 2 times]
+12-09 15:01:27.447 E/OplusStatistics--( 3295): IllegalArgumentException:java.lang.IllegalArgumentException: Unknown URL content://com.oplus.statistics.provider/track_event  [repeated 2 times]
+12-09 15:01:28.293 W/VoiceInteractionServiceManager( 1898): Reset power boost INTERACTION because reaching max timeout.  [repeated 2 times]
+12-09 15:01:31.105 E/ActivityThread( 1898): Failed to find provider info for com.oplus.statistics.provider  [repeated 2 times]
+12-09 15:01:31.105 E/OplusStatistics--( 1898): IllegalArgumentException:java.lang.IllegalArgumentException: Unknown URL content://com.oplus.statistics.provider/track_event  [repeated 2 times]
+12-09 15:01:36.019 E/OplusCustomizeRestrictionManagerService( 1898): isHomeButtonDisabled start  [repeated 2 times]
+12-09 15:01:36.020 W/OplusJoystickManager( 1898): mInterceptGamepadKey is false  [repeated 6 times]
+12-09 15:01:36.025 W/WindowManager( 1898): removeWindowToken: Attempted to remove non-existing token: android.os.Binder@7ab21df
+12-09 15:01:36.687 W/ShellStartingWindow( 2466): create TaskSnapshotWindow snapshot frame:Rect(0, 0 - 1080, 2400), tmpFrames:Rect(0, 0 - 1080, 2400)  [repeated 3 times]
+12-09 15:01:36.688 W/ActivityManager( 1898): Unable to start service Intent { act=oplus.intent.action.SECURE_PAY_SCAN_RISK pkg=com.coloros.securepay (has extras) } U=0: not found  [repeated 11 times]
+12-09 15:01:37.554 E/OplusZoomWindowManagerService( 1898): hideZoomWindow fail, zoomStack null  [repeated 3 times]
+12-09 15:01:38.457 W/UsageStatsService( 1898): Unexpected activity event reported! (com.android.launcher/com.android.quickstep.RecentsActivity event : 23 instanceId : 109696585)  [repeated 2 times]
+12-09 15:01:43.599 W/ContextImpl( 2677): Calling a method in the system process without a qualified user: android.app.ContextImpl.startService:1871 android.content.ContextWrapper.startService:827 v1.c.c:8 v1.c.a:4 z2.b.f:4 
+12-09 15:01:43.751 E/OplusCustomizeRestrictionManager( 4935): sInstance is null, start a new sInstance
+12-09 15:01:43.756 W/ActivityTaskManager( 1898): Tried to set launchTime (0) < mLastActivityLaunchTime (51214286)  [repeated 3 times]
+12-09 15:01:44.816 E/AppOps  ( 1898): Bad call made by uid 10118. Package "com.google.android.gms" does not belong to uid 10118.  [repeated 2 times]
+12-09 15:01:46.129 W/AS.AudioService( 1898): Permission denied to register audio policy for pid 4449 / uid 10118, need system permission or a MediaProjection that can project audio
+12-09 15:01:50.521 W/ActivityManager( 1898): Foreground service started from background can not have location/camera/microphone access: service com.whatsapp/.messaging.service.GcmFGService
+12-09 15:01:50.762 W/Looper  ( 1898): Slow delivery took 261ms android.ui h=android.view.GestureDetector$GestureHandler c=null m=1
+12-09 15:01:50.789 W/Looper  ( 1898): Drained
+12-09 15:01:51.251 W/AppOps  ( 1898): Noting op not finished: uid 10484 pkg com.aistudio.aerolauncher.qvxkmt code 24 startTime of in progress event=1796806904010
+12-09 15:01:51.252 W/WindowManager( 1898): App com.aistudio.aerolauncher.qvxkmt has a system alert window (type = 2038) with FLAG_NOT_TOUCHABLE and LayoutParams.alpha = 1.00 > 0.80, setting alpha to 0.80 to let touches pass through (if this is isn't desirable, remove flag FLAG_NOT_TOUCHABLE).  [repeated 2 times]
+12-09 15:01:51.805 E/ShortcutService( 1898): Invalid icon type in shortcut 120363400379522747@g.us. Bitmaps are not allowed in long-lived shortcuts. Use Resource icons, or Uri-based icons instead.
+12-09 15:01:51.937 W/ShellStartingWindow( 2466): peekWindowBGColor mWindowBgColor:0 mWindowBgResId:2131104820 estimatedWindowBGColor:-14539734  [repeated 2 times]
+12-09 15:01:57.598 W/InputDispatcherExtImpl( 1898): MotionEvent action_down is in invalid region, x: 738.000000, y: 2394.000000  [repeated 2 times]
+12-09 15:01:57.646 W/libprocessgroup( 1898): Failed to open /dev/blkio//cgroup.procs: No such file or directory  [repeated 6 times]
+12-09 15:01:57.682 E/IPCThreadState( 2935): attemptIncStrongHandle(999): Not supported  [repeated 2 times]
+12-09 15:01:57.689 E/oiface  ( 3324): sched_setaffinity failed  [repeated 14 times]
+12-09 15:01:57.689 W/SmartSidebar.ViewDataHandlerImpl(21165): forceClosePanelOrEditView  0.0  0.0
+12-09 15:01:57.778 W/System  ( 1898): A resource failed to call release.   [repeated 18 times]
+12-09 15:01:57.779 W/System  ( 1898): A resource failed to call HardwareBuffer.close.   [repeated 5 times]
+12-09 15:01:57.831 E/ModemAciService( 2604): CatchException oemMtkModemAci2OplusModemAci():java.lang.IndexOutOfBoundsException: Index 34 out of bounds for length 34  [repeated 2 times]
+12-09 15:01:57.831 E/ModemAciService( 2604): sendSettleObj2Statsd over!
+12-09 15:01:57.836 E/PowerMitigationService( 2604): onPowerKpiChanged():SettleObj{ what=LO date=12-09 15:01:57.832 duration=400 screenOnRatio=0 screenOffRatio=0 power=0 current=0 networkType=null dataNetworkType=0 signalStrength=0 aodState=0 softAp=false charge=false simCount=0 defaultPhone=0 apssSleepC=0 apssSleepRatio=0 mpssSleepC=0 mpssSleepRatio=0 vminSleepC=0 vminSleepRatio=0 modemPowermA[]=[0,0,0] sleepRatio=0 idleRatio=100.00 rxRatio=0 5gRxRatio=0 txSumRatio=0 mtkTxRatio[]=[0,0,0,0,0,0,0,0] mtk5gTxRatio[]=[0,0,0,0,0,0,0,0] rrcConn10sC[]=[1, 0] rrcConn20sC[]=[1, 0] rrcConnMore20sC[]=[0, 0] rrcConnC[]=[2, 0] csChangedC[]=[16, 0] psChangedC[]=[16, 0] nwSrchC[]=[0, 0] nwSrchRatio[]=[0,0] lteRrcConnRatio[]=[3.00,0] psRegRatio[]=[83.12,0] csRegRatio[]=[83.12,0] psNoRegRatio[]=[16.23,0] csNoRegRatio[]=[16.23,0] sigGrid0Ratio[]=[41.69,0] endcActRatio[]=[0,0] allWakeupC={} appInWakeupC={} appOutWakeupC={} appWakeupRatio={} appTrafficC={} saRrcConn10sC[]=[0, 0] saRrcConn20sC[]=[0, 0] saRrcConnMore20sC[]=[0, 0] saRrcConnC[]=[0, 0] saRrcConnRatio[]=[0,0] sigGridSim0Ratio[]=[41.69,0,0,0,0] sigGridSim1Ratio[]=[0,0,0,0,0] lteNrSigGridSim0Ratio[]=[0,0,0.25,0.25,0,0,0,0,0,99.60] lteNrSigGridSim1Ratio[]=[0,0,0,0,0,0,0,0,0,0] cellUpdateC[]=[1, 0] hoC[]=[0, 0] reselC[]=[0, 0] redirectC[]=[0, 0] iRatC[]=[1, 0] iRhoC[]=[0, 0] iRreselC[]=[0, 0] iRredirectC[]=[0, 0] luC[]=[399, 0] rauC[]=[48, 0] guC[]=[0, 0] lteTauC[]=[0, 0] lteAttachC[]=[0, 0] pdnConC[]=[0, 0] eRrcCauseSim0C[]=[0, 0, 0, 0, 0, 0, 0] eRrcCauseSim1C[]=[0, 0, 0, 0, 0, 0, 0] nRrcCauseSim0C[]=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0] nRrcCauseSim1C[]=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0] saRachC[]=[0, 0] saRlfC[]=[0, 0] saReestabC[]=[0, 0] mLteRrcConnRatio[]=[3.00,0] rrcConnC[]=[2, 0] lteCdrxCfgRatio[]=[0,0] lteCdrxActRatio[]=[0,0] eDlLayerSim0Ratio[]=[0,0,0,0] eDlLayerSim1Ratio[]=[0,0,0,0] lteCaRatio[]=[0,0] saRrcConnRatio[]=[0,0] endcActRatio[]=[0,0] saRrcConnC[]=[0, 0] nrCdrxCfgRatio[]=[0,0] nrCdrxActRatio[]=[0,0] nUlDlLayerSim0Ratio[]=[0,0,0,0,0,0,0,0] nUlDlLayerSim1Ratio[]=[0,0,0,0,0,0,0,0] nrCaRatio[]=[0,0] nBwpSim0Ratio[]=[0,0,0,0,0,0,0,0,0,0] nBwpSim1Ratio[]=[0,0,0,0,0,0,0,0,0,0] dsdsRatio[]=[0,0] drdsdsRatio[]=[0,0] dsdaRatio[]=[0,0] drdsdaRatio[]=[0,0]}
+12-09 15:01:58.402 W/ServiceManager( 2604): Waited one second for ISubsysRadio (is service started? are binder threads started and available?)  [repeated 60 times]
+12-09 15:01:58.404 W/Choreographer( 2935): Frame time is 0.079162 ms in the future!  Check that graphics HAL is generating vsync timestamps using the correct timebase.  [repeated 3 times]
+12-09 15:01:58.409 W/libc    (  579): Unable to set property "ctl.interface_start" to "aidl/ISubsysRadio": error code: 0x20  [repeated 60 times]
+12-09 15:01:58.409 W/libprocessgroup( 1898): Failed to open /dev/blkio/background/cgroup.procs: No such file or directory  [repeated 9 times]
+12-09 15:01:58.425 E/OplusTrack-ApkInfoUtil( 1898): java.lang.NullPointerException: Attempt to invoke virtual method 'java.lang.Object android.os.Bundle.get(java.lang.String)' on a null object reference  [repeated 2 times]
+12-09 15:01:58.425 W/System.err( 1898): java.lang.NullPointerException: Attempt to invoke virtual method 'java.lang.Object android.os.Bundle.get(java.lang.String)' on a null object reference  [repeated 2 times]
+12-09 15:01:58.425 W/System.err( 1898): 	at x6.a.a(ApkInfoUtil.java:6)  [repeated 2 times]
+12-09 15:01:58.425 W/System.err( 1898): 	at q6.b.<init>(TrackEvent.java:10)  [repeated 2 times]
+12-09 15:01:58.425 W/System.err( 1898): 	at q6.a.<init>(CommonBean.java:1)  [repeated 2 times]
+12-09 15:01:58.425 W/System.err( 1898): 	at o6.f.b(OplusTrack.java:1)  [repeated 2 times]
+12-09 15:01:58.425 W/System.err( 1898): 	at u6.b$c.d(AppLaunchEventRecorder.java:9)  [repeated 2 times]
+12-09 15:01:58.425 W/System.err( 1898): 	at u6.b$c.a(AppLaunchEventRecorder.java:7)  [repeated 2 times]
+12-09 15:01:58.425 W/System.err( 1898): 	at u6.a.b(dex-id-311820c3ea07e1e5cbaaf3116802a1ffc9888f23:2)  [repeated 2 times]
+12-09 15:01:58.425 W/System.err( 1898): 	at r6.c.accept(dex-id-311820c3ea07e1e5cbaaf3116802a1ffc9888f23:1)  [repeated 2 times]
+12-09 15:01:58.425 W/System.err( 1898): 	at java.util.concurrent.CopyOnWriteArrayList.forEach(CopyOnWriteArrayList.java:909)  [repeated 2 times]
+12-09 15:01:58.425 W/System.err( 1898): 	at r6.b.run(dex-id-311820c3ea07e1e5cbaaf3116802a1ffc9888f23:1)  [repeated 2 times]
+12-09 15:01:58.425 W/System.err( 1898): 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)  [repeated 2 times]
+12-09 15:01:58.425 W/System.err( 1898): 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)  [repeated 2 times]
+12-09 15:01:58.425 W/System.err( 1898): 	at java.lang.Thread.run(Thread.java:1571)  [repeated 2 times]
+12-09 15:01:58.425 W/OplusTrack-TrackEvent( 1898): appId is empty  [repeated 2 times]
+12-09 15:01:58.425 E/UxUtility( 1070): notifyAppState error = NULL  [repeated 21 times]
+12-09 15:01:58.426 W/Battery ( 4394): ThermalControlUtils: mForegroundPkg=com.android.launcher
+12-09 15:01:58.427 W/VRR [FRTC]( 1146): invalid param { fps 0, proc_name com.google.android.googlequicksearchbox, strict_mode 0, description com.oplus.battery, proc_id 0, rate_status 0, backend Surface, version 1, pid 0, uid 1000, enable at 2026-12-09 15:01:58, disable waiting } for current status.
+12-09 15:01:58.427 W/VRR [FRTC]( 1146): CurrentTarget size 0:  [repeated 3 times]
+12-09 15:01:58.428 E/Athena  ( 1898): MemoryGuardAction: handleAppChange  [repeated 3 times]
+12-09 15:01:58.430 W/cybr    ( 7738): (REDACTED) [%s] forcing onFeedHide from onPause()
+12-09 15:01:58.430 W/Battery ( 4394): ThermalControllHandler: tempLevel=7,userMode=3,gameUserMode=-1,appType=-1,envTempType=0,appStates=[],appSwitchSafetyMode=false  [repeated 3 times]
+12-09 15:01:58.431 W/Battery ( 4394): ThermalControllerCenter: mSafetyState=00000  [repeated 3 times]
+12-09 15:01:58.432 W/Battery ( 4394): ThermalControllHandler: tempGear=7,configItemName=common_config  [repeated 3 times]
+12-09 15:01:58.432 W/Battery ( 4394): ThermalControllerCenter: MSG_THERMAL_CONTROL_CATEGORY_PROTECT_PERIOD enter.  [repeated 3 times]
+12-09 15:01:58.433 W/cybr    ( 7738): (REDACTED) [%s] onFeedHide().  Feed was already hidden.
+12-09 15:01:58.456 E/ListServiceUtils( 1898): checkInListByUid module:image-processing uid:1000 cost 1939us return 0
+12-09 15:01:58.467 W/FA      ( 7738): Failed to retrieve Firebase Instance Id  [repeated 2 times]
+12-09 15:01:58.509 W/Bitmap  ( 1898): Called getWidth() on a recycle()'d bitmap! This is undefined behavior!
+12-09 15:01:58.509 W/Bitmap  ( 1898): Called getHeight() on a recycle()'d bitmap! This is undefined behavior!
+12-09 15:01:58.558 W/System  ( 3326): A resource failed to call close.   [repeated 7 times]
+12-09 15:01:58.739 E/OplusAthenaAm( 1898): AthenaAmManagerInternal transact code hello:6,flags:0  [repeated 10 times]
+12-09 15:01:58.740 W/Athena  ( 1898): BaseAppCare: recently lock apps is null  [repeated 5 times]
+12-09 15:01:58.762 W/Athena  ( 1898): BaseAppCare: recently used mini program is empty  [repeated 5 times]
+12-09 15:01:58.768 W/InputManager-JNI( 1898): Input channel object '20ed894 com.google.android.googlequicksearchbox/com.google.android.googlequicksearchbox.SearchActivity (client)' was disposed without first being removed with the input manager!
+12-09 15:01:58.774 W/UsageStatsService( 1898): Unexpected activity event reported! (com.google.android.googlequicksearchbox/com.google.android.apps.search.googleapp.activity.GoogleAppActivity event : 23 instanceId : 112406474)
+12-09 15:01:58.798 W/Athena  ( 1898): SwipeUpClearAction: com.google.android.googlequicksearchboxhas other tasks, skip kill
+12-09 15:01:58.801 W/Ads     (29761): Not retrying to fetch app settings  [repeated 5 times]
+12-09 15:01:59.022 E/AppLovinSdk(29761): [AppLovinSdk] Unknown ad format: REWARDED_INTER  [repeated 7 times]
+12-09 15:01:59.103 E/Battery ( 4394): ChargeProtectionUtils: First Alarm is Wed Dec 09 05:00:00 GMT+06:00 2026, nowRtc  = Wed Dec 09 15:01:59 GMT+06:00 2026, too close , ignore it.
+12-09 15:01:59.103 E/Battery ( 4394): ChargeProtectionUtils: mCanlendarTmp.isEmpty()!
+12-09 15:01:59.277 E/Situation( 1056): processEvent, handle:26, flush_action:0  [repeated 11 times]
+12-09 15:01:59.277 E/Situation( 1056): orientation state = 0   [repeated 11 times]
+12-09 15:02:00.012 E/OplusCustomizeRestrictionManagerService( 1898): isBiometricDisabled start  [repeated 2 times]
+12-09 15:02:00.324 E/IHansComunication( 5926): HANS printMessageBody: RCV message: type = 3,port = 86870,caller_pid = 1898,caller_uid = 1000,target_pid = 4935,target_uid = 10347,pkg_cmd = -1,rpc = signal/-1
+12-09 15:02:00.468 W/Ma-Robin-VGVM( 4449): Failed to collect user subscription tier
+12-09 15:02:00.468 W/Ma-Robin-VGVM( 4449): hwjf: Job was cancelled; job=hwkr{Cancelling}@b3482a9
+12-09 15:02:00.521 W/InputManager-JNI( 1898): Input channel object 'c04d2f7 com.google.android.googlequicksearchbox/com.google.android.apps.search.assistant.surfaces.voice.robin.main.MainActivity (client)' was disposed without first being removed with the input manager!
+12-09 15:02:00.528 W/UsageStatsService( 1898): Unexpected activity event reported! (com.google.android.googlequicksearchbox/com.google.android.apps.search.assistant.surfaces.voice.robin.main.MainActivity event : 23 instanceId : 30825125)
+12-09 15:02:00.538 W/Choreographer(17854): Frame time is 0.05765 ms in the future!  Check that graphics HAL is generating vsync timestamps using the correct timebase.  [repeated 3 times]
+12-09 15:02:00.699 E/OplusNetworkStackManager( 1898): mNetworkStackService is null!  [repeated 6 times]
+12-09 15:02:01.155 W/InputManager-JNI( 1898): Input channel object '9acf823 com.google.android.apps.messaging/com.google.android.apps.messaging.ui.ConversationListActivity (client)' was disposed without first being removed with the input manager!
+12-09 15:02:01.161 W/WindowManager( 1898): Cannot find window which accessibility connection is added to  [repeated 2 times]
+12-09 15:02:01.165 W/UsageStatsService( 1898): Unexpected activity event reported! (com.google.android.apps.messaging/com.google.android.apps.messaging.main.MainActivity event : 23 instanceId : 83410598)
+12-09 15:02:01.996 W/Athena  ( 1898): BaseAppCare: downloading apps is null
+12-09 15:02:02.017 W/InputManager-JNI( 1898): Input channel object 'a8f2919 com.google.android.apps.authenticator2/com.google.android.apps.authenticator2.main.MainActivity (client)' was disposed without first being removed with the input manager!
+12-09 15:02:02.046 W/ActivityManager( 1898): setHasOverlayUi called on unknown pid: 4023
+12-09 15:02:02.048 W/UsageStatsService( 1898): Unexpected activity event reported! (com.google.android.apps.authenticator2/com.google.android.apps.authenticator2.main.MainActivity event : 23 instanceId : 234343868)
+12-09 15:02:02.263 E/WindowManager( 1898): create RemoteAnimationController com.android.server.wm.RemoteAnimationController@af277b1
+12-09 15:02:02.274 W/Battery ( 4394): ThermalControlUtils: mForegroundPkg=com.aistudio.aerolauncher.qvxkmt
+12-09 15:02:02.275 W/VRR [FRTC]( 1146): invalid param { fps 0, proc_name com.android.launcher, strict_mode 0, description com.oplus.battery, proc_id 0, rate_status 0, backend Surface, version 1, pid 0, uid 1000, enable at 2026-12-09 15:02:02, disable waiting } for current status.
+12-09 15:02:02.294 E/IPCThreadState(28841): attemptIncStrongHandle(67): Not supported  [repeated 3 times]
+12-09 15:02:02.580 E/IPCThreadState( 2466): attemptIncStrongHandle(607): Not supported
+12-09 15:02:02.642 E/gppm    ( 7738): (REDACTED) Trace %s timed out after %d ms. Complete trace: %s
+12-09 15:02:02.642 E/gppm    ( 7738): gpqy: 
+12-09 15:02:02.642 E/gppm    ( 7738): 	at tk_trace.GnpWorker(Started After:0)
+12-09 15:02:02.642 E/OplusCustomizeRestrictionManagerService( 1898): isBackButtonDisabled start
+12-09 15:02:02.643 E/RemoteAugmentedAutofillService( 1898): Bad service name for flags 1048704: com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiAugmentedAutofillService
+12-09 15:02:02.988 E/libPowerHal( 1070): Could not open '/sys/kernel/fpsgo/fstb/set_ui_ctrl'  [repeated 62 times]
+12-09 15:02:02.988 E/libPowerHal( 1070): error : 2, No such file or directory  [repeated 62 times]
+12-09 15:02:04.599 E/OplusNetworkStackManager( 2659): mNetworkStackService is null!  [repeated 6 times]
+12-09 15:02:05.768 W/View    ( 2466): requestLayout() improperly called by android.widget.ProgressBar{302be2 V.ED..... ......ID 0,0-59,29 #7f0b0937 app:id/stat_battery_view viewInfo = AutoLayoutViewInfo{mIsImageType=false, mIsFlatView=false, mWidthType=1, mHeightType=1, mScaleType=null, mFillBackgroundPattern=1, mNeedStretchItems=false, mMeasureChanged=false, mNewMeasuredHeight=0, mOldMeasuredHeight=0, mExtraInfo=}} during layout: running second layout pass
+12-09 15:02:05.775 W/View    ( 2466): requestLayout() improperly called by android.widget.ProgressBar{76f5564 V.ED..... ......ID 0,0-59,29 #7f0b0937 app:id/stat_battery_view viewInfo = AutoLayoutViewInfo{mIsImageType=false, mIsFlatView=false, mWidthType=1, mHeightType=1, mScaleType=null, mFillBackgroundPattern=1, mNeedStretchItems=false, mMeasureChanged=false, mNewMeasuredHeight=0, mOldMeasuredHeight=0, mExtraInfo=}} during layout: running second layout pass
+12-09 15:02:05.889 E/IHansComunication( 5926): HANS printMessageBody: RCV message: type = 4,port = 86870,caller_pid = -1,caller_uid = -1,target_pid = -1,target_uid = 10343,pkg_cmd = -1,rpc = PKG/-1  [repeated 6 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; CpuFgTime = 0 ms; CpuBgTime = 86954 ms.  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; CpuKernelFgTime = 0 ms; CpuKernelBgTime = 2648 ms.  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; CpuUserFgTime = 0 ms ; CpuUserBgTime = 84306 ms.  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; CpuFgPower = 0.0 mAh.; CpuBgPower = 3.403833805833333 mAh.  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; AlarmFgWakeupCount = 0; AlarmBgWakeupCount = 0  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; JobFgCount = 0; JobBgCount = 0; JobFgTime = 0; JobBgTime = 0  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; SyncFgCount = 0; SyncBgCount = 0; SyncFgTime = 0; SyncBgTime = 0  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; WakeLockFgTime = 0 ms; WakeLockFgPower = 0.0 mAh.; WakeLockBgTime = 0 ms; WakeLockBgPower = 0.0 mAh.  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; ScreenFgTime = 31510523 ms; ScreenFgPower = 787.763075 mAh.  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; FgWifiRxBytes = 0 Bytes; BgWifiRxBytes = 0 Bytes; FgWifiTxBytes = 0 Bytes; BgWifiTxBytes = 0 Bytes; FgWifiRxPackets = 0 ; BgWifiRxPackets = 0 ; FgWifiTxPackets = 0 ; BgWifiTxPackets = 0 ; FgWiFiScanTimeMs = 0 ; BgWiFiScanTimeMs = 0 ; FgWiFiBatchScanTimeMs = 0 ; BgWiFiBatchScanTimeMs = 0   [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; FgWifiRxPacketsPower = 0.0 mAh; BgWifiRxPacketsPower = 0.0 mAh; FgWifiTxPacketsPower = 0.0 mAh; BgWifiTxPacketsPower = 0.0 mAh; FgWifiScanPower = 0.0 mAh; BgWifiScanPower = 0.0 mAh; FgWifiBatchScanPower = 0.0 mAh; BgWifiBatchScanPower = 0.0 mAh; FgWiFiTotalPower = 0.0 mAh; BgWiFiTotalPower = 0.0 mAh.  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; FgGpsTime = 0 ms; BgGpsTime = 0 ms.  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; FgGpsPower = 0.0 mAh; BgGpsPower = 0.0 mAh.  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; FgSensorTime = 0 ms; BgSensorTime = 0 ms.  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; FgSensorPower = 0.0 mAh; BgSensorPower = 0.0 mAh.  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; FgCameraTime = 0 ms; BgCameraTime = 0 ms  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; FgCameraPower = 0.0 mAh; BgCameraPower = 0.0 mAh  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; FgFlashLightTime = 0 ms; BgFlashLightTime = 0 ms  [repeated 2 times]
+12-09 15:02:07.324 E/Battery ( 4394): AppStats: Uid = 10473; pkgName = com.aistudio.aerolauncher.qvxkmt; FgFlashLightPower = 0.0 mAh; BgFlashLightPower = 0.0 mAh  [repeated 2 times]
+12-09 15:02:10.460 E/IHansComunication( 5926): HANS printMessageBody: RCV message: type = 0,port = 86870,caller_pid = 1304,caller_uid = 1047,target_pid = 27177,target_uid = 10480,pkg_cmd = -1,rpc = android.hardware.ICameraServiceListener/5  [repeated 21 times]
+12-09 15:02:10.529 W/ServiceBindIntentUtils(29761): Dynamic lookup for intent failed for action: com.google.android.gms.ads.service.CACHE  [repeated 2 times]
+12-09 15:02:10.545 W/OplusExSystemServiceHelper( 3326): checkOplusExSystemService intent getComponent is null  [repeated 11 times]
+12-09 15:02:10.567 W/ServiceBindIntentUtils(29761): Dynamic lookup for intent failed for action: com.google.android.gms.ads.service.START  [repeated 4 times]
+12-09 15:02:12.116 E/WiseLight( 1056): Light=9.000000, del_time=200.000000, light_c=0.000000  [repeated 6 times]
+12-09 15:02:13.784 W/cxvd    ( 7738): Not reconnecting... not supposed to be connected
+12-09 15:02:13.792 W/System  ( 2466): A resource failed to call release.   [repeated 13 times]
+12-09 15:02:14.826 W/InputManager-JNI( 1898): Input channel object '75bc488 com.aistudio.aerolauncher.qvxkmt (client)' was disposed without first being removed with the input manager!
+12-09 15:02:17.377 E/msys    (31938): E[N mns:TigonMNS]onResolverSuccess(504)=>Cache refresh succeeded with system DNS resolver. IP count: 1
+12-09 15:02:19.184 E/msys    (31895): E[N mns:TigonMNS]onResolverSuccess(504)=>Cache refresh succeeded with system DNS resolver. IP count: 1
+12-09 15:02:20.380 E/horae   ( 3320): 0: back:38290,frame:36449,front:38392, 7, +(3566), 1 ,41958,41159,41089,38700  [repeated 2 times]
+12-09 15:02:22.492 W/OMG_ThreeStrategy( 7773): Oplus Version is less than OS13.2,abandon up points
+12-09 15:02:22.562 E/plus.screenshot( 6114): Unknown bits set in runtime_flags: 0x40000000
+12-09 15:02:22.573 E/plus.screenshot( 6114): Could not write anonymous vdex /system/framework/oat/arm64/mediatek-framework.vdex: Could not open /system/framework/oat/arm64/mediatek-framework.vdex for writing
+12-09 15:02:22.598 W/libc    ( 6114): Access denied finding property "ro.odm.prev.product.name"
+12-09 15:02:22.747 E/plus.screenshot( 6114): ofbOpen failed with error=No such file or directory
+12-09 15:02:22.747 E/plus.screenshot( 6114): sysOpen failed with error=No such file or directory
+12-09 15:02:22.747 E/plus.screenshot( 6114): sharedImFd failed with error=No such file or directory
+12-09 15:02:22.831 W/SoundPool( 6114): Use of stream types is deprecated for operations other than volume control
+12-09 15:02:22.831 W/SoundPool( 6114): See the documentation of SoundPool() for what to use instead with android.media.AudioAttributes to qualify your playback use case
+12-09 15:02:22.837 W/FFmpegExtractor( 1330): precheckFFmpeg return false, no need sniff ffmpeg.
+12-09 15:02:22.862 W/libc    ( 6114): Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-09 15:02:22.890 W/Codec2Client( 6114): query -- param skipped: index = 1107298332.  [repeated 3 times]
+12-09 15:02:22.892 E/ActivityThread( 6114): Failed to find provider info for com.oplus.statistics.provider
+12-09 15:02:22.892 W/OplusTrack-ContentProviderRecorder( 6114): not support content provider
+12-09 15:02:22.894 E/Codec2-ComponentInterface( 1500): We have a failed config
+12-09 15:02:22.895 E/ion     ( 6114): ioctl c0044901 failed with code -1: Invalid argument
+12-09 15:02:22.988 E/Parcel  ( 6114): Attempt to read from protected data in Parcel 0xb400007515b12a80  [repeated 5 times]
+12-09 15:02:23.088 E/OplusCustomizeRestrictionManager( 6114): sInstance is null, start a new sInstance
+12-09 15:02:23.181 E/QT      ( 6114): [QT]file does not exist
+12-09 15:02:23.209 E/OplusFeatureCache( 6114): invalid oplus feature oplus.software.screenshot.touch_stylus_module
+12-09 15:02:23.211 E/OplusBracketLog( 6114): [OplusViewMirrorManager] updateHostViewRootIfNeeded, not support android.view.ViewRootImpl@3fe30e9
+12-09 15:02:23.253 E/HWComposer( 1146): getSupportedContentTypes: getSupportedContentTypes failed for display 0: Unsupported (8)
+12-09 15:02:23.277 W/Parcel  ( 6114): Expecting binder but got null!
+12-09 15:02:23.337 W/MediaProvider( 4474): isAppCloneUserPair for user -1: false
+12-09 15:02:23.442 E/OplusBracketLog(28841): [OplusViewMirrorManager] updateHostViewRootIfNeeded, not support android.view.ViewRootImpl@d176d09  [repeated 2 times]
+12-09 15:02:23.462 W/Parcel  (28841): Expecting binder but got null!  [repeated 2 times]
+12-09 15:02:23.841 W/InputManager-JNI( 1898): Input channel object 'e9f6cf7 com.oplus.screenshot/LongshotCapture (client)' was disposed without first being removed with the input manager!
+12-09 15:02:23.983 W/PermissionInjector( 4474): applyBatch in invalid type: 2  [repeated 2 times]
+12-09 15:02:24.010 W/ExternalStorage(32183): unknown method passed to call(): revoke_uri_permission
+12-09 15:02:24.014 W/MediaProvider( 4474): Ignoring mutation of date_expires from com.oplus.screenshot
+12-09 15:02:24.014 W/MediaProvider( 4474): Ignoring mutation of _size from com.oplus.screenshot
+12-09 15:02:24.057 E/RefMethod( 6114): Attempt to invoke virtual method 'java.lang.reflect.Method[] java.lang.Class.getDeclaredMethods()' on a null object reference
+12-09 15:02:24.063 W/SauUpdateAgent( 6114): is new sauBinderservice ,reset description  [repeated 2 times]
+12-09 15:02:24.071 E/PerformanceService( 1090): Failed to open /proc/6114/task/6149/ux_state (2): No such file or directory, Linux version 4.19.191  [repeated 2 times]
+12-09 15:02:24.566 W/ContextImpl(29046): Calling a method in the system process without a qualified user: android.app.ContextImpl.startService:1871 android.content.ContextWrapper.startService:827 p2.l.a:1 p2.j.a:6 m2.e.run:2 
+12-09 15:02:25.580 W/JobScheduler( 1898): Job didn't exist in JobStore: #com.google.android.providers.media.module/8761
+12-09 15:02:26.883 W/InputManager-JNI( 1898): Input channel object '9cf81e7 com.aistudio.aerolauncher.qvxkmt (client)' was disposed without first being removed with the input manager!
+12-09 15:02:33.462 W/OifaceBindUtils( 1824): bindTask, Thread[pool-2-thread-2,5,main]  [repeated 2 times]
+12-09 15:02:33.529 W/LOADTASK.AbsLoadTaskManager( 1824): shouldDiscardTask taskOwner:ExploreTab, lifeCycle:ON_STOP, task:LoadTask(type=DB, name='LocationAlbumSetLoad', owner='ExploreTab', entrance:'onContentChanged', pri:'100', extra:/Location/LocationAlbumSet), because it's not meet the condition to submit and run in background
+12-09 15:02:33.529 W/LOADTASK.AbsLoadTaskManager( 1824): shouldDiscardTask taskOwner:AlbumSetTab, lifeCycle:ON_STOP, task:LoadTask(type=DB, name='AlbumSetTabLoad', owner='AlbumSetTab', entrance:'onContentChanged', pri:'100', extra:reload: [ver=-1, start=-1, count=0, total=0]), because it's not meet the condition to submit and run in background  [repeated 5 times]
+12-09 15:02:33.533 W/OifaceBindUtils( 1824): unBindTask, Thread[pool-2-thread-2,5,main]  [repeated 2 times]
+12-09 15:02:33.548 W/FolderCShot( 1824): updateValidCShot, query CShot cursor is null or empty.  [repeated 2 times]
+12-09 15:02:33.555 W/OifaceBindUtils( 1824): bindTask, Thread[ParseHandlerThread,5,main]  [repeated 2 times]
+12-09 15:02:33.579 W/System  ( 6114): A resource failed to call release.   [repeated 16 times]
+12-09 15:02:33.586 W/FlatCShot( 1824): updateValidCShot, query CShot cursor is null or empty.  [repeated 2 times]
+12-09 15:02:34.083 E/droid.apps.maps( 6219): Unknown bits set in runtime_flags: 0x40000000
+12-09 15:02:34.097 W/UriGrantsManagerService( 1898): No permission grants found for com.google.android.apps.photos  [repeated 4 times]
+12-09 15:02:34.106 E/droid.apps.maps( 6219): Could not write anonymous vdex /system/framework/oat/arm64/mediatek-framework.vdex: Could not open /system/framework/oat/arm64/mediatek-framework.vdex for writing
+12-09 15:02:34.125 W/JobScheduler( 1898): Job didn't exist in JobStore: #com.google.android.apps.photos/1034
+12-09 15:02:34.139 W/libc    ( 6219): Access denied finding property "ro.odm.prev.product.name"
+12-09 15:02:34.198 W/droid.apps.maps( 6219): Failed to find entry 'classes.dex': Entry not found  [repeated 3 times]
+12-09 15:02:34.550 W/GConditionManager( 1824): checkAllowToSyncFile, isPowerSaveMode=true  [repeated 4 times]
+12-09 15:02:34.550 E/GMetaDataRecoveryTask( 1824): canStart fail: code = RESULT_POWER_SAVING_MODE  [repeated 4 times]
+12-09 15:02:34.622 W/Settings( 6219): Setting device_provisioned has moved from android.provider.Settings.System to android.provider.Settings.Global, returning read-only value.
+12-09 15:02:34.650 W/ActivityManager( 1898): Unable to start service Intent { cmp=com.google.android.projection.gearhead/com.google.android.apps.auto.carservice.service.impl.GearheadCarStartupService } U=0: not found
+12-09 15:02:34.650 W/ActivityManager( 1898): Unbind failed: could not find connection for android.os.BinderProxy@1b006af
+12-09 15:02:34.674 W/GMM-SatelliteConnectivity( 6219): WIFI  isActiveNetworkSatellite: false  isNetworkDisabledByOfflineModeController: false  activeNetworkInfoIsNull: false
+12-09 15:02:34.743 W/JobScheduler( 1898): Job didn't exist in JobStore: #com.google.android.apps.maps/137361750
+12-09 15:02:34.897 E/QT      ( 6219): [QT]file does not exist
+12-09 15:02:34.930 W/WearableService( 3326): onGetService: Wear is not available on this device. Calling package: com.google.android.apps.maps  [repeated 2 times]
+12-09 15:02:35.110 W/CCTFlatFileLogStore( 3326): Excessive logging: 16 events, 112456 bytes from log source GMM_COUNTERS last 0s
+12-09 15:02:35.117 W/droid.apps.maps( 6219): Monitor::Inflate: Install failed 0x31b1a58  [repeated 2 times]
+12-09 15:02:35.299 E/OplusArpPeer_euclid_psw( 1898): ARP read failure: android.system.ErrnoException: read failed: EAGAIN (Try again)
+12-09 15:02:35.301 E/OplusArpPeer_euclid_psw( 1898):  OplusArpPeer close
+12-09 15:02:36.933 W/ContextImpl( 1898): Calling a method in the system process without a qualified user: android.app.ContextImpl.sendBroadcastMultiplePermissions:1230 com.android.server.TelephonyRegistry.broadcastServiceStateChanged:3149 com.android.server.TelephonyRegistry.notifyServiceStateForPhoneId:1665 com.android.internal.telephony.ITelephonyRegistry$Stub.onTransact:492 android.os.Binder.execTransactInternal:1331   [repeated 2 times]
+12-09 15:02:36.934 W/ContextImpl( 1898): Calling a method in the system process without a qualified user: android.app.ContextImpl.sendBroadcastMultiplePermissions:1280 android.content.Context.sendBroadcastMultiplePermissions:2281 com.android.server.TelephonyRegistry.broadcastServiceStateChanged:3153 com.android.server.TelephonyRegistry.notifyServiceStateForPhoneId:1665 com.android.internal.telephony.ITelephonyRegistry$Stub.onTransact:492   [repeated 6 times]
+12-09 15:02:36.934 W/BroadcastQueue( 1898): Permission Denial: receiving Intent { act=android.intent.action.SERVICE_STATE flg=0x1000010 (has extras) } to ProcessRecord{30f8f06 2466:com.android.systemui/u0a193} (pid=2466, uid=10193) requires android.permission.ACCESS_FINE_LOCATION due to sender android (uid 1001)  [repeated 4 times]
+12-09 15:02:36.935 W/BroadcastQueue( 1898): Permission Denial: receiving Intent { act=android.intent.action.SERVICE_STATE flg=0x1000010 (has extras) } to com.google.android.cellbroadcastreceiver/com.android.cellbroadcastreceiver.CellBroadcastReceiver requires android.permission.READ_PHONE_STATE due to sender android (uid 1001)  [repeated 6 times]
+12-09 15:02:36.937 W/BroadcastQueue( 1898): Appop Denial: receiving Intent { act=android.intent.action.SERVICE_STATE flg=0x1000010 (has extras) } to ProcessRecord{636c2c0 1898:system/1000} (pid=1898, uid=1000) excludes appop android:read_phone_state due to sender android (uid 1001)  [repeated 4 times]
+12-09 15:02:36.937 W/BroadcastQueue( 1898): Appop Denial: receiving Intent { act=android.intent.action.SERVICE_STATE flg=0x1000010 (has extras) } to ProcessRecord{f688192 2659:com.android.phone/1001} (pid=2659, uid=1001) excludes appop android:read_phone_state due to sender android (uid 1001)  [repeated 6 times]
+12-09 15:02:36.939 W/BroadcastQueue( 1898): Appop Denial: receiving Intent { act=android.intent.action.SERVICE_STATE flg=0x1000010 (has extras) } to ProcessRecord{636c2c0 1898:system/1000} (pid=1898, uid=1000) excludes appop android:fine_location due to sender android (uid 1001)  [repeated 2 times]
+12-09 15:02:36.940 W/BroadcastQueue( 1898): Appop Denial: receiving Intent { act=android.intent.action.SERVICE_STATE flg=0x1000010 (has extras) } to ProcessRecord{30f8f06 2466:com.android.systemui/u0a193} (pid=2466, uid=10193) excludes appop android:read_phone_state due to sender android (uid 1001)  [repeated 2 times]
+12-09 15:02:37.039 W/hfvq    ( 4449): (REDACTED) %s
+12-09 15:02:43.572 W/UpdateRunnable( 1824): run, start
+12-09 15:02:43.573 W/UpdateRunnable( 1824): run, end
+12-09 15:02:43.574 E/ActivityThread( 1824): Failed to find provider info for com.oplus.dmp.index
+12-09 15:02:50.443 W/Battery ( 4394): ThermalControlUtils: mForegroundPkg=app.remote.adb
+12-09 15:02:50.444 W/VRR [FRTC]( 1146): invalid param { fps 0, proc_name com.aistudio.aerolauncher.qvxkmt, strict_mode 0, description com.oplus.battery, proc_id 0, rate_status 0, backend Surface, version 1, pid 0, uid 1000, enable at 2026-12-09 15:02:50, disable waiting } for current status.
+12-09 15:02:50.456 W/OnBackInvokedCallback(29761): OnBackInvokedCallback is not enabled for the application.  [repeated 2 times]
+12-09 15:02:50.456 W/OnBackInvokedCallback(29761): Set 'android:enableOnBackInvokedCallback="true"' in the application manifest.  [repeated 2 times]
+12-09 15:02:50.460 W/SensorService( 1898): SensorEventConnection sensor handle=1, package = com.applovin.impl.n1 enable
+12-09 15:02:50.460 E/SensorService( 1898): Required app com.applovin.impl.n1, uid 10278, pid 29761
+12-09 15:02:50.465 W/SensorService( 1898): SensorEventConnection sensor handle=1600615030, package = com.applovin.impl.b5 enable  [repeated 2 times]
+12-09 15:02:50.465 E/SensorService( 1898): Required app com.applovin.impl.b5, uid 10278, pid 29761  [repeated 2 times]
+12-09 15:02:50.482 W/OplusExSystemServiceHelper(30804): checkOplusExSystemService intent getComponent is null
+12-09 15:02:50.482 E/IPCThreadState(29761): attemptIncStrongHandle(96): Not supported  [repeated 2 times]
+12-09 15:02:50.486 E/mtkpower@impl( 1070): [setMode] unknown type  [repeated 2 times]
+12-09 15:02:50.542 W/SensorService( 1898): SensorEventConnection sensor handle=4, package = com.facebook.ads.redexgen.X.lp disable  [repeated 2 times]
+12-09 15:02:50.608 W/BatteryExternalStatsWorker( 1898): error reading Bluetooth stats: 11
+12-09 15:02:50.621 E/ImeBackDispatcher(29761): Ime callback not found. Ignoring unregisterReceivedCallback. callbackId: 24670787
+12-09 15:02:50.663 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup4 (../../devices/platform/1000d000.pwrap/1000d000.pwrap:mt6359-pmic/mt635x-auxadc/wakeup/wakeup4): Permission denied
+12-09 15:02:50.668 W/InputManager-JNI( 1898): Input channel object 'c4683f2 SnapshotStartingWindow for taskId=12008 (client)' was disposed without first being removed with the input manager!
+12-09 15:02:50.671 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup116 (../../devices/platform/1000d000.pwrap/1000d000.pwrap:mt6359-pmic/mt6359-rtc/wakeup/wakeup116): Permission denied
+12-09 15:02:50.685 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup170 (../../devices/platform/charger/power_supply/battery/wakeup170): Permission denied
+12-09 15:02:50.694 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup169 (../../devices/platform/charger/power_supply/usb/wakeup169): Permission denied
+12-09 15:02:50.695 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup102 (../../devices/platform/15028000.dpe/wakeup/wakeup102): Permission denied
+12-09 15:02:50.695 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup99 (../../devices/platform/1a000000.camsysisp/wakeup/wakeup99): Permission denied
+12-09 15:02:50.705 E/IPCThreadState(29545): attemptIncStrongHandle(157): Not supported
+12-09 15:02:50.707 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup139 (../../devices/platform/11016000.i2c5/i2c-5/5-0034/mt6360_pmu_chg.2.auto/wakeup/wakeup139): Permission denied
+12-09 15:02:50.708 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup167 (../../devices/platform/11007000.i2c0/i2c-0/0-005d/wakeup/wakeup167): Permission denied
+12-09 15:02:50.708 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup100 (../../devices/platform/1502a000.wpe_a/wakeup/wakeup100): Permission denied
+12-09 15:02:50.751 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup1 (../../devices/platform/10228000.gce/wakeup/wakeup1): Permission denied
+12-09 15:02:50.753 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup133 (../../devices/platform/odm/odm:oplus,track-charge/track/wakeup/wakeup133): Permission denied
+12-09 15:02:50.759 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup103 (../../devices/platform/1502e000.mfb/wakeup/wakeup103): Permission denied
+12-09 15:02:50.763 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup8 (../../devices/platform/10600000.adsp_core0/wakeup/wakeup8): Permission denied
+12-09 15:02:50.765 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup168 (../../devices/platform/charger/power_supply/ac/wakeup168): Permission denied
+12-09 15:02:50.765 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup101 (../../devices/platform/1502a000.wpe_a/wakeup/wakeup101): Permission denied
+12-09 15:02:50.773 E/android.system.suspend@1.0-service(  648): Error opening kernel wakelock stats for: wakeup166 (../../devices/platform/11007000.i2c0/i2c-0/0-005d/wakeup/wakeup166): Permission denied
+12-09 15:02:50.787 W/CpuPowerCalculator( 1898): UID 99910282 CPU cluster # mismatch: Power Profile # 3 actual # 2  [repeated 178 times]
+12-09 15:02:50.787 W/CpuPowerCalculator( 1898): UID 99910282 CPU freq # mismatch: Power Profile # 48 actual # 32  [repeated 551 times]
+12-09 15:02:51.781 W/OnBackInvokedCallback(29545): OnBackInvokedCallback is not enabled for the application.
+12-09 15:02:51.781 W/OnBackInvokedCallback(29545): Set 'android:enableOnBackInvokedCallback="true"' in the application manifest.
+12-09 15:02:53.135 E/OplusCustomizeRestrictionManagerService( 1898): getMobileDataMode error :s == null
+12-09 15:02:55.544 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; CpuFgTime = 46878 ms; CpuBgTime = 166514 ms.
+12-09 15:02:55.544 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; CpuKernelFgTime = 9798 ms; CpuKernelBgTime = 48367 ms.
+12-09 15:02:55.544 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; CpuUserFgTime = 37080 ms ; CpuUserBgTime = 118147 ms.
+12-09 15:02:55.544 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; CpuFgPower = 1.4497931558333328 mAh.; CpuBgPower = 7.36489851638889 mAh.
+12-09 15:02:55.544 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; AlarmFgWakeupCount = 0; AlarmBgWakeupCount = 0
+12-09 15:02:55.544 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; JobFgCount = 0; JobBgCount = 10; JobFgTime = 0; JobBgTime = 18439
+12-09 15:02:55.544 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; SyncFgCount = 0; SyncBgCount = 0; SyncFgTime = 0; SyncBgTime = 0
+12-09 15:02:55.544 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; WakeLockFgTime = 0 ms; WakeLockFgPower = 0.0 mAh.; WakeLockBgTime = 0 ms; WakeLockBgPower = 0.0 mAh.
+12-09 15:02:55.544 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; ScreenFgTime = 136383 ms; ScreenFgPower = 3.409575 mAh.
+12-09 15:02:55.544 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; FgWifiRxBytes = 620753 Bytes; BgWifiRxBytes = 6660422 Bytes; FgWifiTxBytes = 169559 Bytes; BgWifiTxBytes = 2034925 Bytes; FgWifiRxPackets = 677 ; BgWifiRxPackets = 6887 ; FgWifiTxPackets = 454 ; BgWifiTxPackets = 5556 ; FgWiFiScanTimeMs = 0 ; BgWiFiScanTimeMs = 0 ; FgWiFiBatchScanTimeMs = 0 ; BgWiFiBatchScanTimeMs = 0 
+12-09 15:02:55.545 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; FgWifiRxPacketsPower = 0.003573055611923337 mAh; BgWifiRxPacketsPower = 0.11358767002820969 mAh; FgWifiTxPacketsPower = 0.0023961111437529325 mAh; BgWifiTxPacketsPower = 0.09163541346788406 mAh; FgWifiScanPower = 0.0 mAh; BgWifiScanPower = 0.0 mAh; FgWifiBatchScanPower = 0.0 mAh; BgWifiBatchScanPower = 0.0 mAh; FgWiFiTotalPower = 0.0059691667556762695 mAh; BgWiFiTotalPower = 0.20522308349609375 mAh.
+12-09 15:02:55.545 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; FgGpsTime = 0 ms; BgGpsTime = 0 ms.
+12-09 15:02:55.545 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; FgGpsPower = 0.0 mAh; BgGpsPower = 0.0 mAh.
+12-09 15:02:55.545 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; FgSensorTime = 0 ms; BgSensorTime = 0 ms.
+12-09 15:02:55.545 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; FgSensorPower = 0.0 mAh; BgSensorPower = 0.0 mAh.
+12-09 15:02:55.545 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; FgCameraTime = 0 ms; BgCameraTime = 0 ms
+12-09 15:02:55.545 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; FgCameraPower = 0.0 mAh; BgCameraPower = 0.0 mAh
+12-09 15:02:55.545 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; FgFlashLightTime = 0 ms; BgFlashLightTime = 0 ms
+12-09 15:02:55.545 E/Battery ( 4394): AppStats: Uid = 10278; pkgName = app.remote.adb; FgFlashLightPower = 0.0 mAh; BgFlashLightPower = 0.0 mAh

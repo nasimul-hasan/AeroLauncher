@@ -204,6 +204,7 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
         }
 
         var dragging = false
+        var handedOffToRoot = false
         var finishedHandled = false
         val startLocalPos = longPress.position
         val coords = getLayoutCoords()
@@ -236,7 +237,7 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
 
                 // Once root Box owns active drag tracking, let root handle all moves/up cleanly
                 // even if this tile's page scrolls away and gets disposed.
-                if (dragging && isRootTrackingDrag()) {
+                if (handedOffToRoot) {
                     change.consume()
                     continue
                 }
@@ -251,7 +252,9 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
                         "Tile crossed threshold=${dragThresholdPx.toInt()}px dist=${movedDist.toInt()}px -> handoff pointer=${down.id.value} root=(${rootPos.x.toInt()},${rootPos.y.toInt()})"
                     }
                     onDragStart(down.id, rootPos, grabOffset, initialBounds)
-                    if (!isRootTrackingDrag()) {
+                    if (isRootTrackingDrag()) {
+                        handedOffToRoot = true
+                    } else {
                         onDragMove(rootPos)
                     }
                 } else if (dragging) {
@@ -260,13 +263,13 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
                 change.consume()
             }
 
-            if (dragging && !isRootTrackingDrag()) {
+            if (dragging && !handedOffToRoot && !isRootTrackingDrag()) {
                 finishedHandled = true
                 onDragEnd()
             }
         } finally {
-            // Only release pressHold if root is NOT actively dragging this pointer
-            if (!isRootTrackingDrag()) {
+            // Once handed off to root, root's PointerEventPass.Initial exclusively owns UP/reset.
+            if (!handedOffToRoot && !isRootTrackingDrag()) {
                 onPressHoldChange(false)
                 if (dragging && !finishedHandled) {
                     finishedHandled = true
@@ -274,7 +277,7 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
                     onDragEnd()
                 }
             } else {
-                MyBugLog.d("DRAG") { "Tile coroutine exited while root owns drag pointer=${down.id.value} (cross-page safe)" }
+                MyBugLog.d("DRAG") { "Tile coroutine exited cleanly (root owns pointer=${down.id.value})" }
             }
         }
     }

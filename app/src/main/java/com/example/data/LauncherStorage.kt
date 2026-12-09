@@ -181,6 +181,7 @@ class LauncherStorage(context: Context) {
             showHomeLabels = prefs.getBoolean(KEY_SHOW_HOME_LABELS, true),
             lockDesktop = prefs.getBoolean(KEY_LOCK_DESKTOP, false),
             swipeDownNotifications = prefs.getBoolean(KEY_SWIPE_DOWN_NOTIF, true),
+            doubleTapToLock = prefs.getBoolean(KEY_DOUBLE_TAP_LOCK, true),
             hiddenApps = hiddenSet,
             floatingHandleEnabled = prefs.getBoolean(KEY_FLOATING_HANDLE, true),
             invisibleHandle = prefs.getBoolean(KEY_INVISIBLE_HANDLE, true),
@@ -204,6 +205,7 @@ class LauncherStorage(context: Context) {
             .putBoolean(KEY_SHOW_HOME_LABELS, settings.showHomeLabels)
             .putBoolean(KEY_LOCK_DESKTOP, settings.lockDesktop)
             .putBoolean(KEY_SWIPE_DOWN_NOTIF, settings.swipeDownNotifications)
+            .putBoolean(KEY_DOUBLE_TAP_LOCK, settings.doubleTapToLock)
             .putStringSet(KEY_HIDDEN_APPS, settings.hiddenApps)
             .putBoolean(KEY_FLOATING_HANDLE, settings.floatingHandleEnabled)
             .putBoolean(KEY_INVISIBLE_HANDLE, settings.invisibleHandle)
@@ -231,6 +233,7 @@ class LauncherStorage(context: Context) {
             put("showHomeLabels", settings.showHomeLabels)
             put("lockDesktop", settings.lockDesktop)
             put("swipeDownNotifications", settings.swipeDownNotifications)
+            put("doubleTapToLock", settings.doubleTapToLock)
             put("hiddenApps", JSONArray(settings.hiddenApps.toList()))
             put("floatingHandleEnabled", settings.floatingHandleEnabled)
             put("invisibleHandle", settings.invisibleHandle)
@@ -274,6 +277,7 @@ class LauncherStorage(context: Context) {
                 showHomeLabels = sObj.optBoolean("showHomeLabels", true),
                 lockDesktop = sObj.optBoolean("lockDesktop", false),
                 swipeDownNotifications = sObj.optBoolean("swipeDownNotifications", true),
+                doubleTapToLock = sObj.optBoolean("doubleTapToLock", true),
                 hiddenApps = hiddenSet,
                 floatingHandleEnabled = sObj.optBoolean("floatingHandleEnabled", true),
                 invisibleHandle = sObj.optBoolean("invisibleHandle", true),
@@ -305,6 +309,10 @@ class LauncherStorage(context: Context) {
 
     fun getFloatTargetPackage(): String? = prefs.getString(KEY_FLOAT_TARGET_PKG, null)
 
+    fun triggerLockScreen() {
+        prefs.edit().putLong(KEY_LOCK_SCREEN_TRIGGER, System.currentTimeMillis()).apply()
+    }
+
     companion object {
         const val PREFS_NAME = "aero_launcher_prefs"
         const val CURRENT_PREFS_VERSION = 6
@@ -317,6 +325,7 @@ class LauncherStorage(context: Context) {
         const val KEY_SHOW_HOME_LABELS = "show_home_labels"
         const val KEY_LOCK_DESKTOP = "lock_desktop"
         const val KEY_SWIPE_DOWN_NOTIF = "swipe_down_notif"
+        const val KEY_DOUBLE_TAP_LOCK = "double_tap_to_lock"
         const val KEY_HIDDEN_APPS = "hidden_apps"
         const val KEY_FLOATING_HANDLE = "floating_handle_enabled"
         const val KEY_INVISIBLE_HANDLE = "invisible_handle"
@@ -331,5 +340,6 @@ class LauncherStorage(context: Context) {
         const val KEY_PREVIEW_TAP_TRIGGER = "preview_tap_trigger"
         const val KEY_FLOAT_TARGET_PKG = "float_target_pkg"
         const val KEY_FLOAT_LAUNCH_TRIGGER = "float_launch_trigger"
+        const val KEY_LOCK_SCREEN_TRIGGER = "lock_screen_trigger"
     }
 }

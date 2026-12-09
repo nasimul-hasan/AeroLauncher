@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -83,25 +84,37 @@ fun ExpandedFolderOverlay(
     onManageAppsClick: () -> Unit,
     onToggleLargeClick: () -> Unit
 ) {
-    BackHandler(onBack = onDismiss)
+    var isClosing by remember(folder.id) { mutableStateOf(false) }
+    val requestDismiss = remember(folder.id, onDismiss) {
+        {
+            if (!isClosing) isClosing = true
+        }
+    }
+    BackHandler(onBack = requestDismiss)
 
-    val enterProgress by rememberFrameTransition(
-        triggerKey = folder.id,
-        from = 0f,
-        to = 1f,
-        durationMs = 130L,
-        easing = TransitionTiming::easeOutCubic
+    val springProgressState = rememberSpringProgress(
+        targetValue = if (isClosing) 0f else 1f,
+        initialValue = 0f,
+        stiffnessOmega = if (isClosing) 36f else 28f,
+        onSettled = { settled ->
+            if (isClosing && settled <= 0.01f) {
+                onDismiss()
+            }
+        }
     )
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xA6000000).copy(alpha = 0.65f * enterProgress))
+            .drawBehind {
+                val p = springProgressState.value
+                drawRect(Color.Black.copy(alpha = 0.65f * p))
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onDismiss
+                onClick = requestDismiss
             )
             .padding(horizontal = 20.dp, vertical = 48.dp)
             .testTag("expanded_folder_overlay")
@@ -115,10 +128,11 @@ fun ExpandedFolderOverlay(
                     }
                 }
                 .graphicsLayer {
-                    val s = 0.93f + 0.07f * enterProgress
+                    val p = springProgressState.value
+                    val s = 0.90f + 0.10f * p
                     scaleX = s
                     scaleY = s
-                    alpha = enterProgress
+                    alpha = p
                 }
                 .clip(RoundedCornerShape(28.dp))
                 .background(Color(0xEB2A2E36))
@@ -258,7 +272,13 @@ fun AppDrawerOverlay(
     onLaunchApp: (String) -> Unit,
     onLongPressApp: (AppEntry) -> Unit
 ) {
-    BackHandler(onBack = onDismiss)
+    var isClosing by remember { mutableStateOf(false) }
+    val requestDismiss = remember(onDismiss) {
+        {
+            if (!isClosing) isClosing = true
+        }
+    }
+    BackHandler(onBack = requestDismiss)
 
     val filtered = remember(apps, query) {
         if (query.isBlank()) apps
@@ -268,20 +288,27 @@ fun AppDrawerOverlay(
         }
     }
 
-    val enterProgress by rememberFrameTransition(
-        triggerKey = "drawer_open",
-        from = 0f,
-        to = 1f,
-        durationMs = 150L,
-        easing = TransitionTiming::easeOutCubic
+    val springProgressState = rememberSpringProgress(
+        targetValue = if (isClosing) 0f else 1f,
+        initialValue = 0f,
+        stiffnessOmega = if (isClosing) 36f else 28f,
+        onSettled = { settled ->
+            if (isClosing && settled <= 0.01f) {
+                onDismiss()
+            }
+        }
     )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                alpha = enterProgress
-                translationY = (1f - enterProgress) * 42f
+                val p = springProgressState.value
+                alpha = p
+                translationY = (1f - p) * 56f
+                val s = 0.97f + 0.03f * p
+                scaleX = s
+                scaleY = s
             }
             .background(ObsidianBg.copy(alpha = 0.94f))
             .statusBarsPadding()
@@ -331,7 +358,7 @@ fun AppDrawerOverlay(
             )
             Spacer(modifier = Modifier.width(8.dp))
             IconButton(
-                onClick = onDismiss,
+                onClick = requestDismiss,
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
