@@ -638,6 +638,11 @@ object GridPacker {
                         placedPackages.add(item.packageName)
                     }
                 }
+                is DesktopItem.PinnedShortcut -> {
+                    if (item.packageName in installedSet) {
+                        cleanedItems.add(item)
+                    }
+                }
                 is DesktopItem.FolderItem -> {
                     val remaining = item.appPackages.filter { it in installedSet }.distinct()
                     if (remaining.isNotEmpty()) {
@@ -823,6 +828,7 @@ object GridPacker {
         val alreadyOnDesktop = updated.flatMap {
             when (it) {
                 is DesktopItem.AppShortcut -> listOf(it.packageName)
+                is DesktopItem.PinnedShortcut -> emptyList()
                 is DesktopItem.FolderItem -> it.appPackages
                 is DesktopItem.WidgetItem -> emptyList()
             }
@@ -947,9 +953,40 @@ object GridPacker {
         return a.col < bRight && aRight > b.col && a.row < bBottom && aBottom > b.row
     }
 
+    fun placePinnedShortcutAtPage(
+        items: List<DesktopItem>,
+        packageName: String,
+        shortcutId: String,
+        label: String,
+        preferredPage: Int,
+        showClockHeader: Boolean
+    ): List<DesktopItem> {
+        val existing = items.filterIsInstance<DesktopItem.PinnedShortcut>()
+            .firstOrNull { it.packageName == packageName && it.shortcutId == shortcutId }
+        if (existing != null) return items
+        val (p, c, r) = findNextFreeSpot(
+            items = items,
+            startPage = preferredPage.coerceAtLeast(0),
+            colSpan = 1,
+            rowSpan = 1,
+            showClockHeader = showClockHeader
+        )
+        val shortcut = DesktopItem.PinnedShortcut(
+            id = "pin_${packageName}_${shortcutId}_${UUID.randomUUID().toString().take(6)}",
+            packageName = packageName,
+            shortcutId = shortcutId,
+            label = label.ifBlank { "Shortcut" },
+            page = p,
+            col = c,
+            row = r
+        )
+        return items + shortcut
+    }
+
     private fun relocateItem(item: DesktopItem, page: Int, col: Int, row: Int): DesktopItem {
         return when (item) {
             is DesktopItem.AppShortcut -> item.copy(page = page, col = col, row = row)
+            is DesktopItem.PinnedShortcut -> item.copy(page = page, col = col, row = row)
             is DesktopItem.FolderItem -> item.copy(page = page, col = col, row = row)
             is DesktopItem.WidgetItem -> item.copy(page = page, col = col, row = row)
         }

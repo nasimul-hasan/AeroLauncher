@@ -139,9 +139,8 @@ class MainActivity : ComponentActivity() {
                     composeView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
                 }
             }
-            AeroLauncherTheme {
-                val state by viewModel.uiState.collectAsStateWithLifecycle()
-
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
+            AeroLauncherTheme(dynamicColorEnabled = state.settings.dynamicColorEnabled) {
                 LaunchedEffect(state.settings.showStatusBar, state.settings.showNavigationBar) {
                     applySystemBarVisibilityIfChanged(
                         showStatusBar = state.settings.showStatusBar,
@@ -163,10 +162,16 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     homeButtonTick = homeButtonTick.intValue,
                     iconProvider = viewModel::getAppIcon,
+                    shortcutIconProvider = viewModel::getShortcutIcon,
                     widgetController = widgetController,
                     onPageChanged = viewModel::preloadAroundPage,
                     onDoubleTapEmptySpace = viewModel::lockScreenOnDoubleTap,
                     onLaunchApp = viewModel::launchApp,
+                    onLaunchShortcut = viewModel::launchShortcut,
+                    onLoadShortcutsForApp = viewModel::loadShortcutsForApp,
+                    onClearPopupShortcuts = viewModel::clearPopupShortcuts,
+                    onPinShortcutToHome = viewModel::pinAppShortcutToHome,
+                    onRemovePinnedShortcut = viewModel::removePinnedShortcut,
                     onLaunchAppFloating = viewModel::launchAppFloating,
                     onOpenAppInfo = viewModel::openAppInfo,
                     onUninstallApp = viewModel::uninstallApp,
@@ -199,6 +204,7 @@ class MainActivity : ComponentActivity() {
                     onResetLayout = viewModel::resetLayoutToDefault,
                     onOpenOverlaySettings = viewModel::openOverlaySettings,
                     onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
+                    onOpenNotificationListenerSettings = viewModel::openNotificationListenerSettings,
                     onOpenDefaultHomeSettings = viewModel::openDefaultHomeSettings,
                     onOpenDeveloperOptions = viewModel::openDeveloperOptions,
                     onPreviewTapDot = viewModel::previewTapDotOnScreen,
@@ -207,11 +213,13 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        handlePinShortcutIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (handlePinShortcutIntent(intent)) return
         val alreadyOnHome = isActivityResumed && !wasStopped
         MyBugLog.d("LIFECYCLE") {
             "MainActivity.onNewIntent action=${intent.action} isHome=${intent.hasCategory(Intent.CATEGORY_HOME)} alreadyOnHome=$alreadyOnHome"
@@ -224,6 +232,28 @@ class MainActivity : ComponentActivity() {
                 homeButtonTick.intValue += 1
             }
         }
+    }
+
+    /**
+     * Accepts Android `ACTION_CONFIRM_PIN_SHORTCUT` requests from Chrome, Brave, Firefox,
+     * Gmail, WhatsApp, and PWAs ("Add to Home screen") and places the shortcut on Home Grid.
+     */
+    private fun handlePinShortcutIntent(intent: Intent?): Boolean {
+        if (intent == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        if (intent.action != LauncherApps.ACTION_CONFIRM_PIN_SHORTCUT) return false
+        val service = launcherAppsService
+            ?: (getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps)
+            ?: return false
+        val request = runCatching { service.getPinItemRequest(intent) }.getOrNull() ?: return false
+        if (request.requestType == LauncherApps.PinItemRequest.REQUEST_TYPE_SHORTCUT) {
+            val info = request.shortcutInfo ?: return false
+            if (runCatching { request.accept() }.getOrDefault(false)) {
+                MyBugLog.d("SHORTCUT") { "Accepted pinned shortcut pkg=${info.`package`} id=${info.id}" }
+                viewModel.pinSystemShortcutInfo(info)
+                return true
+            }
+        }
+        return false
     }
 
     @Deprecated("Deprecated in Java")

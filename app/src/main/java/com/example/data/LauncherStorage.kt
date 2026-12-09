@@ -73,6 +73,24 @@ class LauncherStorage(context: Context) {
                             add(DesktopItem.AppShortcut(id, pkg, page, col, row))
                         }
                     }
+                    "pinned_shortcut" -> {
+                        val pkg = obj.optString("packageName")
+                        val shortcutId = obj.optString("shortcutId")
+                        val label = obj.optString("label", "Shortcut")
+                        if (pkg.isNotBlank() && shortcutId.isNotBlank()) {
+                            add(
+                                DesktopItem.PinnedShortcut(
+                                    id = id.ifBlank { "pin_${pkg}_$shortcutId" },
+                                    packageName = pkg,
+                                    shortcutId = shortcutId,
+                                    label = label,
+                                    page = page,
+                                    col = col,
+                                    row = row
+                                )
+                            )
+                        }
+                    }
                     "folder" -> {
                         val name = obj.optString("name", "Folder")
                         val isLarge = obj.optBoolean("isLarge", false)
@@ -133,6 +151,12 @@ class LauncherStorage(context: Context) {
                     obj.put("type", "app")
                     obj.put("packageName", item.packageName)
                 }
+                is DesktopItem.PinnedShortcut -> {
+                    obj.put("type", "pinned_shortcut")
+                    obj.put("packageName", item.packageName)
+                    obj.put("shortcutId", item.shortcutId)
+                    obj.put("label", item.label)
+                }
                 is DesktopItem.FolderItem -> {
                     obj.put("type", "folder")
                     obj.put("name", item.name)
@@ -171,6 +195,14 @@ class LauncherStorage(context: Context) {
         val modeName = prefs.getString(KEY_FLOATING_MODE, FloatingMode.SMART_RECENTS.name)
         val mode = runCatching { FloatingMode.valueOf(modeName ?: FloatingMode.SMART_RECENTS.name) }
             .getOrDefault(FloatingMode.SMART_RECENTS)
+        val shapeName = prefs.getString(KEY_ICON_SHAPE, IconShape.REALME_SQUIRCLE.name)
+        val iconShape = runCatching { IconShape.valueOf(shapeName ?: IconShape.REALME_SQUIRCLE.name) }
+            .getOrDefault(IconShape.REALME_SQUIRCLE)
+        val badgeModeName = prefs.getString(KEY_NOTIF_BADGE_MODE, NotificationBadgeMode.DOT_ONLY.name)
+        val badgeMode = runCatching {
+            NotificationBadgeMode.valueOf(badgeModeName ?: NotificationBadgeMode.DOT_ONLY.name)
+        }.getOrDefault(NotificationBadgeMode.DOT_ONLY)
+        val iconPackPkg = prefs.getString(KEY_ICON_PACK_PKG, null)?.takeIf { it.isNotBlank() }
         val hiddenSet = prefs.getStringSet(KEY_HIDDEN_APPS, emptySet())?.toSet() ?: emptySet()
 
         return LauncherSettings(
@@ -183,6 +215,12 @@ class LauncherStorage(context: Context) {
             swipeDownNotifications = prefs.getBoolean(KEY_SWIPE_DOWN_NOTIF, true),
             doubleTapToLock = prefs.getBoolean(KEY_DOUBLE_TAP_LOCK, true),
             hiddenApps = hiddenSet,
+            iconShape = iconShape,
+            iconPackPackage = iconPackPkg,
+            dynamicColorEnabled = prefs.getBoolean(KEY_DYNAMIC_COLOR, true),
+            themedIconsEnabled = prefs.getBoolean(KEY_THEMED_ICONS, false),
+            notificationBadgesEnabled = prefs.getBoolean(KEY_NOTIF_BADGES_ENABLED, true),
+            notificationBadgeMode = badgeMode,
             floatingHandleEnabled = prefs.getBoolean(KEY_FLOATING_HANDLE, true),
             invisibleHandle = prefs.getBoolean(KEY_INVISIBLE_HANDLE, true),
             handlePosition = pos,
@@ -207,6 +245,12 @@ class LauncherStorage(context: Context) {
             .putBoolean(KEY_SWIPE_DOWN_NOTIF, settings.swipeDownNotifications)
             .putBoolean(KEY_DOUBLE_TAP_LOCK, settings.doubleTapToLock)
             .putStringSet(KEY_HIDDEN_APPS, settings.hiddenApps)
+            .putString(KEY_ICON_SHAPE, settings.iconShape.name)
+            .putString(KEY_ICON_PACK_PKG, settings.iconPackPackage ?: "")
+            .putBoolean(KEY_DYNAMIC_COLOR, settings.dynamicColorEnabled)
+            .putBoolean(KEY_THEMED_ICONS, settings.themedIconsEnabled)
+            .putBoolean(KEY_NOTIF_BADGES_ENABLED, settings.notificationBadgesEnabled)
+            .putString(KEY_NOTIF_BADGE_MODE, settings.notificationBadgeMode.name)
             .putBoolean(KEY_FLOATING_HANDLE, settings.floatingHandleEnabled)
             .putBoolean(KEY_INVISIBLE_HANDLE, settings.invisibleHandle)
             .putString(KEY_HANDLE_POSITION, settings.handlePosition.name)
@@ -235,6 +279,12 @@ class LauncherStorage(context: Context) {
             put("swipeDownNotifications", settings.swipeDownNotifications)
             put("doubleTapToLock", settings.doubleTapToLock)
             put("hiddenApps", JSONArray(settings.hiddenApps.toList()))
+            put("iconShape", settings.iconShape.name)
+            put("iconPackPackage", settings.iconPackPackage ?: "")
+            put("dynamicColorEnabled", settings.dynamicColorEnabled)
+            put("themedIconsEnabled", settings.themedIconsEnabled)
+            put("notificationBadgesEnabled", settings.notificationBadgesEnabled)
+            put("notificationBadgeMode", settings.notificationBadgeMode.name)
             put("floatingHandleEnabled", settings.floatingHandleEnabled)
             put("invisibleHandle", settings.invisibleHandle)
             put("handlePosition", settings.handlePosition.name)
@@ -269,6 +319,16 @@ class LauncherStorage(context: Context) {
             val mode = runCatching {
                 FloatingMode.valueOf(sObj.optString("floatingMode", FloatingMode.SMART_RECENTS.name))
             }.getOrDefault(FloatingMode.SMART_RECENTS)
+            val iconShape = runCatching {
+                IconShape.valueOf(sObj.optString("iconShape", IconShape.REALME_SQUIRCLE.name))
+            }.getOrDefault(IconShape.REALME_SQUIRCLE)
+            val badgeMode = runCatching {
+                NotificationBadgeMode.valueOf(
+                    sObj.optString("notificationBadgeMode", NotificationBadgeMode.DOT_ONLY.name)
+                )
+            }.getOrDefault(NotificationBadgeMode.DOT_ONLY)
+            val iconPackPkg = sObj.optString("iconPackPackage", "").takeIf { it.isNotBlank() }
+
             val settings = LauncherSettings(
                 appDrawerEnabled = sObj.optBoolean("appDrawerEnabled", false),
                 showClockHeader = sObj.optBoolean("showClockHeader", false),
@@ -279,6 +339,12 @@ class LauncherStorage(context: Context) {
                 swipeDownNotifications = sObj.optBoolean("swipeDownNotifications", true),
                 doubleTapToLock = sObj.optBoolean("doubleTapToLock", true),
                 hiddenApps = hiddenSet,
+                iconShape = iconShape,
+                iconPackPackage = iconPackPkg,
+                dynamicColorEnabled = sObj.optBoolean("dynamicColorEnabled", true),
+                themedIconsEnabled = sObj.optBoolean("themedIconsEnabled", false),
+                notificationBadgesEnabled = sObj.optBoolean("notificationBadgesEnabled", true),
+                notificationBadgeMode = badgeMode,
                 floatingHandleEnabled = sObj.optBoolean("floatingHandleEnabled", true),
                 invisibleHandle = sObj.optBoolean("invisibleHandle", true),
                 handlePosition = pos,
@@ -315,7 +381,7 @@ class LauncherStorage(context: Context) {
 
     companion object {
         const val PREFS_NAME = "aero_launcher_prefs"
-        const val CURRENT_PREFS_VERSION = 6
+        const val CURRENT_PREFS_VERSION = 7
         const val KEY_PREFS_VERSION = "prefs_version"
         const val KEY_LAYOUT_JSON = "layout_json"
         const val KEY_APP_DRAWER = "app_drawer_enabled"
@@ -327,6 +393,12 @@ class LauncherStorage(context: Context) {
         const val KEY_SWIPE_DOWN_NOTIF = "swipe_down_notif"
         const val KEY_DOUBLE_TAP_LOCK = "double_tap_to_lock"
         const val KEY_HIDDEN_APPS = "hidden_apps"
+        const val KEY_ICON_SHAPE = "icon_shape"
+        const val KEY_ICON_PACK_PKG = "icon_pack_package"
+        const val KEY_DYNAMIC_COLOR = "dynamic_color_enabled"
+        const val KEY_THEMED_ICONS = "themed_icons_enabled"
+        const val KEY_NOTIF_BADGES_ENABLED = "notif_badges_enabled"
+        const val KEY_NOTIF_BADGE_MODE = "notif_badge_mode"
         const val KEY_FLOATING_HANDLE = "floating_handle_enabled"
         const val KEY_INVISIBLE_HANDLE = "invisible_handle"
         const val KEY_HANDLE_POSITION = "handle_position"

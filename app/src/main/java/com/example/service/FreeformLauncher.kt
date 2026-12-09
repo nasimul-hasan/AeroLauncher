@@ -146,14 +146,32 @@ object FreeformLauncher {
         return resolved?.activityInfo?.packageName == context.packageName
     }
 
+    fun hasNotificationListenerPermission(context: Context): Boolean {
+        val flat = Settings.Secure.getString(
+            context.contentResolver,
+            "enabled_notification_listeners"
+        ).orEmpty()
+        val expected = ComponentName(context, AeroNotificationListenerService::class.java)
+        return flat.contains(expected.flattenToString(), ignoreCase = true) ||
+            flat.contains(expected.flattenToShortString(), ignoreCase = true) ||
+            flat.contains(context.packageName, ignoreCase = true)
+    }
+
     fun queryPermissionStatus(context: Context): SystemPermissionStatus {
         return SystemPermissionStatus(
             hasOverlayPermission = hasOverlayPermission(context),
             isAccessibilityEnabled = isAccessibilityServiceEnabled(context),
             isFreeformFeatureSupported = isFreeformFeatureSupported(context),
             isFreeformDeveloperSettingEnabled = isFreeformDeveloperSettingEnabled(context),
-            isDefaultHome = isDefaultHomeLauncher(context)
+            isDefaultHome = isDefaultHomeLauncher(context),
+            hasNotificationListenerPermission = hasNotificationListenerPermission(context)
         )
+    }
+
+    fun openNotificationListenerSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
     }
 
     fun openOverlayPermissionSettings(context: Context) {

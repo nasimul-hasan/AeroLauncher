@@ -11,8 +11,6 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateIntOffsetAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -68,7 +66,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -91,12 +88,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.data.AppEntry
+import com.example.data.AppShortcutItem
 import com.example.data.DesktopItem
 import com.example.data.GRID_COLUMNS
 import com.example.data.GRID_ROWS
 import com.example.data.GridPacker
+import com.example.data.IconShape
 import com.example.data.LauncherSettings
 import com.example.data.MAX_DOCK_APPS
+import com.example.data.NotificationBadgeMode
 import com.example.data.PAGE_ONE_HEADER_ROWS
 import com.example.ui.components.AppIconTile
 import com.example.ui.components.ClockDateHeader
@@ -104,12 +104,12 @@ import com.example.ui.components.CompactFolderTile
 import com.example.ui.components.HOME_ICON_SIZE
 import com.example.ui.components.HOME_TILE_VISUAL_HEIGHT
 import com.example.ui.components.LargeFolderCard
+import com.example.ui.components.PinnedShortcutTile
 import com.example.ui.components.TileDragCallbacks
 import com.example.ui.theme.ActivePageDot
 import com.example.ui.theme.FolderGlassSurface
 import com.example.ui.theme.InactivePageDot
 import com.example.ui.theme.PopupGlassSurface
-import com.example.ui.theme.SkyAccent
 import com.example.ui.theme.TextPrimary
 import com.example.util.MyBugLog
 import com.example.viewmodel.LauncherUiState
@@ -124,7 +124,18 @@ import kotlinx.coroutines.launch
 data class AppMenuTarget(
     val packageName: String,
     val itemId: String? = null,
-    val isInDock: Boolean = false
+    val isInDock: Boolean = false,
+    val anchorBounds: Rect? = null
+)
+
+private data class FolderMenuTarget(
+    val folder: DesktopItem.FolderItem,
+    val anchorBounds: Rect? = null
+)
+
+private data class PinnedShortcutMenuTarget(
+    val shortcut: DesktopItem.PinnedShortcut,
+    val anchorBounds: Rect? = null
 )
 
 private val DRAG_GHOST_COLOR = Color(0x33FFFFFF)
@@ -157,10 +168,16 @@ fun HomeScreen(
     state: LauncherUiState,
     homeButtonTick: Int = 0,
     iconProvider: (String) -> ImageBitmap?,
+    shortcutIconProvider: (String, String) -> ImageBitmap? = { _, _ -> null },
     widgetController: WidgetController? = null,
     onPageChanged: (Int) -> Unit = {},
     onDoubleTapEmptySpace: () -> Unit = {},
     onLaunchApp: (String, AndroidRect?) -> Unit,
+    onLaunchShortcut: (packageName: String, shortcutId: String, sourceBounds: AndroidRect?) -> Unit = { _, _, _ -> },
+    onLoadShortcutsForApp: (String) -> Unit = {},
+    onClearPopupShortcuts: () -> Unit = {},
+    onPinShortcutToHome: (AppShortcutItem, Int) -> Unit = { _, _ -> },
+    onRemovePinnedShortcut: (String) -> Unit = {},
     onLaunchAppFloating: (String) -> Unit,
     onOpenAppInfo: (String) -> Unit,
     onUninstallApp: (String) -> Unit,
@@ -193,6 +210,7 @@ fun HomeScreen(
     onResetLayout: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    onOpenNotificationListenerSettings: () -> Unit = {},
     onOpenDefaultHomeSettings: () -> Unit,
     onOpenDeveloperOptions: () -> Unit,
     onPreviewTapDot: () -> Unit,
@@ -221,7 +239,8 @@ fun HomeScreen(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
 
     var appMenuTarget by remember { mutableStateOf<AppMenuTarget?>(null) }
-    var folderMenuTarget by remember { mutableStateOf<DesktopItem.FolderItem?>(null) }
+    var folderMenuTarget by remember { mutableStateOf<FolderMenuTarget?>(null) }
+    var pinnedShortcutMenuTarget by remember { mutableStateOf<PinnedShortcutMenuTarget?>(null) }
     var showDesktopMenu by remember { mutableStateOf(false) }
     var showWidgetPicker by remember { mutableStateOf(false) }
     var activeResizeWidgetId by remember { mutableStateOf<String?>(null) }
@@ -232,6 +251,16 @@ fun HomeScreen(
     var renameFolderTarget by remember { mutableStateOf<DesktopItem.FolderItem?>(null) }
     var manageFolderTarget by remember { mutableStateOf<DesktopItem.FolderItem?>(null) }
     var movePageItemId by remember { mutableStateOf<String?>(null) }
+
+    // Load Android App Shortcuts off-thread whenever an App Context Menu opens
+    LaunchedEffect(appMenuTarget?.packageName) {
+        val pkg = appMenuTarget?.packageName
+        if (pkg != null) {
+            onLoadShortcutsForApp(pkg)
+        } else {
+            onClearPopupShortcuts()
+        }
+    }
 
     // -------------------------------------------------------------------------
     // Zero-Recomposition Root-Tracked Drag-and-Drop State (60/120fps)
@@ -495,6 +524,7 @@ fun HomeScreen(
         // Immediately dismiss any open context menu, resize frame, or prior snap-back
         appMenuTarget = null
         folderMenuTarget = null
+        pinnedShortcutMenuTarget = null
         showDesktopMenu = false
         activeResizeWidgetId = null
         dragState.snapBack?.let { pending ->
@@ -639,6 +669,12 @@ fun HomeScreen(
                                 target.targetShortcut.col,
                                 target.targetShortcut.row
                             )
+                            is DragSourceItem.GridPinnedShortcut -> onDropGridItemOnCell(
+                                source.shortcut.id,
+                                target.targetShortcut.page,
+                                target.targetShortcut.col,
+                                target.targetShortcut.row
+                            )
                             is DragSourceItem.GridFolder, is DragSourceItem.GridWidget -> Unit
                         }
                     }
@@ -674,6 +710,12 @@ fun HomeScreen(
                 is DragHoverTarget.GridCell -> {
                     when (source) {
                         is DragSourceItem.GridApp -> onDropGridItemOnCell(
+                            source.shortcut.id,
+                            target.page,
+                            target.col,
+                            target.row
+                        )
+                        is DragSourceItem.GridPinnedShortcut -> onDropGridItemOnCell(
                             source.shortcut.id,
                             target.page,
                             target.col,
@@ -719,6 +761,7 @@ fun HomeScreen(
         if (targetSnapOffset != null && (targetSnapOffset - releaseFromOffset).getDistance() > 4f) {
             dragState.snapBack = SnapBackAnimationState(
                 source = source,
+                hoverTarget = target,
                 fromOffset = releaseFromOffset,
                 targetOffset = targetSnapOffset,
                 tileWidthPx = tileW,
@@ -794,37 +837,25 @@ fun HomeScreen(
             }
             .background(Color.Transparent)
     ) {
+        val activeNotificationCounts = if (state.settings.notificationBadgesEnabled) {
+            state.notificationCounts
+        } else {
+            emptyMap()
+        }
+        val activeIconShape = state.settings.iconShape
+        val activeBadgeMode = state.settings.notificationBadgeMode
+
         if (state.isLoading) {
             CircularProgressIndicator(
-                color = SkyAccent,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.align(Alignment.Center)
             )
         } else {
-            val isDraggingOutsideFolderNow =
-                dragState.activeSource is DragSourceItem.ExpandedFolderApp &&
-                    dragState.hasExitedExpandedFolder
-            val isBlurOverlayActive =
-                (state.expandedFolderId != null && !isDraggingOutsideFolderNow) ||
-                    (state.isDrawerOpen && state.settings.appDrawerEnabled) ||
-                    state.isT9SearchOpen
-            val blurProgress by animateFloatAsState(
-                targetValue = if (isBlurOverlayActive) 1f else 0f,
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
-                label = "desktop_blur_progress"
-            )
-            // Native Android 12+ (API 31+) live desktop blur behind Expanded Folder / Drawer / Search.
-            // Zero GPU RenderEffect modifier attached when blurProgress <= 0.01f (100% idle/swipe speed!).
-            val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurProgress > 0.01f) {
-                Modifier.blur((18f * blurProgress).dp)
-            } else {
-                Modifier
-            }
             val effectiveDragSource = dragState.activeSource ?: dragState.snapBack?.source
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(blurModifier)
                     // Stable IgnoringVisibility insets prevent vertical layout jumps when
                     // returning from fullscreen apps or during ColorOS system-bar transitions.
                     .then(
@@ -889,6 +920,10 @@ fun HomeScreen(
                             is DragHoverTarget.MergeWithApp -> if (ht.targetShortcut.page == pageIndex) ht else null
                             else -> null
                         }
+                        val pageReflowTarget = when (val ht = dragState.hoverTarget ?: dragState.snapBack?.hoverTarget) {
+                            is DragHoverTarget.GridCell -> if (ht.page == pageIndex) ht else null
+                            else -> null
+                        }
                         // Isolate each desktop page in its own hardware RenderNode so RenderThread
                         // translates pre-recorded pages at locked 60/90/120Hz with zero re-rasterization!
                         Box(
@@ -906,11 +941,16 @@ fun HomeScreen(
                                 showHomeLabels = state.settings.showHomeLabels,
                                 lockDesktop = state.settings.lockDesktop,
                                 iconCacheVersion = state.iconCacheVersion,
+                                iconShape = activeIconShape,
+                                notificationCounts = activeNotificationCounts,
+                                badgeMode = activeBadgeMode,
                                 iconProvider = iconProvider,
+                                shortcutIconProvider = shortcutIconProvider,
                                 widgetController = widgetController,
                                 activeResizeWidgetId = activeResizeWidgetId,
                                 activeDragSource = effectiveDragSource,
                                 dragHoverTarget = pageHoverTarget,
+                                reflowHoverTarget = pageReflowTarget,
                                 onPressHoldChange = { held -> dragState.isPressHeld = held },
                                 onStartDragItem = { ptrId, source, fingerPos, grabOffset, bounds ->
                                     startDragSession(ptrId, source, fingerPos, grabOffset, bounds)
@@ -944,16 +984,40 @@ fun HomeScreen(
                                     } else null
                                     onLaunchApp(pkg, sourceRect)
                                 },
-                                onLongPressApp = { shortcut ->
+                                onLaunchPinnedShortcut = { pinned, col, row ->
+                                    val g = gridBoundsHolder.rect
+                                    val sourceRect = if (g != null && g.width > 0f && g.height > 0f) {
+                                        val cwPx = g.width / GRID_COLUMNS
+                                        val chPx = g.height / GRID_ROWS
+                                        AndroidRect(
+                                            (g.left + col * cwPx).toInt(),
+                                            (g.top + row * chPx).toInt(),
+                                            (g.left + (col + 1) * cwPx).toInt(),
+                                            (g.top + (row + 1) * chPx).toInt()
+                                        )
+                                    } else null
+                                    onLaunchShortcut(pinned.packageName, pinned.shortcutId, sourceRect)
+                                },
+                                onLongPressApp = { shortcut, bounds ->
                                     appMenuTarget = AppMenuTarget(
                                         packageName = shortcut.packageName,
                                         itemId = shortcut.id,
-                                        isInDock = shortcut.packageName in state.dockPackages
+                                        isInDock = shortcut.packageName in state.dockPackages,
+                                        anchorBounds = bounds
+                                    )
+                                },
+                                onLongPressPinnedShortcut = { pinned, bounds ->
+                                    pinnedShortcutMenuTarget = PinnedShortcutMenuTarget(
+                                        shortcut = pinned,
+                                        anchorBounds = bounds
                                     )
                                 },
                                 onOpenFolder = onOpenFolder,
-                                onLongPressFolder = { folder ->
-                                    folderMenuTarget = folder
+                                onLongPressFolder = { folder, bounds ->
+                                    folderMenuTarget = FolderMenuTarget(
+                                        folder = folder,
+                                        anchorBounds = bounds
+                                    )
                                 },
                                 onEmptyTap = {
                                     if (activeResizeWidgetId != null) {
@@ -1031,6 +1095,9 @@ fun HomeScreen(
                     appMap = state.appMap,
                     lockDesktop = state.settings.lockDesktop,
                     iconCacheVersion = state.iconCacheVersion,
+                    iconShape = activeIconShape,
+                    notificationCounts = activeNotificationCounts,
+                    badgeMode = activeBadgeMode,
                     iconProvider = iconProvider,
                     activeDragSource = effectiveDragSource,
                     hoveredDockSlot = (dragState.hoverTarget as? DragHoverTarget.DockSlot)?.slotIndex,
@@ -1059,11 +1126,12 @@ fun HomeScreen(
                         } else null
                         onLaunchApp(pkg, sourceRect)
                     },
-                    onLongPressApp = { pkg ->
+                    onLongPressApp = { pkg, bounds ->
                         appMenuTarget = AppMenuTarget(
                             packageName = pkg,
                             itemId = null,
-                            isInDock = true
+                            isInDock = true,
+                            anchorBounds = bounds
                         )
                     },
                     onEmptyLongPress = {
@@ -1096,6 +1164,9 @@ fun HomeScreen(
                     appMap = state.appMap,
                     iconProvider = iconProvider,
                     iconCacheVersion = state.iconCacheVersion,
+                    iconShape = activeIconShape,
+                    notificationCounts = activeNotificationCounts,
+                    badgeMode = activeBadgeMode,
                     draggedOutPackage = (dragState.activeSource as? DragSourceItem.ExpandedFolderApp)?.packageName,
                     onCardBoundsChanged = { bounds -> dragState.expandedFolderCardBounds = bounds },
                     onStartDragFolderApp = if (state.settings.lockDesktop) null else { ptrId, pkg, fingerPos, grabOffset, bounds ->
@@ -1110,11 +1181,12 @@ fun HomeScreen(
                     },
                     onDismiss = onCloseFolder,
                     onLaunchApp = { pkg -> onLaunchApp(pkg, null) },
-                    onLongPressApp = { pkg ->
+                    onLongPressApp = { pkg, bounds ->
                         appMenuTarget = AppMenuTarget(
                             packageName = pkg,
                             itemId = null,
-                            isInDock = pkg in state.dockPackages
+                            isInDock = pkg in state.dockPackages,
+                            anchorBounds = bounds
                         )
                     },
                     onRenameClick = { renameFolderTarget = expandedFolder },
@@ -1131,7 +1203,9 @@ fun HomeScreen(
             gridBounds = gridBoundsHolder.rect,
             appMap = state.appMap,
             iconCacheVersion = state.iconCacheVersion,
+            iconShape = activeIconShape,
             iconProvider = iconProvider,
+            shortcutIconProvider = shortcutIconProvider,
             showHomeLabels = state.settings.showHomeLabels
         )
 
@@ -1145,14 +1219,18 @@ fun HomeScreen(
                 query = state.drawerQuery,
                 iconProvider = iconProvider,
                 iconCacheVersion = state.iconCacheVersion,
+                iconShape = activeIconShape,
+                notificationCounts = activeNotificationCounts,
+                badgeMode = activeBadgeMode,
                 onQueryChange = onUpdateDrawerQuery,
                 onDismiss = { onSetDrawerOpen(false) },
                 onLaunchApp = { pkg -> onLaunchApp(pkg, null) },
-                onLongPressApp = { app ->
+                onLongPressApp = { app, bounds ->
                     appMenuTarget = AppMenuTarget(
                         packageName = app.packageName,
                         itemId = null,
-                        isInDock = app.packageName in state.dockPackages
+                        isInDock = app.packageName in state.dockPackages,
+                        anchorBounds = bounds
                     )
                 },
                 onOpenT9Search = {
@@ -1168,16 +1246,18 @@ fun HomeScreen(
                 t9Index = state.t9Index,
                 iconProvider = iconProvider,
                 iconCacheVersion = state.iconCacheVersion,
+                iconShape = activeIconShape,
                 onDismiss = { onSetT9SearchOpen(false) },
                 onLaunchApp = { pkg ->
                     onSetT9SearchOpen(false)
                     onLaunchApp(pkg, null)
                 },
-                onLongPressApp = { app ->
+                onLongPressApp = { app, bounds ->
                     appMenuTarget = AppMenuTarget(
                         packageName = app.packageName,
                         itemId = null,
-                        isInDock = app.packageName in state.dockPackages
+                        isInDock = app.packageName in state.dockPackages,
+                        anchorBounds = bounds
                     )
                 }
             )
@@ -1202,6 +1282,7 @@ fun HomeScreen(
                 settings = state.settings,
                 permissionStatus = state.permissionStatus,
                 allApps = state.installedApps,
+                installedIconPacks = state.installedIconPacks,
                 iconProvider = iconProvider,
                 onDismiss = { onSetSettingsOpen(false) },
                 onUpdateSettings = onUpdateSettings,
@@ -1212,6 +1293,7 @@ fun HomeScreen(
                 onImportBackupJson = onImportBackupJson,
                 onOpenOverlaySettings = onOpenOverlaySettings,
                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
                 onOpenDefaultHomeSettings = onOpenDefaultHomeSettings,
                 onOpenDeveloperOptions = onOpenDeveloperOptions,
                 onPreviewTapDot = onPreviewTapDot,
@@ -1225,20 +1307,27 @@ fun HomeScreen(
             )
         }
 
-        // App Icon Long-Press Dark Popup Menu (Non-blocking so 12.dp movement can dismiss & drag!)
+        // Compact Anchored App Context Menu (opens right above/below the pressed app icon)
         appMenuTarget?.let { target ->
             val app = state.appMap[target.packageName]
             if (app != null) {
                 AppContextMenuDialog(
                     app = app,
-                    isInDock = target.isInDock,
+                    anchorBounds = target.anchorBounds,
+                    rootBounds = rootBoundsHolder.rect,
+                    shortcuts = state.activePopupShortcuts,
+                    shortcutIconProvider = shortcutIconProvider,
                     isHidden = app.packageName in state.settings.hiddenApps,
                     canMovePage = target.itemId != null,
                     showAddToHome = state.settings.appDrawerEnabled && target.itemId == null && !target.isInDock,
                     onDismiss = { appMenuTarget = null },
-                    onOpenLauncherSettings = {
+                    onLaunchShortcut = { shortcut ->
                         appMenuTarget = null
-                        onSetSettingsOpen(true)
+                        onLaunchShortcut(shortcut.packageName, shortcut.shortcutId, null)
+                    },
+                    onPinShortcutToHome = { shortcut ->
+                        appMenuTarget = null
+                        onPinShortcutToHome(shortcut, pagerState.currentPage)
                     },
                     onLaunchFloating = {
                         appMenuTarget = null
@@ -1251,10 +1340,6 @@ fun HomeScreen(
                     onAddToFolder = {
                         appMenuTarget = null
                         addToFolderPkg = app.packageName
-                    },
-                    onToggleDock = {
-                        appMenuTarget = null
-                        onToggleDock(app.packageName)
                     },
                     onMovePage = {
                         val id = target.itemId
@@ -1277,10 +1362,36 @@ fun HomeScreen(
             }
         }
 
-        // Folder Long-Press Dark Popup Menu
-        folderMenuTarget?.let { folder ->
+        // Compact Anchored Pinned Shortcut Context Menu (Web Apps / PWAs / Pinned App Actions)
+        pinnedShortcutMenuTarget?.let { target ->
+            val pinned = target.shortcut
+            PinnedShortcutContextMenuDialog(
+                shortcut = pinned,
+                anchorBounds = target.anchorBounds,
+                rootBounds = rootBoundsHolder.rect,
+                onDismiss = { pinnedShortcutMenuTarget = null },
+                onOpen = {
+                    pinnedShortcutMenuTarget = null
+                    onLaunchShortcut(pinned.packageName, pinned.shortcutId, null)
+                },
+                onMovePage = {
+                    pinnedShortcutMenuTarget = null
+                    movePageItemId = pinned.id
+                },
+                onRemove = {
+                    pinnedShortcutMenuTarget = null
+                    onRemovePinnedShortcut(pinned.id)
+                }
+            )
+        }
+
+        // Compact Anchored Folder Context Menu
+        folderMenuTarget?.let { target ->
+            val folder = target.folder
             FolderContextMenuDialog(
                 folder = folder,
+                anchorBounds = target.anchorBounds,
+                rootBounds = rootBoundsHolder.rect,
                 onDismiss = { folderMenuTarget = null },
                 onToggleSize = {
                     folderMenuTarget = null
@@ -1362,6 +1473,7 @@ fun HomeScreen(
                 installedApps = state.installedApps,
                 iconProvider = iconProvider,
                 iconCacheVersion = state.iconCacheVersion,
+                iconShape = activeIconShape,
                 preselectedPackages = listOfNotNull(createFolderPreselectedPkg),
                 onDismiss = { showCreateFolderDialog = false },
                 onConfirm = { name, selected, isLarge ->
@@ -1391,6 +1503,7 @@ fun HomeScreen(
                 initialSelected = folder.appPackages,
                 iconProvider = iconProvider,
                 iconCacheVersion = state.iconCacheVersion,
+                iconShape = activeIconShape,
                 onDismiss = { manageFolderTarget = null },
                 onConfirm = { selected ->
                     manageFolderTarget = null
@@ -1439,7 +1552,9 @@ private fun DragFloatingOverlay(
     gridBounds: Rect?,
     appMap: Map<String, AppEntry>,
     iconCacheVersion: Int,
+    iconShape: IconShape,
     iconProvider: (String) -> ImageBitmap?,
+    shortcutIconProvider: (String, String) -> ImageBitmap?,
     showHomeLabels: Boolean
 ) {
     val activeSource = dragState.activeSource
@@ -1520,14 +1635,30 @@ private fun DragFloatingOverlay(
                         app = app,
                         iconProvider = iconProvider,
                         iconCacheVersion = iconCacheVersion,
+                        iconShape = iconShape,
                         showLabel = showHomeLabels,
                         iconSize = HOME_ICON_SIZE,
                         topInset = topInsetDp,
                         onClick = {},
-                        onLongClick = {},
+                        onLongClick = { _ -> },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+            }
+            is DragSourceItem.GridPinnedShortcut -> {
+                PinnedShortcutTile(
+                    shortcut = dragSource.shortcut,
+                    shortcutIconProvider = shortcutIconProvider,
+                    appIconProvider = iconProvider,
+                    iconCacheVersion = iconCacheVersion,
+                    iconShape = iconShape,
+                    showLabel = showHomeLabels,
+                    iconSize = HOME_ICON_SIZE,
+                    topInset = topInsetDp,
+                    onClick = {},
+                    onLongClick = { _ -> },
+                    modifier = Modifier.fillMaxSize()
+                )
             }
             is DragSourceItem.DockApp -> {
                 val app = appMap[dragSource.packageName]
@@ -1536,10 +1667,11 @@ private fun DragFloatingOverlay(
                         app = app,
                         iconProvider = iconProvider,
                         iconCacheVersion = iconCacheVersion,
+                        iconShape = iconShape,
                         showLabel = false,
                         iconSize = HOME_ICON_SIZE,
                         onClick = {},
-                        onLongClick = {},
+                        onLongClick = { _ -> },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -1551,10 +1683,11 @@ private fun DragFloatingOverlay(
                         app = app,
                         iconProvider = iconProvider,
                         iconCacheVersion = iconCacheVersion,
+                        iconShape = iconShape,
                         showLabel = true,
                         iconSize = HOME_ICON_SIZE,
                         onClick = {},
-                        onLongClick = {},
+                        onLongClick = { _ -> },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -1567,12 +1700,13 @@ private fun DragFloatingOverlay(
                         appMap = appMap,
                         iconProvider = iconProvider,
                         iconCacheVersion = iconCacheVersion,
+                        iconShape = iconShape,
                         cellWidth = cellWidthDp,
                         cellHeight = cellHeightDp,
                         topInset = topInsetDp,
                         onLaunchApp = {},
                         onOpenFolder = {},
-                        onLongClickFolder = {},
+                        onLongClickFolder = { _ -> },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -1581,9 +1715,10 @@ private fun DragFloatingOverlay(
                         appMap = appMap,
                         iconProvider = iconProvider,
                         iconCacheVersion = iconCacheVersion,
+                        iconShape = iconShape,
                         topInset = topInsetDp,
                         onOpenFolder = {},
-                        onLongClick = {},
+                        onLongClick = { _ -> },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -1595,7 +1730,7 @@ private fun DragFloatingOverlay(
                         .fillMaxSize()
                         .clip(RoundedCornerShape(20.dp))
                         .background(FolderGlassSurface)
-                        .border(1.5.dp, SkyAccent, RoundedCornerShape(20.dp))
+                        .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp))
                         .padding(12.dp)
                 ) {
                     Text(
@@ -1621,11 +1756,16 @@ private fun DesktopPageGrid(
     showHomeLabels: Boolean,
     lockDesktop: Boolean,
     iconCacheVersion: Int,
+    iconShape: IconShape,
+    notificationCounts: Map<String, Int>,
+    badgeMode: NotificationBadgeMode,
     iconProvider: (String) -> ImageBitmap?,
+    shortcutIconProvider: (String, String) -> ImageBitmap?,
     widgetController: WidgetController?,
     activeResizeWidgetId: String?,
     activeDragSource: DragSourceItem?,
     dragHoverTarget: DragHoverTarget?,
+    reflowHoverTarget: DragHoverTarget.GridCell?,
     onPressHoldChange: (Boolean) -> Unit,
     onStartDragItem: (PointerId?, DragSourceItem, Offset, Offset, Rect) -> Unit,
     onMoveDragItem: (Offset) -> Unit,
@@ -1636,9 +1776,11 @@ private fun DesktopPageGrid(
     onResizeWidget: (itemId: String, col: Int, row: Int, colSpan: Int, rowSpan: Int) -> Unit,
     onRemoveWidget: (itemId: String) -> Unit,
     onLaunchApp: (pkg: String, col: Int, row: Int) -> Unit,
-    onLongPressApp: (DesktopItem.AppShortcut) -> Unit,
+    onLaunchPinnedShortcut: (DesktopItem.PinnedShortcut, col: Int, row: Int) -> Unit,
+    onLongPressApp: (DesktopItem.AppShortcut, Rect?) -> Unit,
+    onLongPressPinnedShortcut: (DesktopItem.PinnedShortcut, Rect?) -> Unit,
     onOpenFolder: (String) -> Unit,
-    onLongPressFolder: (DesktopItem.FolderItem) -> Unit,
+    onLongPressFolder: (DesktopItem.FolderItem, Rect?) -> Unit,
     onEmptyTap: () -> Unit,
     onEmptyDoubleTap: () -> Unit,
     onEmptyLongPress: () -> Unit,
@@ -1783,24 +1925,26 @@ private fun DesktopPageGrid(
         val density = LocalDensity.current
         val cellWPx = remember(density, cellWidth) { with(density) { cellWidth.toPx() } }
         val cellHPx = remember(density, cellHeight) { with(density) { cellHeight.toPx() } }
-        val reflowDeltas = remember(items, pageIndex, activeDragSource, dragHoverTarget, showClockHeader) {
-            if (dragHoverTarget is DragHoverTarget.GridCell &&
-                dragHoverTarget.page == pageIndex &&
-                dragHoverTarget.colSpan == 1 &&
-                dragHoverTarget.rowSpan == 1
+        val reflowDeltas = remember(items, pageIndex, activeDragSource, reflowHoverTarget, showClockHeader) {
+            if (reflowHoverTarget != null &&
+                reflowHoverTarget.page == pageIndex &&
+                reflowHoverTarget.colSpan == 1 &&
+                reflowHoverTarget.rowSpan == 1
             ) {
                 GridPacker.previewReflowOffsets(
                     items = items,
                     page = pageIndex,
                     draggedItemId = activeDragSource?.itemIdOrNull,
-                    hoverCol = dragHoverTarget.col,
-                    hoverRow = dragHoverTarget.row,
+                    hoverCol = reflowHoverTarget.col,
+                    hoverRow = reflowHoverTarget.row,
                     showClockHeader = showClockHeader
                 )
             } else {
                 emptyMap()
             }
         }
+
+        val isDragOrSnapActive = activeDragSource != null
 
         items.forEach { item ->
             key(item.id) {
@@ -1816,16 +1960,42 @@ private fun DesktopPageGrid(
                 } else {
                     IntOffset.Zero
                 }
-                val animatedReflowOffset by animateIntOffsetAsState(
-                    targetValue = targetReflowPx,
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 450f),
-                    label = "tile_reflow_${item.id}"
-                )
+
+                // Zero-idle-RAM reflow: only allocate Animatable + LaunchedEffect during an active drag/snap!
+                val reflowOffsetModifier = if (isDragOrSnapActive) {
+                    val reflowAnim = remember(item.id) { Animatable(IntOffset.Zero, IntOffset.VectorConverter) }
+                    val lastCommittedPos = remember(item.id) {
+                        object {
+                            var page = item.page
+                            var col = item.col
+                            var row = item.row
+                        }
+                    }
+                    LaunchedEffect(item.page, item.col, item.row, targetReflowPx) {
+                        val gridCoordsChanged = lastCommittedPos.page != item.page ||
+                            lastCommittedPos.col != item.col ||
+                            lastCommittedPos.row != item.row
+                        if (gridCoordsChanged) {
+                            lastCommittedPos.page = item.page
+                            lastCommittedPos.col = item.col
+                            lastCommittedPos.row = item.row
+                            reflowAnim.snapTo(targetReflowPx)
+                        } else if (reflowAnim.targetValue != targetReflowPx) {
+                            reflowAnim.animateTo(
+                                targetValue = targetReflowPx,
+                                animationSpec = spring(dampingRatio = 0.82f, stiffness = 450f)
+                            )
+                        }
+                    }
+                    Modifier.offset { reflowAnim.value }
+                } else {
+                    Modifier
+                }
 
                 Box(
                     modifier = Modifier
                         .offset(x = xOffset, y = yOffset)
-                        .offset { animatedReflowOffset }
+                        .then(reflowOffsetModifier)
                         .size(width = itemW, height = itemH)
                         .alpha(if (isBeingDragged) 0.18f else 1f)
                 ) {
@@ -1854,6 +2024,9 @@ private fun DesktopPageGrid(
                                     app = app,
                                     iconProvider = iconProvider,
                                     iconCacheVersion = iconCacheVersion,
+                                    iconShape = iconShape,
+                                    badgeCount = notificationCounts[app.packageName] ?: 0,
+                                    badgeMode = badgeMode,
                                     showLabel = showHomeLabels,
                                     iconSize = HOME_ICON_SIZE,
                                     topInset = topInset,
@@ -1861,14 +2034,48 @@ private fun DesktopPageGrid(
                                     isMergeRingReady = isRingReady,
                                     dragCallbacks = dragCallbacks,
                                     onClick = { onLaunchApp(app.packageName, item.col, item.row) },
-                                    onLongClick = { onLongPressApp(item) },
+                                    onLongClick = { bounds -> onLongPressApp(item, bounds) },
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
                         }
+                        is DesktopItem.PinnedShortcut -> {
+                            val dragCallbacks = remember(item, lockDesktop) {
+                                if (lockDesktop) null else TileDragCallbacks(
+                                    onPressHoldChange = onPressHoldChange,
+                                    onDragStart = { ptrId, fingerPos, grabOffset, bounds ->
+                                        onStartDragItem(ptrId, DragSourceItem.GridPinnedShortcut(item), fingerPos, grabOffset, bounds)
+                                    },
+                                    onDragMove = onMoveDragItem,
+                                    onDragEnd = onEndDragItem,
+                                    onDragCancel = onCancelDragItem,
+                                    isRootTrackingDrag = isRootTrackingDrag
+                                )
+                            }
+
+                            PinnedShortcutTile(
+                                shortcut = item,
+                                shortcutIconProvider = shortcutIconProvider,
+                                appIconProvider = iconProvider,
+                                iconCacheVersion = iconCacheVersion,
+                                iconShape = iconShape,
+                                showLabel = showHomeLabels,
+                                iconSize = HOME_ICON_SIZE,
+                                topInset = topInset,
+                                dragCallbacks = dragCallbacks,
+                                onClick = { onLaunchPinnedShortcut(item, item.col, item.row) },
+                                onLongClick = { bounds -> onLongPressPinnedShortcut(item, bounds) },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                         is DesktopItem.FolderItem -> {
                             val isFolderHighlighted =
                                 (dragHoverTarget as? DragHoverTarget.AddToExistingFolder)?.folderId == item.id
+                            val folderBadgeTotal = if (notificationCounts.isEmpty()) {
+                                0
+                            } else {
+                                item.appPackages.sumOf { notificationCounts[it] ?: 0 }
+                            }
                             val dragCallbacks = remember(item, lockDesktop) {
                                 if (lockDesktop) null else TileDragCallbacks(
                                     onPressHoldChange = onPressHoldChange,
@@ -1888,6 +2095,9 @@ private fun DesktopPageGrid(
                                     appMap = appMap,
                                     iconProvider = iconProvider,
                                     iconCacheVersion = iconCacheVersion,
+                                    iconShape = iconShape,
+                                    badgeCount = folderBadgeTotal,
+                                    badgeMode = badgeMode,
                                     cellWidth = cellWidth,
                                     cellHeight = cellHeight,
                                     topInset = topInset,
@@ -1895,7 +2105,7 @@ private fun DesktopPageGrid(
                                     dragCallbacks = dragCallbacks,
                                     onLaunchApp = { pkg -> onLaunchApp(pkg, item.col, item.row) },
                                     onOpenFolder = { onOpenFolder(item.id) },
-                                    onLongClickFolder = { onLongPressFolder(item) },
+                                    onLongClickFolder = { bounds -> onLongPressFolder(item, bounds) },
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
@@ -1904,11 +2114,14 @@ private fun DesktopPageGrid(
                                     appMap = appMap,
                                     iconProvider = iconProvider,
                                     iconCacheVersion = iconCacheVersion,
+                                    iconShape = iconShape,
+                                    badgeCount = folderBadgeTotal,
+                                    badgeMode = badgeMode,
                                     topInset = topInset,
                                     isDropTargetHighlighted = isFolderHighlighted,
                                     dragCallbacks = dragCallbacks,
                                     onOpenFolder = { onOpenFolder(item.id) },
-                                    onLongClick = { onLongPressFolder(item) },
+                                    onLongClick = { bounds -> onLongPressFolder(item, bounds) },
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -2054,6 +2267,9 @@ private fun PersistentDockBar(
     appMap: Map<String, AppEntry>,
     lockDesktop: Boolean,
     iconCacheVersion: Int,
+    iconShape: IconShape,
+    notificationCounts: Map<String, Int>,
+    badgeMode: NotificationBadgeMode,
     iconProvider: (String) -> ImageBitmap?,
     activeDragSource: DragSourceItem?,
     hoveredDockSlot: Int?,
@@ -2062,7 +2278,7 @@ private fun PersistentDockBar(
     onStartDragDockApp: (pointerId: PointerId?, pkg: String, slotIndex: Int, fingerPos: Offset, grabOffset: Offset, bounds: Rect) -> Unit,
     isRootTrackingDrag: () -> Boolean,
     onLaunchApp: (pkg: String, slotIndex: Int) -> Unit,
-    onLongPressApp: (String) -> Unit,
+    onLongPressApp: (String, Rect?) -> Unit,
     onEmptyLongPress: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -2092,7 +2308,7 @@ private fun PersistentDockBar(
                     )
             ) {
                 Text(
-                    text = "Long-press an app to pin to Dock",
+                    text = "Drag any app here to pin to Dock",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextPrimary.copy(alpha = 0.65f)
                 )
@@ -2131,11 +2347,14 @@ private fun PersistentDockBar(
                             app = app,
                             iconProvider = iconProvider,
                             iconCacheVersion = iconCacheVersion,
+                            iconShape = iconShape,
+                            badgeCount = notificationCounts[app.packageName] ?: 0,
+                            badgeMode = badgeMode,
                             showLabel = false,
                             iconSize = HOME_ICON_SIZE,
                             dragCallbacks = dragCallbacks,
                             onClick = { onLaunchApp(app.packageName, slotIndex) },
-                            onLongClick = { onLongPressApp(app.packageName) },
+                            onLongClick = { bounds -> onLongPressApp(app.packageName, bounds) },
                             modifier = Modifier.alpha(if (isBeingDraggedFromDock) 0.18f else 1f)
                         )
                     } else {

@@ -1,6 +1,5 @@
 package com.example.ui
 
-import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -62,14 +61,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.geometry.Rect
 import com.example.data.AppEntry
+import com.example.data.IconShape
 import com.example.data.T9AppIndex
 import com.example.ui.components.AppIconTile
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
 import com.example.ui.theme.PopupGlassBorder
 import com.example.ui.theme.PopupGlassSurface
-import com.example.ui.theme.SkyAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
@@ -88,21 +88,18 @@ private val T9_KEYPAD_ROWS = listOf(
 
 /**
  * Keyboard-First Instant App Search Overlay (with optional 1-tap T9 keypad toggle).
- *
- * - Opens immediately with the system keyboard focused so you can type app names or initials right away.
- * - Pre-indexed search (`T9AppIndex`) matches both QWERTY text AND T9 digits in < 0.2ms.
- * - Pressing Go / Enter on the keyboard launches the top match immediately.
- * - Respects `imePadding()` so matched icons stay cleanly visible above the keyboard.
  */
 @Composable
 fun T9SearchOverlay(
     t9Index: T9AppIndex,
     iconProvider: (String) -> ImageBitmap?,
     iconCacheVersion: Int = 0,
+    iconShape: IconShape = IconShape.REALME_SQUIRCLE,
     onDismiss: () -> Unit,
     onLaunchApp: (String) -> Unit,
-    onLongPressApp: (AppEntry) -> Unit
+    onLongPressApp: (AppEntry, Rect?) -> Unit
 ) {
+    val accent = MaterialTheme.colorScheme.primary
     val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
@@ -134,7 +131,6 @@ fun T9SearchOverlay(
         }
     }
 
-    val isBlurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val springProgressState = rememberFastOverlayProgress(
         targetValue = if (isClosing) 0f else 1f,
         stiffness = 380f,
@@ -156,8 +152,7 @@ fun T9SearchOverlay(
             .fillMaxSize()
             .drawBehind {
                 val p = springProgressState.value.coerceIn(0f, 1f)
-                val maxScrim = if (isBlurSupported) 0.40f else 0.58f
-                drawRect(Color.Black.copy(alpha = maxScrim * p))
+                drawRect(Color.Black.copy(alpha = 0.58f * p))
             }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -204,7 +199,7 @@ fun T9SearchOverlay(
                             Icon(
                                 imageVector = Icons.Default.Search,
                                 contentDescription = "Search apps",
-                                tint = SkyAccent
+                                tint = accent
                             )
                         },
                         trailingIcon = {
@@ -233,7 +228,7 @@ fun T9SearchOverlay(
                             }
                         ),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = SkyAccent,
+                            focusedBorderColor = accent,
                             unfocusedBorderColor = ObsidianBorder,
                             focusedContainerColor = ObsidianCard,
                             unfocusedContainerColor = ObsidianCard,
@@ -256,7 +251,7 @@ fun T9SearchOverlay(
                             .background(ObsidianCard)
                             .border(
                                 1.dp,
-                                if (query.isNotEmpty()) SkyAccent else ObsidianBorder,
+                                if (query.isNotEmpty()) accent else ObsidianBorder,
                                 T9SearchBarShape
                             )
                             .padding(horizontal = 14.dp)
@@ -265,7 +260,7 @@ fun T9SearchOverlay(
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "T9 App Search",
-                            tint = SkyAccent,
+                            tint = accent,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
@@ -310,8 +305,8 @@ fun T9SearchOverlay(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(SkyAccent.copy(alpha = 0.14f))
-                        .border(1.dp, SkyAccent.copy(alpha = 0.42f), CircleShape)
+                        .background(accent.copy(alpha = 0.14f))
+                        .border(1.dp, accent.copy(alpha = 0.42f), CircleShape)
                         .clickable {
                             query = ""
                             useQwertyMode = !useQwertyMode
@@ -321,7 +316,7 @@ fun T9SearchOverlay(
                     Text(
                         text = if (useQwertyMode) "T9" else "ABC",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = SkyAccent
+                        color = accent
                     )
                 }
 
@@ -374,13 +369,14 @@ fun T9SearchOverlay(
                             app = app,
                             iconProvider = iconProvider,
                             iconCacheVersion = iconCacheVersion,
+                            iconShape = iconShape,
                             iconSize = 46.dp,
                             onClick = {
                                 keyboardController?.hide()
                                 onDismiss()
                                 onLaunchApp(app.packageName)
                             },
-                            onLongClick = { onLongPressApp(app) }
+                            onLongClick = { bounds -> onLongPressApp(app, bounds) }
                         )
                     }
                 }
@@ -424,8 +420,8 @@ fun T9SearchOverlay(
                                 .weight(1f)
                                 .height(50.dp)
                                 .clip(T9KeyShape)
-                                .background(SkyAccent.copy(alpha = 0.16f))
-                                .border(1.dp, SkyAccent.copy(alpha = 0.4f), T9KeyShape)
+                                .background(accent.copy(alpha = 0.16f))
+                                .border(1.dp, accent.copy(alpha = 0.4f), T9KeyShape)
                                 .clickable {
                                     query = ""
                                     useQwertyMode = true
@@ -434,7 +430,7 @@ fun T9SearchOverlay(
                             Text(
                                 text = "ABC",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = SkyAccent
+                                color = accent
                             )
                         }
 

@@ -26,6 +26,32 @@ enum class FloatingMode(val label: String, val description: String) {
     )
 }
 
+enum class IconShape(val label: String) {
+    REALME_SQUIRCLE("Realme Squircle"),
+    ROUNDED_SQUARE("Rounded Square"),
+    CIRCLE("Circle"),
+    TEARDROP("Teardrop"),
+    SYSTEM_DEFAULT("System Default")
+}
+
+enum class NotificationBadgeMode(val label: String) {
+    DOT_ONLY("Dot Only"),
+    NUMBER_COUNT("Number Count")
+}
+
+@Immutable
+data class IconPackInfo(
+    val packageName: String,
+    val label: String
+)
+
+@Immutable
+data class AppShortcutItem(
+    val packageName: String,
+    val shortcutId: String,
+    val label: String
+)
+
 @Immutable
 data class AppEntry(
     val packageName: String,
@@ -46,6 +72,24 @@ sealed interface DesktopItem {
     data class AppShortcut(
         override val id: String,
         val packageName: String,
+        override val page: Int,
+        override val col: Int,
+        override val row: Int
+    ) : DesktopItem {
+        override val colSpan: Int = 1
+        override val rowSpan: Int = 1
+    }
+
+    /**
+     * Pinned shortcut on the Home Grid (browser web apps / PWAs, Gmail compose,
+     * WhatsApp direct chat, Chrome bookmarks, or any Android ShortcutInfo pinned via LauncherApps).
+     */
+    @Immutable
+    data class PinnedShortcut(
+        override val id: String,
+        val packageName: String,
+        val shortcutId: String,
+        val label: String,
         override val page: Int,
         override val col: Int,
         override val row: Int
@@ -93,6 +137,12 @@ data class LauncherSettings(
     val swipeDownNotifications: Boolean = true,
     val doubleTapToLock: Boolean = true,
     val hiddenApps: Set<String> = emptySet(),
+    val iconShape: IconShape = IconShape.REALME_SQUIRCLE,
+    val iconPackPackage: String? = null,
+    val dynamicColorEnabled: Boolean = true,
+    val themedIconsEnabled: Boolean = false,
+    val notificationBadgesEnabled: Boolean = true,
+    val notificationBadgeMode: NotificationBadgeMode = NotificationBadgeMode.DOT_ONLY,
     val floatingHandleEnabled: Boolean = true,
     val invisibleHandle: Boolean = true,
     val handlePosition: HandlePosition = HandlePosition.BOTTOM_RIGHT,
@@ -118,5 +168,6 @@ data class SystemPermissionStatus(
     val isAccessibilityEnabled: Boolean = false,
     val isFreeformFeatureSupported: Boolean = false,
     val isFreeformDeveloperSettingEnabled: Boolean = false,
-    val isDefaultHome: Boolean = false
+    val isDefaultHome: Boolean = false,
+    val hasNotificationListenerPermission: Boolean = false
 )

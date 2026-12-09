@@ -85,7 +85,6 @@ import com.example.data.GRID_COLUMNS
 import com.example.data.GRID_ROWS
 import com.example.ui.theme.PopupGlassBorder
 import com.example.ui.theme.PopupGlassSurface
-import com.example.ui.theme.SkyAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.widgets.WidgetController
@@ -402,13 +401,14 @@ fun TrebuchetWidgetResizeFrame(
                 .offset { IntOffset(frameLeftPx.roundToInt(), frameTopPx.roundToInt()) }
                 .size(frameWidthDp, frameHeightDp),
         ) {
+            val accent = MaterialTheme.colorScheme.primary
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(2.dp)
                     .clip(WidgetFrameShape)
-                    .background(SkyAccent.copy(alpha = 0.10f))
-                    .border(2.5.dp, SkyAccent, WidgetFrameShape),
+                    .background(accent.copy(alpha = 0.10f))
+                    .border(2.5.dp, accent, WidgetFrameShape),
             )
 
             ResizeHandlePill(
@@ -472,7 +472,7 @@ fun TrebuchetWidgetResizeFrame(
                     text = "${item.colSpan} × ${item.rowSpan}",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = SkyAccent,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(horizontal = 6.dp),
                 )
                 if (canReconfigure) {
@@ -506,7 +506,7 @@ fun TrebuchetWidgetResizeFrame(
                     Icon(
                         Icons.Default.Check,
                         contentDescription = "Done",
-                        tint = SkyAccent,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -524,7 +524,7 @@ private fun ResizeHandlePill(
     val alpha by animateFloatAsState(if (isActive) 1f else 0.25f, label = "handleAlpha")
     Surface(
         shape = CircleShape,
-        color = SkyAccent,
+        color = MaterialTheme.colorScheme.primary,
         shadowElevation = 4.dp,
         modifier = modifier
             .graphicsLayer { this.alpha = alpha }
@@ -732,7 +732,7 @@ fun WidgetPickerSheet(
                                             Text(
                                                 text = "$spanX × $spanY",
                                                 style = MaterialTheme.typography.labelMedium,
-                                                color = SkyAccent,
+                                                color = MaterialTheme.colorScheme.primary,
                                             )
                                         }
                                         preview?.let { bmp ->

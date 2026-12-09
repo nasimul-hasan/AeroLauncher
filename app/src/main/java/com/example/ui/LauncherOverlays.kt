@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
@@ -53,10 +55,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.example.data.AppEntry
 import com.example.data.DesktopItem
+import com.example.data.IconShape
+import com.example.data.NotificationBadgeMode
 import com.example.ui.components.AppIconTile
 import com.example.ui.components.TileDragCallbacks
 import com.example.ui.theme.FolderGlassBorder
@@ -64,7 +70,6 @@ import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
 import com.example.ui.theme.PopupGlassSurface
-import com.example.ui.theme.SkyAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
@@ -74,16 +79,20 @@ fun ExpandedFolderOverlay(
     appMap: Map<String, AppEntry>,
     iconProvider: (String) -> ImageBitmap?,
     iconCacheVersion: Int = 0,
+    iconShape: IconShape = IconShape.REALME_SQUIRCLE,
+    notificationCounts: Map<String, Int> = emptyMap(),
+    badgeMode: NotificationBadgeMode = NotificationBadgeMode.DOT_ONLY,
     draggedOutPackage: String? = null,
     onCardBoundsChanged: ((Rect) -> Unit)? = null,
     onStartDragFolderApp: ((pointerId: PointerId, pkg: String, fingerPos: Offset, grabOffset: Offset, tileBounds: Rect) -> Unit)? = null,
     onDismiss: () -> Unit,
     onLaunchApp: (String) -> Unit,
-    onLongPressApp: (String) -> Unit,
+    onLongPressApp: (String, Rect?) -> Unit,
     onRenameClick: () -> Unit,
     onManageAppsClick: () -> Unit,
     onToggleLargeClick: () -> Unit
 ) {
+    val accent = MaterialTheme.colorScheme.primary
     var isClosing by remember(folder.id) { mutableStateOf(false) }
     val requestDismiss = remember(folder.id, onDismiss) {
         {
@@ -92,7 +101,6 @@ fun ExpandedFolderOverlay(
     }
     BackHandler(onBack = requestDismiss)
 
-    val isBlurSupported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
     val springProgressState = rememberFastOverlayProgress(
         targetValue = if (isClosing) 0f else 1f,
         stiffness = 380f,
@@ -110,8 +118,7 @@ fun ExpandedFolderOverlay(
             .fillMaxSize()
             .drawBehind {
                 val p = springProgressState.value.coerceIn(0f, 1f)
-                val maxScrim = if (isBlurSupported) 0.42f else 0.65f
-                drawRect(Color.Black.copy(alpha = maxScrim * p))
+                drawRect(Color.Black.copy(alpha = 0.62f * p))
             }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -185,7 +192,7 @@ fun ExpandedFolderOverlay(
                         Icon(
                             imageVector = if (folder.isLarge) AeroIcons.CloseFullscreen else AeroIcons.OpenInFull,
                             contentDescription = if (folder.isLarge) "Shrink folder" else "Enlarge folder",
-                            tint = SkyAccent,
+                            tint = accent,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -251,10 +258,13 @@ fun ExpandedFolderOverlay(
                             app = app,
                             iconProvider = iconProvider,
                             iconCacheVersion = iconCacheVersion,
+                            iconShape = iconShape,
+                            badgeCount = notificationCounts[app.packageName] ?: 0,
+                            badgeMode = badgeMode,
                             iconSize = 50.dp,
                             dragCallbacks = tileDrag,
                             onClick = { onLaunchApp(app.packageName) },
-                            onLongClick = { onLongPressApp(app.packageName) },
+                            onLongClick = { bounds -> onLongPressApp(app.packageName, bounds) },
                             modifier = Modifier.alpha(if (isBeingDragged) 0.25f else 1f)
                         )
                     }
@@ -270,16 +280,24 @@ fun AppDrawerOverlay(
     query: String,
     iconProvider: (String) -> ImageBitmap?,
     iconCacheVersion: Int = 0,
+    iconShape: IconShape = IconShape.REALME_SQUIRCLE,
+    notificationCounts: Map<String, Int> = emptyMap(),
+    badgeMode: NotificationBadgeMode = NotificationBadgeMode.DOT_ONLY,
     onQueryChange: (String) -> Unit,
     onOpenT9Search: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onLaunchApp: (String) -> Unit,
-    onLongPressApp: (AppEntry) -> Unit
+    onLongPressApp: (AppEntry, Rect?) -> Unit
 ) {
+    val accent = MaterialTheme.colorScheme.primary
+    val keyboardController = LocalSoftwareKeyboardController.current
     var isClosing by remember { mutableStateOf(false) }
     val requestDismiss = remember(onDismiss) {
         {
-            if (!isClosing) isClosing = true
+            if (!isClosing) {
+                keyboardController?.hide()
+                isClosing = true
+            }
         }
     }
     BackHandler(onBack = requestDismiss)
@@ -292,7 +310,6 @@ fun AppDrawerOverlay(
         }
     }
 
-    val isBlurSupported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
     val springProgressState = rememberFastOverlayProgress(
         targetValue = if (isClosing) 0f else 1f,
         stiffness = 380f,
@@ -315,7 +332,7 @@ fun AppDrawerOverlay(
                 scaleX = s
                 scaleY = s
             }
-            .background(ObsidianBg.copy(alpha = if (isBlurSupported) 0.78f else 0.94f))
+            .background(ObsidianBg.copy(alpha = 0.94f))
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 10.dp)
@@ -348,8 +365,17 @@ fun AppDrawerOverlay(
                     }
                 },
                 placeholder = { Text("Search installed apps…", color = TextSecondary) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(
+                    onGo = {
+                        filtered.firstOrNull()?.let { top ->
+                            keyboardController?.hide()
+                            onLaunchApp(top.packageName)
+                        }
+                    }
+                ),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = SkyAccent,
+                    focusedBorderColor = accent,
                     unfocusedBorderColor = ObsidianBorder,
                     focusedContainerColor = PopupGlassSurface,
                     unfocusedContainerColor = PopupGlassSurface,
@@ -368,8 +394,8 @@ fun AppDrawerOverlay(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(SkyAccent.copy(alpha = 0.16f))
-                        .border(1.dp, SkyAccent.copy(alpha = 0.45f), CircleShape)
+                        .background(accent.copy(alpha = 0.16f))
+                        .border(1.dp, accent.copy(alpha = 0.45f), CircleShape)
                         .clickable {
                             onDismiss()
                             onOpenT9Search()
@@ -379,7 +405,7 @@ fun AppDrawerOverlay(
                     Text(
                         text = "T9",
                         style = MaterialTheme.typography.labelMedium,
-                        color = SkyAccent
+                        color = accent
                     )
                 }
             }
@@ -426,9 +452,12 @@ fun AppDrawerOverlay(
                         app = app,
                         iconProvider = iconProvider,
                         iconCacheVersion = iconCacheVersion,
+                        iconShape = iconShape,
+                        badgeCount = notificationCounts[app.packageName] ?: 0,
+                        badgeMode = badgeMode,
                         iconSize = 46.dp,
                         onClick = { onLaunchApp(app.packageName) },
-                        onLongClick = { onLongPressApp(app) }
+                        onLongClick = { bounds -> onLongPressApp(app, bounds) }
                     )
                 }
             }

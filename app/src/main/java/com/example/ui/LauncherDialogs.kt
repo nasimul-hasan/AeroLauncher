@@ -1,10 +1,14 @@
 package com.example.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,11 +16,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -41,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,33 +56,48 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.AppEntry
+import com.example.data.AppShortcutItem
 import com.example.data.DesktopItem
+import com.example.data.IconShape
 import com.example.ui.components.AppIconImage
 import com.example.ui.theme.DangerCoral
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
-import com.example.ui.theme.OnSkyAccent
 import com.example.ui.theme.PopupGlassBorder
 import com.example.ui.theme.PopupGlassSurface
-import com.example.ui.theme.SkyAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlin.math.roundToInt
 
+private val CompactPopupShape = RoundedCornerShape(18.dp)
+
+/**
+ * Compact anchored popup card that opens directly ABOVE (or BELOW if near top edge)
+ * the long-pressed app icon / folder, falling back to centered only when [anchorBounds] is null.
+ */
 @Composable
-private fun DarkRoundedPopupCard(
+private fun CompactAnchoredPopupCard(
     title: String,
     subtitle: String? = null,
-    headerTrailing: (@Composable () -> Unit)? = null,
+    anchorBounds: Rect? = null,
+    rootBounds: Rect? = null,
     onDismiss: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -85,7 +107,7 @@ private fun DarkRoundedPopupCard(
             if (!isClosing) isClosing = true
         }
     }
-    androidx.activity.compose.BackHandler(onBack = requestDismiss)
+    BackHandler(onBack = requestDismiss)
 
     val springProgressState = rememberFastOverlayProgress(
         targetValue = if (isClosing) 0f else 1f,
@@ -97,76 +119,120 @@ private fun DarkRoundedPopupCard(
         }
     )
 
-    Box(
-        contentAlignment = Alignment.Center,
+    val density = LocalDensity.current
+    val edgeMarginPx = with(density) { 12.dp.toPx() }
+    val gapPx = with(density) { 8.dp.toPx() }
+    val topSafePx = with(density) { 42.dp.toPx() }
+    val bottomSafePx = with(density) { 48.dp.toPx() }
+    var cardWidthPx by remember { mutableIntStateOf(0) }
+    var cardHeightPx by remember { mutableIntStateOf(0) }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                drawRect(Color.Black.copy(alpha = 0.53f * springProgressState.value))
+                drawRect(Color.Black.copy(alpha = 0.42f * springProgressState.value))
             }
             .clickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = requestDismiss
             )
-            .padding(horizontal = 24.dp)
     ) {
+        val containerW = constraints.maxWidth.toFloat()
+        val containerH = constraints.maxHeight.toFloat()
+        val rLeft = rootBounds?.left ?: 0f
+        val rTop = rootBounds?.top ?: 0f
+
+        val popupOffset = if (anchorBounds != null) {
+            val aLeft = anchorBounds.left - rLeft
+            val aTop = anchorBounds.top - rTop
+            val aRight = anchorBounds.right - rLeft
+            val aBottom = anchorBounds.bottom - rTop
+            val aCenterX = (aLeft + aRight) * 0.5f
+
+            val cw = if (cardWidthPx > 0) cardWidthPx.toFloat() else with(density) { 232.dp.toPx() }
+            val ch = if (cardHeightPx > 0) cardHeightPx.toFloat() else with(density) { 210.dp.toPx() }
+
+            val x = (aCenterX - cw * 0.5f).coerceIn(edgeMarginPx, (containerW - cw - edgeMarginPx).coerceAtLeast(edgeMarginPx))
+            val spaceAbove = aTop - topSafePx
+            val y = if (spaceAbove >= ch + gapPx) {
+                aTop - ch - gapPx
+            } else {
+                (aBottom + gapPx).coerceIn(topSafePx, (containerH - ch - bottomSafePx).coerceAtLeast(topSafePx))
+            }
+            IntOffset(x.roundToInt(), y.roundToInt())
+        } else {
+            null
+        }
+
+        val cardModifier = if (popupOffset != null) {
+            Modifier
+                .offset { popupOffset }
+                .width(232.dp)
+        } else {
+            Modifier
+                .align(Alignment.Center)
+                .width(256.dp)
+        }
+
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
+            modifier = cardModifier
+                .onSizeChanged { sz ->
+                    cardWidthPx = sz.width
+                    cardHeightPx = sz.height
+                }
                 .graphicsLayer {
                     val p = springProgressState.value
-                    val s = 0.93f + 0.07f * p
+                    val s = 0.92f + 0.08f * p
                     scaleX = s
                     scaleY = s
                     alpha = p
                 }
-                .clip(RoundedCornerShape(22.dp))
+                .clip(CompactPopupShape)
                 .background(PopupGlassSurface)
-                .border(1.dp, PopupGlassBorder, RoundedCornerShape(22.dp))
+                .border(1.dp, PopupGlassBorder, CompactPopupShape)
                 .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 )
-                .padding(vertical = 14.dp)
+                .padding(vertical = 8.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
+                    ),
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!subtitle.isNullOrBlank()) {
                     Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        color = TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
-                headerTrailing?.invoke()
             }
-            Spacer(modifier = Modifier.height(6.dp))
-            HorizontalDivider(color = ObsidianBorder)
+            Spacer(modifier = Modifier.height(3.dp))
+            HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.7f))
             content()
         }
     }
 }
 
 @Composable
-private fun PopupActionRow(
+private fun CompactPopupRow(
     icon: ImageVector,
     label: String,
     tint: Color = TextPrimary,
@@ -178,95 +244,174 @@ private fun PopupActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 13.dp)
+            .padding(horizontal = 14.dp, vertical = 9.dp)
             .testTag(testTag)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(18.dp)
         )
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(11.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-            color = tint
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.Medium,
+                fontSize = 13.sp
+            ),
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 @Composable
+private fun AppShortcutPopupRow(
+    shortcut: AppShortcutItem,
+    iconBitmap: ImageBitmap?,
+    onLaunch: () -> Unit,
+    onPinToHome: () -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onLaunch)
+            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+            .testTag("shortcut_row_${shortcut.shortcutId}")
+    ) {
+        if (iconBitmap != null) {
+            Image(
+                bitmap = iconBitmap,
+                contentDescription = shortcut.label,
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.Low,
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+            )
+        } else {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.2f))
+            ) {
+                Icon(
+                    imageVector = AeroIcons.AddToHomeScreen,
+                    contentDescription = shortcut.label,
+                    tint = accent,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = shortcut.label,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.5.sp
+            ),
+            color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(
+            onClick = onPinToHome,
+            modifier = Modifier
+                .size(34.dp)
+                .testTag("pin_shortcut_${shortcut.shortcutId}")
+        ) {
+            Icon(
+                imageVector = AeroIcons.PushPin,
+                contentDescription = "Pin ${shortcut.label} to Home",
+                tint = TextSecondary,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Compact anchored App Context Menu:
+ * - Opens right above/below the pressed app icon.
+ * - Shows native Android App Shortcuts (Gmail Compose, Chrome New Tab, etc.) with 1-tap Pin-to-Home.
+ * - Intentionally omits redundant "Add to Dock" & "Launcher Settings" rows per user preference.
+ */
+@Composable
 fun AppContextMenuDialog(
     app: AppEntry,
-    isInDock: Boolean,
+    anchorBounds: Rect? = null,
+    rootBounds: Rect? = null,
+    shortcuts: List<AppShortcutItem> = emptyList(),
+    shortcutIconProvider: (String, String) -> ImageBitmap? = { _, _ -> null },
     isHidden: Boolean = false,
     canMovePage: Boolean,
     showAddToHome: Boolean,
     onDismiss: () -> Unit,
-    onOpenLauncherSettings: () -> Unit,
+    onLaunchShortcut: (AppShortcutItem) -> Unit = {},
+    onPinShortcutToHome: (AppShortcutItem) -> Unit = {},
     onLaunchFloating: () -> Unit,
     onAppInfo: () -> Unit,
     onAddToFolder: () -> Unit,
-    onToggleDock: () -> Unit,
     onMovePage: () -> Unit,
     onAddToHome: () -> Unit,
     onToggleHideApp: (() -> Unit)? = null,
     onUninstall: () -> Unit
 ) {
-    DarkRoundedPopupCard(
+    val accent = MaterialTheme.colorScheme.primary
+    CompactAnchoredPopupCard(
         title = app.label,
-        subtitle = app.packageName,
-        headerTrailing = {
-            IconButton(
-                onClick = onOpenLauncherSettings,
-                modifier = Modifier.testTag("app_menu_open_settings")
-            ) {
-                Icon(
-                    imageVector = AeroIcons.Tune,
-                    contentDescription = "Launcher Settings",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        },
+        anchorBounds = anchorBounds,
+        rootBounds = rootBounds,
         onDismiss = onDismiss
     ) {
-        PopupActionRow(
+        if (shortcuts.isNotEmpty()) {
+            shortcuts.forEach { shortcut ->
+                AppShortcutPopupRow(
+                    shortcut = shortcut,
+                    iconBitmap = shortcutIconProvider(shortcut.packageName, shortcut.shortcutId),
+                    onLaunch = { onLaunchShortcut(shortcut) },
+                    onPinToHome = { onPinShortcutToHome(shortcut) }
+                )
+            }
+            HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.7f))
+        }
+
+        CompactPopupRow(
             icon = AeroIcons.PictureInPictureAlt,
-            label = "Launch in Floating Window",
-            tint = SkyAccent,
+            label = "Floating Window",
+            tint = accent,
             testTag = "menu_launch_floating",
             onClick = onLaunchFloating
         )
-        PopupActionRow(
+        CompactPopupRow(
             icon = Icons.Default.Info,
             label = "App Info",
             testTag = "menu_app_info",
             onClick = onAppInfo
         )
-        PopupActionRow(
+        CompactPopupRow(
             icon = AeroIcons.CreateNewFolder,
-            label = "Add / Move to Folder",
+            label = "Add to Folder",
             testTag = "menu_add_to_folder",
             onClick = onAddToFolder
         )
-        PopupActionRow(
-            icon = AeroIcons.PushPin,
-            label = if (isInDock) "Remove from Dock" else "Add to Dock",
-            testTag = "menu_toggle_dock",
-            onClick = onToggleDock
-        )
         if (showAddToHome) {
-            PopupActionRow(
+            CompactPopupRow(
                 icon = AeroIcons.AddToHomeScreen,
-                label = "Add to Home Screen",
+                label = "Add to Home",
                 testTag = "menu_add_to_home",
                 onClick = onAddToHome
             )
         }
         if (canMovePage) {
-            PopupActionRow(
+            CompactPopupRow(
                 icon = AeroIcons.DriveFileMove,
                 label = "Move to Page",
                 testTag = "menu_move_page",
@@ -274,15 +419,15 @@ fun AppContextMenuDialog(
             )
         }
         if (onToggleHideApp != null) {
-            PopupActionRow(
+            CompactPopupRow(
                 icon = if (isHidden) AeroIcons.Visibility else AeroIcons.VisibilityOff,
                 label = if (isHidden) "Unhide App" else "Hide App",
                 testTag = "menu_toggle_hide_app",
                 onClick = onToggleHideApp
             )
         }
-        HorizontalDivider(color = ObsidianBorder)
-        PopupActionRow(
+        HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.7f))
+        CompactPopupRow(
             icon = Icons.Default.Delete,
             label = "Uninstall",
             tint = DangerCoral,
@@ -292,13 +437,53 @@ fun AppContextMenuDialog(
     }
 }
 
-/**
- * Realme UI / ColorOS Folder Long-Press Dark Popup Menu:
- * Enlarge/Shrink folder, Rename folder, Manage apps, Move to Page, Remove folder.
- */
+@Composable
+fun PinnedShortcutContextMenuDialog(
+    shortcut: DesktopItem.PinnedShortcut,
+    anchorBounds: Rect? = null,
+    rootBounds: Rect? = null,
+    onDismiss: () -> Unit,
+    onOpen: () -> Unit,
+    onMovePage: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    CompactAnchoredPopupCard(
+        title = shortcut.label,
+        subtitle = "Shortcut",
+        anchorBounds = anchorBounds,
+        rootBounds = rootBounds,
+        onDismiss = onDismiss
+    ) {
+        CompactPopupRow(
+            icon = AeroIcons.OpenInFull,
+            label = "Open Shortcut",
+            tint = accent,
+            testTag = "pinned_shortcut_menu_open",
+            onClick = onOpen
+        )
+        CompactPopupRow(
+            icon = AeroIcons.DriveFileMove,
+            label = "Move to Page",
+            testTag = "pinned_shortcut_menu_move",
+            onClick = onMovePage
+        )
+        HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.7f))
+        CompactPopupRow(
+            icon = Icons.Default.Delete,
+            label = "Remove Shortcut",
+            tint = DangerCoral,
+            testTag = "pinned_shortcut_menu_remove",
+            onClick = onRemove
+        )
+    }
+}
+
 @Composable
 fun FolderContextMenuDialog(
     folder: DesktopItem.FolderItem,
+    anchorBounds: Rect? = null,
+    rootBounds: Rect? = null,
     onDismiss: () -> Unit,
     onToggleSize: () -> Unit,
     onRename: () -> Unit,
@@ -306,38 +491,41 @@ fun FolderContextMenuDialog(
     onMovePage: () -> Unit,
     onRemoveFolder: () -> Unit
 ) {
-    DarkRoundedPopupCard(
+    val accent = MaterialTheme.colorScheme.primary
+    CompactAnchoredPopupCard(
         title = folder.name,
-        subtitle = "${folder.appPackages.size} apps • ${if (folder.isLarge) "2x2 Large" else "1x1 Compact"}",
+        subtitle = "${folder.appPackages.size} apps • ${if (folder.isLarge) "2×2 Large" else "1×1 Compact"}",
+        anchorBounds = anchorBounds,
+        rootBounds = rootBounds,
         onDismiss = onDismiss
     ) {
-        PopupActionRow(
+        CompactPopupRow(
             icon = if (folder.isLarge) AeroIcons.CloseFullscreen else AeroIcons.OpenInFull,
             label = if (folder.isLarge) "Shrink folder" else "Enlarge folder",
-            tint = SkyAccent,
+            tint = accent,
             testTag = "folder_menu_toggle_size",
             onClick = onToggleSize
         )
-        PopupActionRow(
+        CompactPopupRow(
             icon = Icons.Default.Edit,
             label = "Rename folder",
             testTag = "folder_menu_rename",
             onClick = onRename
         )
-        PopupActionRow(
+        CompactPopupRow(
             icon = AeroIcons.Apps,
             label = "Manage apps",
             testTag = "folder_menu_manage",
             onClick = onManageApps
         )
-        PopupActionRow(
+        CompactPopupRow(
             icon = AeroIcons.DriveFileMove,
             label = "Move to Page",
             testTag = "folder_menu_move_page",
             onClick = onMovePage
         )
-        HorizontalDivider(color = ObsidianBorder)
-        PopupActionRow(
+        HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.7f))
+        CompactPopupRow(
             icon = AeroIcons.FolderDelete,
             label = "Remove folder",
             tint = DangerCoral,
@@ -357,44 +545,45 @@ fun DesktopContextMenuDialog(
     onOpenSettings: () -> Unit,
     onSetDefaultHome: () -> Unit
 ) {
-    DarkRoundedPopupCard(
+    val accent = MaterialTheme.colorScheme.primary
+    CompactAnchoredPopupCard(
         title = "AeroLauncher",
         subtitle = "Home Screen Actions",
         onDismiss = onDismiss
     ) {
-        PopupActionRow(
+        CompactPopupRow(
             icon = Icons.Default.Search,
             label = "Search Apps",
-            tint = SkyAccent,
+            tint = accent,
             testTag = "desktop_menu_t9_search",
             onClick = onOpenT9Search
         )
-        PopupActionRow(
+        CompactPopupRow(
             icon = AeroIcons.Widgets,
             label = "Widgets",
             tint = TextPrimary,
             testTag = "desktop_menu_widgets",
             onClick = onOpenWidgets
         )
-        PopupActionRow(
+        CompactPopupRow(
             icon = AeroIcons.CreateNewFolder,
-            label = "Create 2x2 Large Folder",
+            label = "Create 2×2 Folder",
             testTag = "desktop_menu_create_folder",
             onClick = onCreateFolder
         )
-        PopupActionRow(
+        CompactPopupRow(
             icon = AeroIcons.Wallpaper,
             label = "Wallpaper",
             testTag = "desktop_menu_wallpaper",
             onClick = onChangeWallpaper
         )
-        PopupActionRow(
+        CompactPopupRow(
             icon = AeroIcons.Tune,
             label = "Launcher Settings",
             testTag = "desktop_menu_settings",
             onClick = onOpenSettings
         )
-        PopupActionRow(
+        CompactPopupRow(
             icon = Icons.Default.Home,
             label = "Set as Default Home",
             testTag = "desktop_menu_default_home",
@@ -411,23 +600,24 @@ fun PickOrCreateFolderDialog(
     onPickFolder: (String) -> Unit,
     onCreateNewFolder: () -> Unit
 ) {
-    DarkRoundedPopupCard(
+    val accent = MaterialTheme.colorScheme.primary
+    CompactAnchoredPopupCard(
         title = "Move \"$appLabel\"",
-        subtitle = "Choose a folder or create a new one",
+        subtitle = "Choose a folder",
         onDismiss = onDismiss
     ) {
-        PopupActionRow(
+        CompactPopupRow(
             icon = Icons.Default.Add,
             label = "Create New Folder",
-            tint = SkyAccent,
+            tint = accent,
             testTag = "pick_folder_create_new",
             onClick = onCreateNewFolder
         )
         if (existingFolders.isNotEmpty()) {
-            HorizontalDivider(color = ObsidianBorder)
-            LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
+            HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.7f))
+            LazyColumn(modifier = Modifier.heightIn(max = 240.dp)) {
                 items(existingFolders, key = { it.id }) { folder ->
-                    PopupActionRow(
+                    CompactPopupRow(
                         icon = AeroIcons.Apps,
                         label = "${folder.name} (${folder.appPackages.size})",
                         testTag = "pick_folder_${folder.id}",
@@ -445,6 +635,8 @@ fun RenameFolderDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
     var name by remember(currentName) { mutableStateOf(currentName) }
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -467,7 +659,7 @@ fun RenameFolderDialog(
                 singleLine = true,
                 placeholder = { Text("Folder name", color = TextSecondary) },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = SkyAccent,
+                    focusedBorderColor = accent,
                     unfocusedBorderColor = ObsidianBorder,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary
@@ -489,8 +681,8 @@ fun RenameFolderDialog(
                 Button(
                     onClick = { onConfirm(name) },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = SkyAccent,
-                        contentColor = OnSkyAccent
+                        containerColor = accent,
+                        contentColor = onAccent
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("rename_folder_save")
@@ -507,10 +699,13 @@ fun CreateFolderDialog(
     installedApps: List<AppEntry>,
     iconProvider: (String) -> ImageBitmap?,
     iconCacheVersion: Int = 0,
+    iconShape: IconShape = IconShape.REALME_SQUIRCLE,
     preselectedPackages: List<String>,
     onDismiss: () -> Unit,
     onConfirm: (name: String, selectedPackages: List<String>, isLarge: Boolean) -> Unit
 ) {
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
     var folderName by remember { mutableStateOf("Folder") }
     var startLarge by remember { mutableStateOf(true) }
     var search by remember { mutableStateOf("") }
@@ -544,7 +739,7 @@ fun CreateFolderDialog(
                 singleLine = true,
                 label = { Text("Folder Name", color = TextSecondary) },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = SkyAccent,
+                    focusedBorderColor = accent,
                     unfocusedBorderColor = ObsidianBorder,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary
@@ -566,7 +761,7 @@ fun CreateFolderDialog(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "2x2 Large Folder",
+                        text = "2×2 Large Folder",
                         style = MaterialTheme.typography.titleSmall,
                         color = TextPrimary
                     )
@@ -580,8 +775,8 @@ fun CreateFolderDialog(
                     checked = startLarge,
                     onCheckedChange = { startLarge = it },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = OnSkyAccent,
-                        checkedTrackColor = SkyAccent
+                        checkedThumbColor = onAccent,
+                        checkedTrackColor = accent
                     ),
                     modifier = Modifier.testTag("create_folder_large_switch")
                 )
@@ -594,7 +789,7 @@ fun CreateFolderDialog(
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary) },
                 placeholder = { Text("Filter apps…", color = TextSecondary) },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = SkyAccent,
+                    focusedBorderColor = accent,
                     unfocusedBorderColor = ObsidianBorder,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary
@@ -615,6 +810,7 @@ fun CreateFolderDialog(
                         checked = isChecked,
                         iconProvider = iconProvider,
                         iconCacheVersion = iconCacheVersion,
+                        iconShape = iconShape,
                         onToggle = {
                             if (isChecked) selected.remove(app.packageName)
                             else selected.add(app.packageName)
@@ -642,8 +838,8 @@ fun CreateFolderDialog(
                         enabled = selected.isNotEmpty(),
                         onClick = { onConfirm(folderName, selected.toList(), startLarge) },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = SkyAccent,
-                            contentColor = OnSkyAccent
+                            containerColor = accent,
+                            contentColor = onAccent
                         ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.testTag("create_folder_confirm")
@@ -663,9 +859,12 @@ fun ManageFolderAppsDialog(
     initialSelected: List<String>,
     iconProvider: (String) -> ImageBitmap?,
     iconCacheVersion: Int = 0,
+    iconShape: IconShape = IconShape.REALME_SQUIRCLE,
     onDismiss: () -> Unit,
     onConfirm: (List<String>) -> Unit
 ) {
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
     var search by remember { mutableStateOf("") }
     val selected = remember {
         mutableStateListOf<String>().apply { addAll(initialSelected) }
@@ -698,7 +897,7 @@ fun ManageFolderAppsDialog(
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary) },
                 placeholder = { Text("Search apps…", color = TextSecondary) },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = SkyAccent,
+                    focusedBorderColor = accent,
                     unfocusedBorderColor = ObsidianBorder,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary
@@ -719,6 +918,7 @@ fun ManageFolderAppsDialog(
                         checked = isChecked,
                         iconProvider = iconProvider,
                         iconCacheVersion = iconCacheVersion,
+                        iconShape = iconShape,
                         onToggle = {
                             if (isChecked) selected.remove(app.packageName)
                             else selected.add(app.packageName)
@@ -745,8 +945,8 @@ fun ManageFolderAppsDialog(
                     Button(
                         onClick = { onConfirm(selected.toList()) },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = SkyAccent,
-                            contentColor = OnSkyAccent
+                            containerColor = accent,
+                            contentColor = onAccent
                         ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.testTag("manage_folder_save")
@@ -765,8 +965,11 @@ private fun SelectableAppRow(
     checked: Boolean,
     iconProvider: (String) -> ImageBitmap?,
     iconCacheVersion: Int = 0,
+    iconShape: IconShape = IconShape.REALME_SQUIRCLE,
     onToggle: () -> Unit
 ) {
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -780,7 +983,7 @@ private fun SelectableAppRow(
             label = app.label,
             iconProvider = iconProvider,
             size = 34.dp,
-            cornerRadius = 9.dp,
+            iconShape = iconShape,
             iconCacheVersion = iconCacheVersion
         )
         Spacer(modifier = Modifier.width(12.dp))
@@ -796,8 +999,8 @@ private fun SelectableAppRow(
             checked = checked,
             onCheckedChange = { onToggle() },
             colors = CheckboxDefaults.colors(
-                checkedColor = SkyAccent,
-                checkmarkColor = OnSkyAccent,
+                checkedColor = accent,
+                checkmarkColor = onAccent,
                 uncheckedColor = TextSecondary
             )
         )
@@ -810,28 +1013,29 @@ fun MoveToPageDialog(
     onDismiss: () -> Unit,
     onSelectPage: (Int) -> Unit
 ) {
-    DarkRoundedPopupCard(
+    val accent = MaterialTheme.colorScheme.primary
+    CompactAnchoredPopupCard(
         title = "Move to Page",
-        subtitle = "Place on an existing or new home screen page",
+        subtitle = "Pick target page",
         onDismiss = onDismiss
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             for (p in 0 until pageCount) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(ObsidianCard)
                         .clickable { onSelectPage(p) }
-                        .padding(horizontal = 16.dp, vertical = 13.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                         .testTag("move_to_page_$p")
                 ) {
                     Text(
                         text = "Page ${p + 1}",
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = TextPrimary
                     )
                 }
@@ -839,17 +1043,17 @@ fun MoveToPageDialog(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(SkyAccent.copy(alpha = 0.16f))
-                    .border(1.dp, SkyAccent.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = 0.16f))
+                    .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                     .clickable { onSelectPage(pageCount) }
-                    .padding(horizontal = 16.dp, vertical = 13.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
                     .testTag("move_to_new_page")
             ) {
                 Text(
                     text = "+ New Page (Page ${pageCount + 1})",
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = SkyAccent
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = accent
                 )
             }
         }

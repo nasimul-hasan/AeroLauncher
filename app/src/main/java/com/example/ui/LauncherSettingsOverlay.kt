@@ -76,10 +76,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import android.os.Build
+import androidx.compose.foundation.horizontalScroll
 import com.example.data.AppEntry
 import com.example.data.FloatingMode
 import com.example.data.HandlePosition
+import com.example.data.IconPackInfo
+import com.example.data.IconShape
 import com.example.data.LauncherSettings
+import com.example.data.NotificationBadgeMode
 import com.example.data.SystemPermissionStatus
 import com.example.ui.components.AppIconImage
 import com.example.ui.theme.DangerCoral
@@ -87,14 +92,13 @@ import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
 import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.OnSkyAccent
 import com.example.ui.theme.PopupGlassBorder
 import com.example.ui.theme.PopupGlassSurface
-import com.example.ui.theme.SkyAccent
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.IconShapeGeometry.toComposeShape
 import kotlin.math.roundToInt
 
 @Composable
@@ -102,6 +106,7 @@ fun LauncherSettingsOverlay(
     settings: LauncherSettings,
     permissionStatus: SystemPermissionStatus,
     allApps: List<AppEntry> = emptyList(),
+    installedIconPacks: List<IconPackInfo> = emptyList(),
     iconProvider: ((String) -> ImageBitmap?)? = null,
     onDismiss: () -> Unit,
     onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
@@ -112,6 +117,7 @@ fun LauncherSettingsOverlay(
     onImportBackupJson: (String) -> Unit = {},
     onOpenOverlaySettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    onOpenNotificationListenerSettings: () -> Unit = {},
     onOpenDefaultHomeSettings: () -> Unit,
     onOpenDeveloperOptions: () -> Unit,
     onPreviewTapDot: () -> Unit,
@@ -119,6 +125,8 @@ fun LauncherSettingsOverlay(
     onCreateFolder: () -> Unit,
     onResetLayout: () -> Unit
 ) {
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
     val context = LocalContext.current
     var isClosing by remember { mutableStateOf(false) }
     val requestDismiss = remember(onDismiss) {
@@ -227,13 +235,13 @@ fun LauncherSettingsOverlay(
                     .size(48.dp)
                     .testTag("settings_refresh_status")
             ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Refresh status",
-                    tint = SkyAccent
-                )
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Refresh status",
+                        tint = accent
+                    )
+                }
             }
-        }
 
         Column(
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -242,6 +250,186 @@ fun LauncherSettingsOverlay(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 6.dp)
         ) {
+            // SECTION 0A: Visual Personalization & Notification Badges (Phase 2 — Kvaesitso Architecture)
+            SettingsSectionCard(title = "Visual Personalization & Badges") {
+                Text(
+                    text = "Adaptive Icon Shape",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                ) {
+                    IconShape.entries.forEach { shape ->
+                        val selected = settings.iconShape == shape
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) accent.copy(alpha = 0.18f) else ObsidianCard)
+                                .border(
+                                    1.dp,
+                                    if (selected) accent else ObsidianBorder,
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .clickable {
+                                    onUpdateSettings { it.copy(iconShape = shape) }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                                .testTag("icon_shape_${shape.name.lowercase()}")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(shape.toComposeShape())
+                                    .background(if (selected) accent else TextSecondary.copy(alpha = 0.55f))
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = shape.label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (selected) accent else TextPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Icon Pack (ADW / Nova / Go)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary
+                )
+                Text(
+                    text = if (installedIconPacks.isEmpty()) {
+                        "No third-party icon packs detected. Install any Play Store icon pack to apply it here."
+                    } else {
+                        "${installedIconPacks.size} installed icon pack(s) detected"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val isSystemDefault = settings.iconPackPackage.isNullOrBlank()
+                    IconPackOptionRow(
+                        label = "System Default",
+                        subtitle = "Uses masked app icons with selected shape",
+                        selected = isSystemDefault,
+                        testTag = "icon_pack_default",
+                        onClick = { onUpdateSettings { it.copy(iconPackPackage = null) } }
+                    )
+                    installedIconPacks.forEach { pack ->
+                        IconPackOptionRow(
+                            label = pack.label,
+                            subtitle = pack.packageName,
+                            selected = settings.iconPackPackage == pack.packageName,
+                            testTag = "icon_pack_${pack.packageName}",
+                            onClick = { onUpdateSettings { it.copy(iconPackPackage = pack.packageName) } }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                SettingsToggleRow(
+                    title = "Material You Dynamic Color",
+                    subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        "Adapts Settings, Drawer, Folders & Menus to your wallpaper palette"
+                    } else {
+                        "Uses AeroLauncher dark accent theme (Android 12+ required for wallpaper palette)"
+                    },
+                    checked = settings.dynamicColorEnabled,
+                    testTag = "switch_dynamic_color",
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(dynamicColorEnabled = enabled) }
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SettingsToggleRow(
+                    title = "Material You Themed Icons",
+                    subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        "Applies wallpaper-tinted monochrome icons where supported (Android 13+)"
+                    } else {
+                        "Requires Android 13+ monochrome Adaptive Icons"
+                    },
+                    checked = settings.themedIconsEnabled,
+                    testTag = "switch_themed_icons",
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(themedIconsEnabled = enabled) }
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+                SettingsToggleRow(
+                    title = "Notification Badges (Local Only)",
+                    subtitle = "Shows unread dots or counts on apps & folders without storing notification text",
+                    checked = settings.notificationBadgesEnabled,
+                    testTag = "switch_notification_badges",
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(notificationBadgesEnabled = enabled) }
+                    }
+                )
+
+                if (settings.notificationBadgesEnabled) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        NotificationBadgeMode.entries.forEach { mode ->
+                            val selected = settings.notificationBadgeMode == mode
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) accent.copy(alpha = 0.2f) else ObsidianCard)
+                                    .border(
+                                        1.dp,
+                                        if (selected) accent else ObsidianBorder,
+                                        RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable {
+                                        onUpdateSettings { it.copy(notificationBadgeMode = mode) }
+                                    }
+                                    .padding(vertical = 10.dp)
+                                    .testTag("badge_mode_${mode.name.lowercase()}")
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = if (selected) accent else TextPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    PermissionActionRow(
+                        icon = Icons.Default.Notifications,
+                        title = "Notification Access",
+                        subtitle = if (permissionStatus.hasNotificationListenerPermission) {
+                            "Active: counting active app notifications locally on-device"
+                        } else {
+                            "Enable AeroLauncher in Notification Access to show live unread badges"
+                        },
+                        granted = permissionStatus.hasNotificationListenerPermission,
+                        buttonLabel = if (permissionStatus.hasNotificationListenerPermission) "Active" else "Enable",
+                        testTag = "btn_notification_access",
+                        onClick = onOpenNotificationListenerSettings
+                    )
+                }
+            }
+
             // SECTION 0: Home Screen, Widgets, Gestures & Hidden Apps (forkyhome + Fossify features)
             SettingsSectionCard(title = "Home Screen, Widgets & Gestures") {
                 Row(
@@ -359,8 +547,8 @@ fun LauncherSettingsOverlay(
                     Button(
                         onClick = onCreateFolder,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = SkyAccent,
-                            contentColor = OnSkyAccent
+                            containerColor = accent,
+                            contentColor = onAccent
                         ),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -467,10 +655,10 @@ fun LauncherSettingsOverlay(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (isVisibleBar) SkyAccent.copy(alpha = 0.2f) else ObsidianCard)
+                            .background(if (isVisibleBar) accent.copy(alpha = 0.2f) else ObsidianCard)
                             .border(
                                 1.dp,
-                                if (isVisibleBar) SkyAccent else ObsidianBorder,
+                                if (isVisibleBar) accent else ObsidianBorder,
                                 RoundedCornerShape(14.dp)
                             )
                             .clickable {
@@ -483,7 +671,7 @@ fun LauncherSettingsOverlay(
                             Icon(
                                 imageVector = AeroIcons.Visibility,
                                 contentDescription = null,
-                                tint = if (isVisibleBar) SkyAccent else TextSecondary,
+                                tint = if (isVisibleBar) accent else TextSecondary,
                                 modifier = Modifier.size(17.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -492,7 +680,7 @@ fun LauncherSettingsOverlay(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = if (isVisibleBar) FontWeight.SemiBold else FontWeight.Medium
                                 ),
-                                color = if (isVisibleBar) SkyAccent else TextPrimary
+                                color = if (isVisibleBar) accent else TextPrimary
                             )
                         }
                     }
@@ -503,10 +691,10 @@ fun LauncherSettingsOverlay(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (isInvisibleBar) SkyAccent.copy(alpha = 0.2f) else ObsidianCard)
+                            .background(if (isInvisibleBar) accent.copy(alpha = 0.2f) else ObsidianCard)
                             .border(
                                 1.dp,
-                                if (isInvisibleBar) SkyAccent else ObsidianBorder,
+                                if (isInvisibleBar) accent else ObsidianBorder,
                                 RoundedCornerShape(14.dp)
                             )
                             .clickable {
@@ -519,7 +707,7 @@ fun LauncherSettingsOverlay(
                             Icon(
                                 imageVector = AeroIcons.VisibilityOff,
                                 contentDescription = null,
-                                tint = if (isInvisibleBar) SkyAccent else TextSecondary,
+                                tint = if (isInvisibleBar) accent else TextSecondary,
                                 modifier = Modifier.size(17.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -528,7 +716,7 @@ fun LauncherSettingsOverlay(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = if (isInvisibleBar) FontWeight.SemiBold else FontWeight.Medium
                                 ),
-                                color = if (isInvisibleBar) SkyAccent else TextPrimary
+                                color = if (isInvisibleBar) accent else TextPrimary
                             )
                         }
                     }
@@ -575,11 +763,11 @@ fun LauncherSettingsOverlay(
                             .padding(bottom = 8.dp)
                             .clip(RoundedCornerShape(15.dp))
                             .background(
-                                if (selected) SkyAccent.copy(alpha = 0.14f) else ObsidianCard
+                                if (selected) accent.copy(alpha = 0.14f) else ObsidianCard
                             )
                             .border(
                                 1.dp,
-                                if (selected) SkyAccent else ObsidianBorder,
+                                if (selected) accent else ObsidianBorder,
                                 RoundedCornerShape(15.dp)
                             )
                             .clickable {
@@ -591,7 +779,7 @@ fun LauncherSettingsOverlay(
                         Icon(
                             imageVector = if (selected) AeroIcons.RadioButtonChecked else AeroIcons.RadioButtonUnchecked,
                             contentDescription = mode.label,
-                            tint = if (selected) SkyAccent else TextSecondary,
+                            tint = if (selected) accent else TextSecondary,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
@@ -601,7 +789,7 @@ fun LauncherSettingsOverlay(
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.SemiBold
                                 ),
-                                color = if (selected) SkyAccent else TextPrimary
+                                color = if (selected) accent else TextPrimary
                             )
                             Text(
                                 text = mode.description,
@@ -641,7 +829,7 @@ fun LauncherSettingsOverlay(
                         Text(
                             text = "${settings.recentsDelayMs} ms",
                             style = MaterialTheme.typography.labelMedium,
-                            color = SkyAccent
+                            color = accent
                         )
                     }
                     Slider(
@@ -651,8 +839,8 @@ fun LauncherSettingsOverlay(
                         },
                         valueRange = 160f..850f,
                         colors = SliderDefaults.colors(
-                            thumbColor = SkyAccent,
-                            activeTrackColor = SkyAccent
+                            thumbColor = accent,
+                            activeTrackColor = accent
                         ),
                         modifier = Modifier.testTag("slider_recents_delay")
                     )
@@ -692,7 +880,7 @@ fun LauncherSettingsOverlay(
                                 Text(
                                     "${(settings.fallbackTapXPercent * 100).roundToInt()}%",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = SkyAccent
+                                    color = accent
                                 )
                             }
                             Slider(
@@ -702,8 +890,8 @@ fun LauncherSettingsOverlay(
                                 },
                                 valueRange = 0.10f..0.95f,
                                 colors = SliderDefaults.colors(
-                                    thumbColor = SkyAccent,
-                                    activeTrackColor = SkyAccent
+                                    thumbColor = accent,
+                                    activeTrackColor = accent
                                 ),
                                 modifier = Modifier.testTag("slider_fallback_tap_x")
                             )
@@ -716,7 +904,7 @@ fun LauncherSettingsOverlay(
                                 Text(
                                     "${(settings.fallbackTapYPercent * 100).roundToInt()}%",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = SkyAccent
+                                    color = accent
                                 )
                             }
                             Slider(
@@ -726,8 +914,8 @@ fun LauncherSettingsOverlay(
                                 },
                                 valueRange = 0.05f..0.60f,
                                 colors = SliderDefaults.colors(
-                                    thumbColor = SkyAccent,
-                                    activeTrackColor = SkyAccent
+                                    thumbColor = accent,
+                                    activeTrackColor = accent
                                 ),
                                 modifier = Modifier.testTag("slider_fallback_tap_y")
                             )
@@ -745,13 +933,13 @@ fun LauncherSettingsOverlay(
                         Icon(
                             imageVector = AeroIcons.MyLocation,
                             contentDescription = null,
-                            tint = SkyAccent,
+                            tint = accent,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Preview Tap Dot on Screen (3.5s)",
-                            color = SkyAccent,
+                            color = accent,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -803,11 +991,11 @@ fun LauncherSettingsOverlay(
                                 .weight(1f)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    if (selected) SkyAccent.copy(alpha = 0.2f) else ObsidianCard
+                                    if (selected) accent.copy(alpha = 0.2f) else ObsidianCard
                                 )
                                 .border(
                                     1.dp,
-                                    if (selected) SkyAccent else ObsidianBorder,
+                                    if (selected) accent else ObsidianBorder,
                                     RoundedCornerShape(14.dp)
                                 )
                                 .clickable {
@@ -821,7 +1009,7 @@ fun LauncherSettingsOverlay(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                                 ),
-                                color = if (selected) SkyAccent else TextPrimary
+                                color = if (selected) accent else TextPrimary
                             )
                         }
                     }
@@ -839,11 +1027,11 @@ fun LauncherSettingsOverlay(
                                 .weight(1f)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    if (selected) SkyAccent.copy(alpha = 0.2f) else ObsidianCard
+                                    if (selected) accent.copy(alpha = 0.2f) else ObsidianCard
                                 )
                                 .border(
                                     1.dp,
-                                    if (selected) SkyAccent else ObsidianBorder,
+                                    if (selected) accent else ObsidianBorder,
                                     RoundedCornerShape(14.dp)
                                 )
                                 .clickable {
@@ -857,7 +1045,7 @@ fun LauncherSettingsOverlay(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                                 ),
-                                color = if (selected) SkyAccent else TextPrimary
+                                color = if (selected) accent else TextPrimary
                             )
                         }
                     }
@@ -876,7 +1064,7 @@ fun LauncherSettingsOverlay(
                     Text(
                         text = "${settings.handleSizeDp.roundToInt()} dp",
                         style = MaterialTheme.typography.labelMedium,
-                        color = SkyAccent
+                        color = accent
                     )
                 }
                 Slider(
@@ -886,8 +1074,8 @@ fun LauncherSettingsOverlay(
                     },
                     valueRange = 56f..160f,
                     colors = SliderDefaults.colors(
-                        thumbColor = SkyAccent,
-                        activeTrackColor = SkyAccent
+                        thumbColor = accent,
+                        activeTrackColor = accent
                     ),
                     modifier = Modifier.testTag("slider_handle_size")
                 )
@@ -905,7 +1093,7 @@ fun LauncherSettingsOverlay(
                         Text(
                             text = "${(settings.handleOpacity * 100).roundToInt()}%",
                             style = MaterialTheme.typography.labelMedium,
-                            color = SkyAccent
+                            color = accent
                         )
                     }
                     Slider(
@@ -915,8 +1103,8 @@ fun LauncherSettingsOverlay(
                         },
                         valueRange = 0.05f..0.90f,
                         colors = SliderDefaults.colors(
-                            thumbColor = SkyAccent,
-                            activeTrackColor = SkyAccent
+                            thumbColor = accent,
+                            activeTrackColor = accent
                         ),
                         modifier = Modifier.testTag("slider_handle_opacity")
                     )
@@ -926,7 +1114,7 @@ fun LauncherSettingsOverlay(
             // SECTION 5: Backup & Restore (forkyhome-launcher JSON backup feature)
             SettingsSectionCard(title = "Backup & Restore (Layout, Folders & Settings)") {
                 Text(
-                    text = "Export your 5×6 desktop grid, 2×2 folders, dock, widgets, and floating window settings to a JSON file, or restore a previous backup.",
+                    text = "Export your 5×6 desktop grid, 2×2 folders, dock, widgets, icon shape, icon pack, and settings to a JSON file, or restore a previous backup.",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary
                 )
@@ -945,11 +1133,11 @@ fun LauncherSettingsOverlay(
                         Icon(
                             imageVector = AeroIcons.Upload,
                             contentDescription = null,
-                            tint = SkyAccent,
+                            tint = accent,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Export JSON", color = SkyAccent)
+                        Text("Export JSON", color = accent)
                     }
 
                     OutlinedButton(
@@ -1016,7 +1204,7 @@ fun LauncherSettingsOverlay(
                     showFreeformDialog = false
                     onOpenDeveloperOptions()
                 }) {
-                    Text("Developer Options", color = SkyAccent)
+                    Text("Developer Options", color = accent)
                 }
             },
             dismissButton = {
@@ -1056,6 +1244,52 @@ fun LauncherSettingsOverlay(
 }
 
 @Composable
+private fun IconPackOptionRow(
+    label: String,
+    subtitle: String,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) accent.copy(alpha = 0.14f) else ObsidianCard)
+            .border(1.dp, if (selected) accent else ObsidianBorder, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = if (selected) AeroIcons.RadioButtonChecked else AeroIcons.RadioButtonUnchecked,
+            contentDescription = label,
+            tint = if (selected) accent else TextSecondary,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (selected) accent else TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun QuickTileButton(
     icon: ImageVector,
     label: String,
@@ -1063,6 +1297,7 @@ private fun QuickTileButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val accent = MaterialTheme.colorScheme.primary
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
@@ -1076,7 +1311,7 @@ private fun QuickTileButton(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = SkyAccent,
+            tint = accent,
             modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.height(6.dp))
@@ -1098,6 +1333,8 @@ private fun HiddenAppsManagerDialog(
     onToggleHideApp: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
     var search by remember { mutableStateOf("") }
     val filtered = remember(allApps, search, hiddenPackages) {
         val list = if (search.isBlank()) allApps
@@ -1132,7 +1369,7 @@ private fun HiddenAppsManagerDialog(
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary) },
                 placeholder = { Text("Search apps…", color = TextSecondary) },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = SkyAccent,
+                    focusedBorderColor = accent,
                     unfocusedBorderColor = ObsidianBorder,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary
@@ -1176,8 +1413,8 @@ private fun HiddenAppsManagerDialog(
                             checked = isHidden,
                             onCheckedChange = { onToggleHideApp(app.packageName) },
                             colors = CheckboxDefaults.colors(
-                                checkedColor = SkyAccent,
-                                checkmarkColor = OnSkyAccent,
+                                checkedColor = accent,
+                                checkmarkColor = onAccent,
                                 uncheckedColor = TextSecondary
                             )
                         )
@@ -1192,8 +1429,8 @@ private fun HiddenAppsManagerDialog(
                 Button(
                     onClick = onDismiss,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = SkyAccent,
-                        contentColor = OnSkyAccent
+                        containerColor = accent,
+                        contentColor = onAccent
                     ),
                     shape = RoundedCornerShape(12.dp)
                 ) {
@@ -1210,6 +1447,7 @@ private fun RecentsTapPreviewMiniScreen(
     tapYPercent: Float,
     modifier: Modifier = Modifier
 ) {
+    val accent = MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
@@ -1242,12 +1480,12 @@ private fun RecentsTapPreviewMiniScreen(
             val cx = size.width * tapXPercent
             val cy = size.height * tapYPercent
             drawCircle(
-                color = SkyAccent.copy(alpha = 0.28f),
+                color = accent.copy(alpha = 0.28f),
                 radius = 14f,
                 center = Offset(cx, cy)
             )
             drawCircle(
-                color = SkyAccent,
+                color = accent,
                 radius = 10f,
                 center = Offset(cx, cy),
                 style = Stroke(width = 2.2f)
@@ -1266,6 +1504,7 @@ private fun SettingsSectionCard(
     title: String,
     content: @Composable () -> Unit
 ) {
+    val accent = MaterialTheme.colorScheme.primary
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1277,7 +1516,7 @@ private fun SettingsSectionCard(
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = SkyAccent
+            color = accent
         )
         Spacer(modifier = Modifier.height(12.dp))
         content()
@@ -1294,6 +1533,8 @@ private fun PermissionActionRow(
     testTag: String,
     onClick: () -> Unit
 ) {
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -1311,13 +1552,13 @@ private fun PermissionActionRow(
                 .clip(CircleShape)
                 .background(
                     if (granted) StatusEmerald.copy(alpha = 0.16f)
-                    else SkyAccent.copy(alpha = 0.14f)
+                    else accent.copy(alpha = 0.14f)
                 )
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (granted) StatusEmerald else SkyAccent,
+                tint = if (granted) StatusEmerald else accent,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -1347,13 +1588,13 @@ private fun PermissionActionRow(
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))
-                .background(if (granted) StatusEmerald.copy(alpha = 0.16f) else SkyAccent)
+                .background(if (granted) StatusEmerald.copy(alpha = 0.16f) else accent)
                 .padding(horizontal = 12.dp, vertical = 7.dp)
         ) {
             Text(
                 text = buttonLabel,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = if (granted) StatusEmerald else OnSkyAccent
+                color = if (granted) StatusEmerald else onAccent
             )
         }
     }
@@ -1367,6 +1608,8 @@ private fun SettingsToggleRow(
     testTag: String,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1394,8 +1637,8 @@ private fun SettingsToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = OnSkyAccent,
-                checkedTrackColor = SkyAccent,
+                checkedThumbColor = onAccent,
+                checkedTrackColor = accent,
                 uncheckedThumbColor = TextSecondary,
                 uncheckedTrackColor = ObsidianSurface
             ),

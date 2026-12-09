@@ -49,6 +49,15 @@ sealed interface DragSourceItem {
     }
 
     @Immutable
+    data class GridPinnedShortcut(val shortcut: DesktopItem.PinnedShortcut) : DragSourceItem {
+        override val colSpan: Int = 1
+        override val rowSpan: Int = 1
+        override val packageNameOrNull: String? = null
+        override val itemIdOrNull: String = shortcut.id
+        override val sourcePageOrNull: Int = shortcut.page
+    }
+
+    @Immutable
     data class GridFolder(val folder: DesktopItem.FolderItem) : DragSourceItem {
         override val colSpan: Int get() = folder.colSpan
         override val rowSpan: Int get() = folder.rowSpan
@@ -125,6 +134,7 @@ sealed interface DragHoverTarget {
 @Immutable
 data class SnapBackAnimationState(
     val source: DragSourceItem,
+    val hoverTarget: DragHoverTarget? = null,
     val fromOffset: Offset,
     val targetOffset: Offset,
     val tileWidthPx: Float,
@@ -190,7 +200,7 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
     onTap: (localDownPos: Offset) -> Unit,
     onPressedChange: (Boolean) -> Unit = {},
     onPressHoldChange: (Boolean) -> Unit = {},
-    onLongPressMenu: () -> Unit,
+    onLongPressMenu: (tileBounds: Rect?) -> Unit,
     onDragStart: (pointerId: PointerId, fingerRootPos: Offset, grabOffsetInTile: Offset, tileBounds: Rect) -> Unit,
     onDragMove: (fingerRootPos: Offset) -> Unit = {},
     onDragEnd: () -> Unit = {},
@@ -264,7 +274,13 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
         val lpPos = longPressChange?.position ?: lastKnownPos
         currentEvent.changes.forEach { it.consume() }
         onPressHoldChange(true)
-        onLongPressMenu()
+        val coords = getLayoutCoords()
+        val initialBounds = if (coords != null && coords.isAttached) {
+            coords.boundsInRoot()
+        } else {
+            Rect(Offset.Zero, Offset(160f, 180f))
+        }
+        onLongPressMenu(if (coords != null && coords.isAttached) initialBounds else null)
         MyBugLog.d("DRAG") {
             "Tile longPress pointer=${down.id.value} local=(${lpPos.x.toInt()},${lpPos.y.toInt()})"
         }
@@ -273,12 +289,6 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
         var handedOffToRoot = false
         var finishedHandled = false
         val startLocalPos = lpPos
-        val coords = getLayoutCoords()
-        val initialBounds = if (coords != null && coords.isAttached) {
-            coords.boundsInRoot()
-        } else {
-            Rect(Offset.Zero, Offset(160f, 180f))
-        }
         val grabOffset = Offset(
             x = startLocalPos.x.coerceIn(0f, initialBounds.width.coerceAtLeast(1f)),
             y = startLocalPos.y.coerceIn(0f, initialBounds.height.coerceAtLeast(1f))

@@ -2,6 +2,8 @@ package com.example.viewmodel
 
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.content.pm.ShortcutInfo
+import android.os.Build
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
@@ -9,15 +11,19 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppEntry
 import com.example.data.AppRepository
+import com.example.data.AppShortcutItem
 import com.example.data.DesktopItem
 import com.example.data.FloatingMode
 import com.example.data.GridPacker
+import com.example.data.IconPackInfo
+import com.example.data.IconRenderConfig
 import com.example.data.LauncherSettings
 import com.example.data.LauncherStorage
 import com.example.data.MAX_DOCK_APPS
 import com.example.data.PersistedLayout
 import com.example.data.SystemPermissionStatus
 import com.example.data.T9AppIndex
+import com.example.service.AeroNotificationListenerService
 import com.example.service.FreeformLauncher
 import com.example.util.MyBugLog
 import java.util.concurrent.ConcurrentHashMap
@@ -38,6 +44,9 @@ data class LauncherUiState(
     val isLoading: Boolean = true,
     val installedApps: List<AppEntry> = emptyList(),
     val appMap: Map<String, AppEntry> = emptyMap(),
+    val installedIconPacks: List<IconPackInfo> = emptyList(),
+    val notificationCounts: Map<String, Int> = emptyMap(),
+    val activePopupShortcuts: List<AppShortcutItem> = emptyList(),
     val t9Index: T9AppIndex = T9AppIndex.EMPTY,
     val items: List<DesktopItem> = emptyList(),
     val dockPackages: List<String> = emptyList(),
@@ -66,15 +75,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val pendingIconPackages = ConcurrentHashMap.newKeySet<String>()
     private var iconBatchJob: Job? = null
     private var backgroundWarmJob: Job? = null
+    private var shortcutLoadJob: Job? = null
     private val persistMutex = Mutex()
 
     init {
+        observeNotificationBadges()
         refreshAll()
+    }
+
+    private fun observeNotificationBadges() {
+        viewModelScope.launch {
+            AeroNotificationListenerService.badgeCounts.collect { counts ->
+                _uiState.update { cur ->
+                    if (cur.notificationCounts == counts) cur else cur.copy(notificationCounts = counts)
+                }
+            }
+        }
     }
 
     /**
      * Called by LauncherApps.Callback when packages are added/updated/removed.
-     * Invalidates stale icons for updated packages before refreshing the desktop & T9 index.
+     * Invalidates stale icons for updated packages before refreshing the desktop.
      */
     fun onPackagesChanged(changedPackages: Collection<String>) {
         changedPackages.forEach { pkg -> repository.invalidateIcon(pkg) }
@@ -87,9 +108,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val t0 = SystemClock.elapsedRealtime()
             val settings = withContext(Dispatchers.IO) { storage.loadSettings() }
             val apps = withContext(Dispatchers.IO) { repository.loadInstalledApps() }
+            val iconPacks = withContext(Dispatchers.IO) { repository.queryInstalledIconPacks() }
             val appMap = apps.associateBy { it.packageName }
             val visibleApps = apps.filterNot { it.packageName in settings.hiddenApps }
-            val t9Index = withContext(Dispatchers.Default) { T9AppIndex.build(visibleApps) }
+
+            // Configure unified icon shape / pack / Material You monochrome pipeline off-thread
+            repository.configureIconPipeline(
+                IconRenderConfig(
+                    iconShape = settings.iconShape,
+                    iconPackPackage = settings.iconPackPackage,
+                    themedIconsEnabled = settings.themedIconsEnabled
+                )
+            )
+
             val layout = withContext(Dispatchers.IO) {
                 val saved = storage.loadLayout()
                 val reconciled = if (saved == null) {
@@ -111,14 +142,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 reconciled
             }
 
-            // Pre-warm Page 0 + Dock icons off the main thread BEFORE showing the desktop so
-            // the very first frame renders at full 60/120fps with zero PackageManager jank!
+            // Pre-warm Page 0 + Dock + Pinned Shortcut icons off the main thread BEFORE first frame
             val priorityPackages = collectPackagesForPages(layout.items, layout.dockPackages, setOf(0))
             repository.preloadIcons(priorityPackages)
+            val pinnedShortcuts = layout.items.filterIsInstance<DesktopItem.PinnedShortcut>()
+            if (pinnedShortcuts.isNotEmpty()) {
+                repository.preloadPinnedShortcutIcons(pinnedShortcuts)
+            }
 
             val perms = FreeformLauncher.queryPermissionStatus(appContext)
+            // Keep T9AppIndex lazy (only built when search is open) to save idle RAM!
+            val updatedIndex = if (_uiState.value.isT9SearchOpen) {
+                withContext(Dispatchers.Default) { T9AppIndex.build(visibleApps) }
+            } else {
+                T9AppIndex.EMPTY
+            }
+
             MyBugLog.d("VM") {
-                "refreshAll ready in ${SystemClock.elapsedRealtime() - t0}ms apps=${apps.size} items=${layout.items.size} pages=${layout.pageCount} priorityIcons=${priorityPackages.size} cached=${repository.cachedIconCount()}"
+                "refreshAll ready in ${SystemClock.elapsedRealtime() - t0}ms apps=${apps.size} packs=${iconPacks.size} items=${layout.items.size} pages=${layout.pageCount}"
             }
 
             _uiState.update { current ->
@@ -126,7 +167,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     isLoading = false,
                     installedApps = apps,
                     appMap = appMap,
-                    t9Index = t9Index,
+                    installedIconPacks = iconPacks,
+                    t9Index = updatedIndex,
                     items = layout.items,
                     dockPackages = layout.dockPackages,
                     pageCount = layout.pageCount,
@@ -136,33 +178,61 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 )
             }
 
-            // Gently pre-warm ONLY visible remaining desktop pages + drawer apps ONCE in small chunks
-            // on Dispatchers.Default (skips hidden apps to save RAM) so page swipes decode ZERO icons!
-            backgroundWarmJob = viewModelScope.launch(Dispatchers.Default) {
-                val remainingDesktopPages = (1 until layout.pageCount).toSet()
-                val remainingDesktopPkgs = collectPackagesForPages(layout.items, emptyList(), remainingDesktopPages)
-                    .filterNot { it in priorityPackages || it in settings.hiddenApps || repository.getCachedIcon(it) != null }
-                val drawerOnlyPkgs = visibleApps.asSequence()
-                    .map { it.packageName }
-                    .filterNot { it in priorityPackages || it in remainingDesktopPkgs || repository.getCachedIcon(it) != null }
-                    .toList()
-                val queue = remainingDesktopPkgs + drawerOnlyPkgs
-                if (queue.isEmpty()) return@launch
+            scheduleBackgroundIconWarmup(layout, visibleApps, priorityPackages, settings.hiddenApps)
+        }
+    }
 
-                val t1 = SystemClock.elapsedRealtime()
-                var totalLoaded = 0
-                queue.chunked(18).forEach { chunk ->
-                    val loaded = repository.preloadIcons(chunk)
-                    totalLoaded += loaded
-                    if (loaded > 0) {
-                        _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
-                    }
-                    delay(16L)
+    private fun scheduleBackgroundIconWarmup(
+        layout: PersistedLayout,
+        visibleApps: List<AppEntry>,
+        priorityPackages: Set<String>,
+        hiddenApps: Set<String>
+    ) {
+        backgroundWarmJob?.cancel()
+        backgroundWarmJob = viewModelScope.launch(Dispatchers.Default) {
+            val remainingDesktopPages = (1 until layout.pageCount).toSet()
+            val remainingDesktopPkgs = collectPackagesForPages(layout.items, emptyList(), remainingDesktopPages)
+                .filterNot { it in priorityPackages || it in hiddenApps || repository.getCachedIcon(it) != null }
+            val drawerOnlyPkgs = visibleApps.asSequence()
+                .map { it.packageName }
+                .filterNot { it in priorityPackages || it in remainingDesktopPkgs || repository.getCachedIcon(it) != null }
+                .toList()
+            val queue = remainingDesktopPkgs + drawerOnlyPkgs
+            if (queue.isEmpty()) return@launch
+
+            queue.chunked(18).forEach { chunk ->
+                val loaded = repository.preloadIcons(chunk)
+                if (loaded > 0) {
+                    _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
                 }
-                MyBugLog.d("VM") {
-                    "backgroundWarmIcons loaded=$totalLoaded in ${SystemClock.elapsedRealtime() - t1}ms cached=${repository.cachedIconCount()}"
-                }
+                delay(16L)
             }
+        }
+    }
+
+    private fun reloadIconsForVisualConfigChange(newSettings: LauncherSettings) {
+        backgroundWarmJob?.cancel()
+        viewModelScope.launch(Dispatchers.Default) {
+            val changed = repository.configureIconPipeline(
+                IconRenderConfig(
+                    iconShape = newSettings.iconShape,
+                    iconPackPackage = newSettings.iconPackPackage,
+                    themedIconsEnabled = newSettings.themedIconsEnabled
+                )
+            )
+            if (!changed) return@launch
+            val state = _uiState.value
+            val layout = PersistedLayout(state.items, state.dockPackages, state.pageCount)
+            val priorityPackages = collectPackagesForPages(state.items, state.dockPackages, setOf(0))
+            repository.preloadIcons(priorityPackages)
+            val pinned = state.items.filterIsInstance<DesktopItem.PinnedShortcut>()
+            if (pinned.isNotEmpty()) {
+                repository.preloadPinnedShortcutIcons(pinned)
+            }
+            _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
+
+            val visibleApps = state.installedApps.filterNot { it.packageName in newSettings.hiddenApps }
+            scheduleBackgroundIconWarmup(layout, visibleApps, priorityPackages, newSettings.hiddenApps)
         }
     }
 
@@ -176,6 +246,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             if (item.page in pages) {
                 when (item) {
                     is DesktopItem.AppShortcut -> add(item.packageName)
+                    is DesktopItem.PinnedShortcut -> add(item.packageName)
                     is DesktopItem.FolderItem -> addAll(item.appPackages.take(12))
                     is DesktopItem.WidgetItem -> Unit
                 }
@@ -183,10 +254,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /**
-     * Fast no-op when icons are already warm (99.9% of swipes). Only decodes genuinely
-     * uncached packages off-thread without ever bumping iconCacheVersion unnecessarily.
-     */
     fun preloadAroundPage(pageIndex: Int) {
         val state = _uiState.value
         val targetPages = setOf(
@@ -206,10 +273,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /**
-     * Releases off-screen icon bitmaps ONLY under critical low-memory pressure so normal
-     * app switches (TRIM_MEMORY_UI_HIDDEN = 20) never evict Home icons or cause re-decode lag!
-     */
     fun onTrimMemory(level: Int) {
         if (level != ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL &&
             level < ComponentCallbacks2.TRIM_MEMORY_COMPLETE
@@ -219,14 +282,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val state = _uiState.value
         val keep = collectPackagesForPages(state.items, state.dockPackages, setOf(0))
         repository.trimIconCache(keep)
-        MyBugLog.d("MEM") { "ViewModel.onTrimMemory critical level=$level kept=${keep.size} cached=${repository.cachedIconCount()}" }
     }
 
     fun lockScreenOnDoubleTap() {
         val state = _uiState.value
         if (!state.settings.doubleTapToLock) return
         if (FreeformLauncher.isAccessibilityServiceEnabled(appContext)) {
-            MyBugLog.d("GESTURE") { "Double-tap empty space -> triggerLockScreen()" }
             storage.triggerLockScreen()
         } else {
             _uiState.update {
@@ -238,7 +299,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun refreshPermissions() {
         viewModelScope.launch(Dispatchers.IO) {
             val perms = FreeformLauncher.queryPermissionStatus(appContext)
-            _uiState.update { it.copy(permissionStatus = perms) }
+            val packs = repository.queryInstalledIconPacks()
+            _uiState.update { it.copy(permissionStatus = perms, installedIconPacks = packs) }
         }
     }
 
@@ -251,16 +313,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     isDrawerOpen = false,
                     isT9SearchOpen = false,
                     isSettingsOpen = false,
+                    t9Index = T9AppIndex.EMPTY,
                     drawerQuery = ""
                 )
             }
         }
     }
 
-    /**
-     * Strict O(1) non-blocking icon lookup for Compose. If an icon is not yet cached,
-     * queues it for batched off-thread decoding so PackageManager NEVER blocks the UI thread.
-     */
     fun getAppIcon(packageName: String): ImageBitmap? {
         val cached = repository.getCachedIcon(packageName)
         if (cached != null) return cached
@@ -268,6 +327,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             schedulePendingIconBatch()
         }
         return null
+    }
+
+    fun getShortcutIcon(packageName: String, shortcutId: String): ImageBitmap? {
+        return repository.getCachedShortcutIcon(packageName, shortcutId)
     }
 
     private fun schedulePendingIconBatch() {
@@ -288,6 +351,100 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    // -------------------------------------------------------------------------
+    // App Shortcuts & Browser Web-App Pinning
+    // -------------------------------------------------------------------------
+
+    fun loadShortcutsForApp(packageName: String) {
+        shortcutLoadJob?.cancel()
+        _uiState.update { it.copy(activePopupShortcuts = emptyList()) }
+        shortcutLoadJob = viewModelScope.launch {
+            val shortcuts = repository.loadAppShortcuts(packageName)
+            _uiState.update { cur ->
+                cur.copy(
+                    activePopupShortcuts = shortcuts,
+                    iconCacheVersion = if (shortcuts.isNotEmpty()) cur.iconCacheVersion + 1 else cur.iconCacheVersion
+                )
+            }
+        }
+    }
+
+    fun clearPopupShortcuts() {
+        shortcutLoadJob?.cancel()
+        if (_uiState.value.activePopupShortcuts.isNotEmpty()) {
+            _uiState.update { it.copy(activePopupShortcuts = emptyList()) }
+        }
+    }
+
+    fun launchShortcut(packageName: String, shortcutId: String, sourceBounds: android.graphics.Rect? = null) {
+        if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen || _uiState.value.isT9SearchOpen) {
+            _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false, isT9SearchOpen = false) }
+        }
+        repository.launchShortcut(packageName, shortcutId, sourceBounds)
+    }
+
+    fun pinAppShortcutToHome(shortcut: AppShortcutItem, preferredPage: Int) {
+        val state = _uiState.value
+        val updated = GridPacker.placePinnedShortcutAtPage(
+            items = state.items,
+            packageName = shortcut.packageName,
+            shortcutId = shortcut.shortcutId,
+            label = shortcut.label,
+            preferredPage = preferredPage,
+            showClockHeader = state.settings.showClockHeader
+        )
+        val pinnedIdsForPkg = updated.filterIsInstance<DesktopItem.PinnedShortcut>()
+            .filter { it.packageName == shortcut.packageName }
+            .map { it.shortcutId }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.syncPinnedShortcutsForPackage(shortcut.packageName, pinnedIdsForPkg)
+        }
+        persistAndEmit(updated, state.dockPackages, "Pinned \"${shortcut.label}\" to Home")
+    }
+
+    /**
+     * Handles system `ACTION_CONFIRM_PIN_SHORTCUT` requests from browsers (Chrome, Brave, Firefox PWAs),
+     * Gmail, WhatsApp, Files, etc., placing the pinned shortcut directly onto the Home Grid.
+     */
+    fun pinSystemShortcutInfo(info: ShortcutInfo) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
+        val pkg = info.`package`
+        val shortcutId = info.id
+        val label = (info.shortLabel ?: info.longLabel ?: pkg).toString().trim().ifBlank { "Shortcut" }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.cacheShortcutIconFromInfo(info)
+            val state = _uiState.value
+            val updated = GridPacker.placePinnedShortcutAtPage(
+                items = state.items,
+                packageName = pkg,
+                shortcutId = shortcutId,
+                label = label,
+                preferredPage = 0,
+                showClockHeader = state.settings.showClockHeader
+            )
+            val pinnedIdsForPkg = updated.filterIsInstance<DesktopItem.PinnedShortcut>()
+                .filter { it.packageName == pkg }
+                .map { it.shortcutId }
+            repository.syncPinnedShortcutsForPackage(pkg, pinnedIdsForPkg)
+            persistAndEmit(updated, state.dockPackages, "Added \"$label\" to Home")
+            _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
+        }
+    }
+
+    fun removePinnedShortcut(itemId: String) {
+        val state = _uiState.value
+        val target = state.items.filterIsInstance<DesktopItem.PinnedShortcut>()
+            .firstOrNull { it.id == itemId } ?: return
+        val updated = state.items.filterNot { it.id == itemId }
+        val remainingIdsForPkg = updated.filterIsInstance<DesktopItem.PinnedShortcut>()
+            .filter { it.packageName == target.packageName }
+            .map { it.shortcutId }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.syncPinnedShortcutsForPackage(target.packageName, remainingIdsForPkg)
+        }
+        persistAndEmit(updated, state.dockPackages, "Shortcut removed")
+    }
+
     fun launchApp(packageName: String, sourceBounds: android.graphics.Rect? = null) {
         if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen || _uiState.value.isT9SearchOpen) {
             _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false, isT9SearchOpen = false) }
@@ -301,30 +458,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         val state = _uiState.value
         val accessibilityReady = FreeformLauncher.isAccessibilityServiceEnabled(appContext)
-        com.example.util.MyBugLog.d("FLOAT") {
-            "launchAppFloating pkg=$packageName mode=${state.settings.floatingMode} accessibilityReady=$accessibilityReady"
-        }
         if (state.settings.floatingMode == FloatingMode.SMART_RECENTS && accessibilityReady) {
             if (repository.launchApp(packageName)) {
                 storage.triggerFloatAfterLaunch(packageName)
             }
         } else {
-            if (state.settings.floatingMode == FloatingMode.SMART_RECENTS && !accessibilityReady) {
-                com.example.util.MyBugLog.w("FLOAT") {
-                    "SMART_RECENTS requested but AccessibilityService is OFF -> falling back to FreeformLauncher"
-                }
-            }
             FreeformLauncher.launchInFloatingWindow(appContext, packageName)
         }
     }
 
-    fun openAppInfo(packageName: String) {
-        repository.openAppInfo(packageName)
-    }
-
-    fun uninstallApp(packageName: String) {
-        repository.uninstallApp(packageName)
-    }
+    fun openAppInfo(packageName: String) = repository.openAppInfo(packageName)
+    fun uninstallApp(packageName: String) = repository.uninstallApp(packageName)
 
     fun openFolder(folderId: String) {
         _uiState.update { it.copy(expandedFolderId = folderId) }
@@ -348,12 +492,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /**
+     * Lazy-builds the search index ONLY while Search is open and releases it on close to save RAM.
+     */
     fun setT9SearchOpen(open: Boolean) {
-        if (_uiState.value.isT9SearchOpen != open) {
+        if (_uiState.value.isT9SearchOpen == open) return
+        if (open) {
+            val cur = _uiState.value
+            val visibleApps = cur.installedApps.filterNot { it.packageName in cur.settings.hiddenApps }
+            val index = T9AppIndex.build(visibleApps)
             _uiState.update {
                 it.copy(
-                    isT9SearchOpen = open,
-                    isDrawerOpen = if (open) false else it.isDrawerOpen
+                    isT9SearchOpen = true,
+                    isDrawerOpen = false,
+                    t9Index = index
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    isT9SearchOpen = false,
+                    t9Index = T9AppIndex.EMPTY
                 )
             }
         }
@@ -373,11 +532,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     // -------------------------------------------------------------------------
-    // Drag-and-Drop Mutations (All persist immediately to local storage)
+    // Drag-and-Drop Mutations
     // -------------------------------------------------------------------------
 
     fun onDropGridItemOnCell(itemId: String, targetPage: Int, targetCol: Int, targetRow: Int) {
-        MyBugLog.d("VM") { "onDropGridItemOnCell id=$itemId -> p=$targetPage ($targetCol,$targetRow)" }
         val state = _uiState.value
         val updated = GridPacker.dropGridItemOnCell(
             items = state.items,
@@ -398,7 +556,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         targetCol: Int,
         targetRow: Int
     ) {
-        MyBugLog.d("VM") { "onDropExternalAppOnGrid pkg=$packageName fromFolder=$sourceFolderId fromDock=$isFromDock -> p=$targetPage ($targetCol,$targetRow)" }
         val state = _uiState.value
         val (updatedItems, updatedDock) = GridPacker.dropExternalAppOnGrid(
             items = state.items,
@@ -422,7 +579,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         isFromDock: Boolean,
         targetShortcutId: String
     ) {
-        MyBugLog.d("VM") { "onMergeAppsIntoFolder pkg=$draggedPackage targetShortcut=$targetShortcutId" }
         val state = _uiState.value
         val (updatedItems, updatedDock) = GridPacker.mergeAppsIntoFolder(
             items = state.items,
@@ -444,7 +600,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         isFromDock: Boolean,
         targetFolderId: String
     ) {
-        MyBugLog.d("VM") { "onDropAppIntoFolder pkg=$draggedPackage -> folder=$targetFolderId" }
         val state = _uiState.value
         val (updatedItems, updatedDock) = GridPacker.addDraggedAppToFolder(
             items = state.items,
@@ -467,7 +622,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         targetDockSlot: Int,
         fallbackPage: Int
     ) {
-        MyBugLog.d("VM") { "onDropAppOnDock pkg=$draggedPackage srcSlot=$sourceDockIndex -> dstSlot=$targetDockSlot" }
         val state = _uiState.value
         val (updatedItems, updatedDock) = GridPacker.dropAppOnDock(
             items = state.items,
@@ -680,6 +834,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val newSettings = transform(oldState.settings)
         persistSettingsAsync(newSettings)
 
+        val iconVisualChanged = oldState.settings.iconShape != newSettings.iconShape ||
+            oldState.settings.iconPackPackage != newSettings.iconPackPackage ||
+            oldState.settings.themedIconsEnabled != newSettings.themedIconsEnabled
+
         val needsReconcile = oldState.settings.showClockHeader != newSettings.showClockHeader ||
             oldState.settings.appDrawerEnabled != newSettings.appDrawerEnabled ||
             oldState.settings.hiddenApps != newSettings.hiddenApps
@@ -694,7 +852,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 appDrawerEnabled = newSettings.appDrawerEnabled
             )
             persistLayoutAsync(reconciled)
-            val updatedT9 = if (oldState.settings.hiddenApps != newSettings.hiddenApps) {
+            val updatedT9 = if (oldState.isT9SearchOpen && oldState.settings.hiddenApps != newSettings.hiddenApps) {
                 T9AppIndex.build(visibleApps)
             } else {
                 oldState.t9Index
@@ -711,6 +869,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
         } else {
             _uiState.update { it.copy(settings = newSettings) }
+        }
+
+        if (iconVisualChanged) {
+            reloadIconsForVisualConfigChange(newSettings)
         }
     }
 
@@ -798,13 +960,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _uiState.update {
             it.copy(
                 settings = settings,
-                t9Index = T9AppIndex.build(visibleApps),
+                t9Index = if (it.isT9SearchOpen) T9AppIndex.build(visibleApps) else T9AppIndex.EMPTY,
                 items = reconciled.items,
                 dockPackages = reconciled.dockPackages,
                 pageCount = reconciled.pageCount,
                 statusToast = "Backup restored successfully"
             )
         }
+        reloadIconsForVisualConfigChange(settings)
         return true
     }
 
@@ -836,6 +999,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun openOverlaySettings() = FreeformLauncher.openOverlayPermissionSettings(appContext)
     fun openAccessibilitySettings() = FreeformLauncher.openAccessibilitySettings(appContext)
+    fun openNotificationListenerSettings() = FreeformLauncher.openNotificationListenerSettings(appContext)
     fun openDefaultHomeSettings() = FreeformLauncher.openDefaultHomeSettings(appContext)
     fun openDeveloperOptions() = FreeformLauncher.openDeveloperOptions(appContext)
     fun previewTapDotOnScreen() {

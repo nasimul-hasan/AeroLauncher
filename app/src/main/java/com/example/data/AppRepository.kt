@@ -2,32 +2,57 @@ package com.example.data
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Build
+import android.os.Process
 import android.provider.Settings
-import android.util.LruCache
 import android.widget.Toast
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.core.graphics.drawable.toBitmap
+import androidx.core.content.ContextCompat
+import com.example.ui.theme.IconShapeGeometry
 import com.example.util.MyBugLog
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 
+data class IconRenderConfig(
+    val iconShape: IconShape = IconShape.REALME_SQUIRCLE,
+    val iconPackPackage: String? = null,
+    val themedIconsEnabled: Boolean = false
+)
+
 /**
- * Queries installed user apps, manages a zero-main-thread-decode density-optimized LRU icon cache,
- * and handles smooth app launches with sourceBounds support.
+ * Queries installed user apps & Android app shortcuts, manages a lock-free
+ * ConcurrentHashMap<String, ImageBitmap> icon cache with unified adaptive shape masking,
+ * third-party icon pack (`appfilter.xml`) support, and Android 13+ Material You Themed Icons.
  */
 class AppRepository(private val context: Context) {
 
-    // 180-slot LRU cache keeps all desktop + folder icons warm (~4-6 MB at 96x96 ARGB_8888)
-    // so page swipes and Home returns NEVER thrash the cache or trigger main-thread re-decodes.
-    private val iconCache = LruCache<String, ImageBitmap>(MAX_CACHED_ICONS)
+    // Lock-free O(1) icon cache (~4-6 MB at 96x96 ARGB_8888) so page swipes never lock or jank
+    private val iconCache = ConcurrentHashMap<String, ImageBitmap>(192)
+    private val shortcutIconCache = ConcurrentHashMap<String, ImageBitmap>(48)
     private val inFlightLoads = ConcurrentHashMap.newKeySet<String>()
+    private val componentMap = ConcurrentHashMap<String, String>(192)
+
+    @Volatile
+    private var activeConfig: IconRenderConfig = IconRenderConfig()
+
+    @Volatile
+    private var activeIconPack: ParsedIconPack? = null
 
     // 96px max (~36 KB per icon): crisp on 54dp tiles while cutting bitmap + GPU RAM by ~56% vs 144px.
     private val optimalIconPx: Int by lazy {
@@ -35,7 +60,34 @@ class AppRepository(private val context: Context) {
         (44f * density).toInt().coerceIn(72, 96)
     }
 
-    fun cachedIconCount(): Int = iconCache.size()
+    fun cachedIconCount(): Int = iconCache.size
+
+    fun queryInstalledIconPacks(): List<IconPackInfo> = IconPackManager.queryInstalledIconPacks(context)
+
+    /**
+     * Updates active icon shape / pack / Material You themed icons off-thread, parsing `appfilter.xml`
+     * if a third-party icon pack is selected, and cleanly invalidating the icon cache if changed.
+     */
+    suspend fun configureIconPipeline(config: IconRenderConfig): Boolean = withContext(Dispatchers.Default) {
+        val packChanged = activeConfig.iconPackPackage != config.iconPackPackage
+        val configChanged = activeConfig != config
+        if (!configChanged && (config.iconPackPackage == null || activeIconPack?.packageName == config.iconPackPackage)) {
+            return@withContext false
+        }
+        activeConfig = config
+        if (packChanged || (config.iconPackPackage != null && activeIconPack?.packageName != config.iconPackPackage)) {
+            activeIconPack = config.iconPackPackage?.let { packPkg ->
+                IconPackManager.loadIconPack(context, packPkg)
+            }
+        }
+        iconCache.clear()
+        shortcutIconCache.clear()
+        inFlightLoads.clear()
+        MyBugLog.d("ICON") {
+            "configureIconPipeline shape=${config.iconShape} pack=${config.iconPackPackage} themed=${config.themedIconsEnabled}"
+        }
+        true
+    }
 
     fun loadInstalledApps(): List<AppEntry> {
         val pm = context.packageManager
@@ -45,14 +97,15 @@ class AppRepository(private val context: Context) {
         val selfPackage = context.packageName
         val resolved = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL)
 
-        return resolved
+        val entries = resolved
             .asSequence()
             .filter { it.activityInfo != null && it.activityInfo.packageName != selfPackage }
             .distinctBy { it.activityInfo.packageName }
             .map { info ->
                 val pkg = info.activityInfo.packageName
-                val comp = "${pkg}/${info.activityInfo.name}"
+                val comp = "$pkg/${info.activityInfo.name}"
                 val label = info.loadLabel(pm).toString().trim().ifBlank { pkg }
+                componentMap[pkg] = comp
                 AppEntry(
                     packageName = pkg,
                     componentName = comp,
@@ -61,6 +114,7 @@ class AppRepository(private val context: Context) {
             }
             .sortedBy { it.label.lowercase() }
             .toList()
+        return entries
     }
 
     fun pickDefaultDockApps(installedApps: List<AppEntry>): List<String> {
@@ -89,38 +143,22 @@ class AppRepository(private val context: Context) {
     }
 
     /**
-     * Strict O(1) memory-only lookup. NEVER calls PackageManager on the main thread.
+     * Strict O(1) lock-free memory lookup. NEVER calls PackageManager on the main thread.
      */
-    fun getCachedIcon(packageName: String): ImageBitmap? = iconCache.get(packageName)
+    fun getCachedIcon(packageName: String): ImageBitmap? = iconCache[packageName]
 
-    /**
-     * Alias to strict O(1) memory-only lookup so Compose draw/composition passes can never hitch.
-     */
-    fun getAppIcon(packageName: String): ImageBitmap? = iconCache.get(packageName)
+    fun getAppIcon(packageName: String): ImageBitmap? = iconCache[packageName]
 
-    /**
-     * Decodes a single icon off the main thread with deduplication so concurrent requests
-     * for the same package never waste CPU or PackageManager binder IPC.
-     */
-    suspend fun loadIconOffThread(packageName: String): Boolean = withContext(Dispatchers.Default) {
-        if (iconCache.get(packageName) != null) return@withContext false
-        if (!inFlightLoads.add(packageName)) return@withContext false
-        try {
-            decodeAndCacheIcon(packageName)
-        } finally {
-            inFlightLoads.remove(packageName)
-        }
-    }
+    fun shortcutCacheKey(packageName: String, shortcutId: String): String = "$packageName::$shortcutId"
 
-    /**
-     * Pre-warms missing icons on Dispatchers.Default, yielding periodically so background
-     * decoding never competes with UI/render threads during swipes or Home return.
-     */
+    fun getCachedShortcutIcon(packageName: String, shortcutId: String): ImageBitmap? =
+        shortcutIconCache[shortcutCacheKey(packageName, shortcutId)]
+
     suspend fun preloadIcons(packageNames: Collection<String>): Int = withContext(Dispatchers.Default) {
         var loaded = 0
         var processed = 0
         for (pkg in packageNames) {
-            if (iconCache.get(pkg) != null) continue
+            if (iconCache.containsKey(pkg)) continue
             if (!inFlightLoads.add(pkg)) continue
             try {
                 if (decodeAndCacheIcon(pkg)) {
@@ -138,36 +176,258 @@ class AppRepository(private val context: Context) {
     }
 
     private fun decodeAndCacheIcon(packageName: String): Boolean {
-        if (iconCache.get(packageName) != null) return false
+        if (iconCache.containsKey(packageName)) return false
+        val cfg = activeConfig
+        val pack = activeIconPack
         return runCatching {
-            val drawable = context.packageManager.getApplicationIcon(packageName)
-            val px = optimalIconPx
-            val bitmap = drawable.toBitmap(
-                width = px,
-                height = px,
-                config = Bitmap.Config.ARGB_8888
-            ).asImageBitmap()
-            iconCache.put(packageName, bitmap)
+            val comp = componentMap[packageName]
+            val packDrawable = pack?.loadDrawable(comp, packageName)
+            val drawable = packDrawable ?: context.packageManager.getApplicationIcon(packageName)
+            val isFromPack = packDrawable != null
+            val bitmap = renderMaskedIconBitmap(
+                drawable = drawable,
+                px = optimalIconPx,
+                shape = cfg.iconShape,
+                useThemedMonochrome = cfg.themedIconsEnabled && !isFromPack
+            )
+            iconCache[packageName] = bitmap.asImageBitmap()
             true
         }.getOrDefault(false)
     }
 
     /**
-     * Trims off-screen icons ONLY under severe/critical memory pressure while keeping
-     * Page 0 + Dock icons warm so returning Home never blocks or flashes placeholders.
+     * Unified bitmap pipeline:
+     * 1. On Android 13+ (API 33+) with Material You Themed Icons enabled, renders `AdaptiveIconDrawable.monochrome`
+     *    over a dynamic Material You container color with tinted foreground, falling back gracefully if unsupported.
+     * 2. Properly expands AdaptiveIconDrawable layers (1.08x inside the safe zone) so there are zero
+     *    ugly white borders or squished icons on any shape (Squircle, Circle, Teardrop, Rounded Square).
+     * 3. Clips cleanly to the selected [IconShape] path off the main thread.
      */
+    private fun renderMaskedIconBitmap(
+        drawable: Drawable,
+        px: Int,
+        shape: IconShape,
+        useThemedMonochrome: Boolean
+    ): Bitmap {
+        val output = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val maskPath = IconShapeGeometry.buildAndroidMaskPath(shape, px.toFloat())
+        val saveCount = canvas.save()
+        if (maskPath != null) {
+            canvas.clipPath(maskPath)
+        }
+
+        val isAdaptive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && drawable is AdaptiveIconDrawable
+        if (isAdaptive) {
+            val adaptive = drawable as AdaptiveIconDrawable
+            val monochrome = if (useThemedMonochrome && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                adaptive.monochrome
+            } else {
+                null
+            }
+
+            if (monochrome != null) {
+                // Material You dynamic container + foreground tint
+                val (bgColor, fgColor) = resolveMaterialYouIconColors()
+                canvas.drawColor(bgColor)
+                val inset = (px * 0.25f).toInt()
+                val fgDrawable = monochrome.mutate()
+                fgDrawable.colorFilter = PorterDuffColorFilter(fgColor, PorterDuff.Mode.SRC_IN)
+                fgDrawable.setBounds(-inset, -inset, px + inset, px + inset)
+                fgDrawable.draw(canvas)
+            } else if (maskPath != null) {
+                // Draw AdaptiveIconDrawable background + foreground expanded beyond the 108dp->72dp
+                // safe inset so our custom Squircle / Circle / Teardrop mask frames it edge-to-edge!
+                val bleed = (px * 0.25f).toInt()
+                adaptive.background?.let { bg ->
+                    bg.setBounds(-bleed, -bleed, px + bleed, px + bleed)
+                    bg.draw(canvas)
+                }
+                adaptive.foreground?.let { fg ->
+                    fg.setBounds(-bleed, -bleed, px + bleed, px + bleed)
+                    fg.draw(canvas)
+                }
+            } else {
+                // System Default shape: render native AdaptiveIconDrawable directly
+                adaptive.setBounds(0, 0, px, px)
+                adaptive.draw(canvas)
+            }
+        } else {
+            drawable.setBounds(0, 0, px, px)
+            drawable.draw(canvas)
+        }
+
+        canvas.restoreToCount(saveCount)
+        return output
+    }
+
+    private fun resolveMaterialYouIconColors(): Pair<Int, Int> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val bg = runCatching {
+                ContextCompat.getColor(context, android.R.color.system_accent1_800)
+            }.getOrDefault(Color.parseColor("#1D3557"))
+            val fg = runCatching {
+                ContextCompat.getColor(context, android.R.color.system_accent1_100)
+            }.getOrDefault(Color.parseColor("#D6E4FF"))
+            return bg to fg
+        }
+        return Color.parseColor("#1D3557") to Color.parseColor("#D6E4FF")
+    }
+
+    // -------------------------------------------------------------------------
+    // App Shortcuts (Long-Press Dynamic/Static Shortcuts & Pinned Web Apps / Shortcuts)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Queries up to 4 dynamic/manifest/pinned app shortcuts for [packageName] off the main thread
+     * (e.g., Gmail "Compose", Chrome "New incognito tab", WhatsApp chats, YouTube "Search").
+     * Note: Android requires AeroLauncher to be the default Home launcher to read other apps' shortcuts;
+     * gracefully returns an empty list if SecurityException occurs when not default home.
+     */
+    suspend fun loadAppShortcuts(packageName: String): List<AppShortcutItem> = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return@withContext emptyList()
+        val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+            ?: return@withContext emptyList()
+        runCatching {
+            val query = LauncherApps.ShortcutQuery().apply {
+                setPackage(packageName)
+                setQueryFlags(
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED
+                )
+            }
+            val raw = launcherApps.getShortcuts(query, Process.myUserHandle()).orEmpty()
+            val chosen = raw
+                .filter { it.isEnabled }
+                .distinctBy { it.id }
+                .sortedWith(compareByDescending<ShortcutInfo> { it.isDynamic }.thenBy { it.rank })
+                .take(4)
+
+            val densityDpi = context.resources.displayMetrics.densityDpi
+            chosen.map { info ->
+                val label = (info.shortLabel ?: info.longLabel ?: info.id).toString().trim()
+                val key = shortcutCacheKey(packageName, info.id)
+                if (!shortcutIconCache.containsKey(key)) {
+                    runCatching {
+                        val iconDrawable = launcherApps.getShortcutIconDrawable(info, densityDpi)
+                        if (iconDrawable != null) {
+                            val bmp = renderMaskedIconBitmap(
+                                drawable = iconDrawable,
+                                px = optimalIconPx,
+                                shape = activeConfig.iconShape,
+                                useThemedMonochrome = false
+                            )
+                            shortcutIconCache[key] = bmp.asImageBitmap()
+                        }
+                    }
+                }
+                AppShortcutItem(
+                    packageName = packageName,
+                    shortcutId = info.id,
+                    label = label.ifBlank { "Shortcut" }
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Preloads icons for DesktopItem.PinnedShortcut items (browser web apps, PWAs, pinned actions)
+     * off the main thread so Home Grid tiles display their crisp real shortcut artwork.
+     */
+    suspend fun preloadPinnedShortcutIcons(shortcuts: Collection<DesktopItem.PinnedShortcut>): Int =
+        withContext(Dispatchers.IO) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1 || shortcuts.isEmpty()) {
+                return@withContext 0
+            }
+            val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+                ?: return@withContext 0
+            val densityDpi = context.resources.displayMetrics.densityDpi
+            var loaded = 0
+            val byPackage = shortcuts.groupBy { it.packageName }
+            for ((pkg, list) in byPackage) {
+                val missingIds = list.map { it.shortcutId }
+                    .filterNot { shortcutIconCache.containsKey(shortcutCacheKey(pkg, it)) }
+                if (missingIds.isEmpty()) continue
+                runCatching {
+                    val query = LauncherApps.ShortcutQuery().apply {
+                        setPackage(pkg)
+                        setShortcutIds(missingIds)
+                        setQueryFlags(
+                            LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED or
+                                LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                                LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST
+                        )
+                    }
+                    val infos = launcherApps.getShortcuts(query, Process.myUserHandle()).orEmpty()
+                    for (info in infos) {
+                        val drawable = launcherApps.getShortcutIconDrawable(info, densityDpi) ?: continue
+                        val bmp = renderMaskedIconBitmap(
+                            drawable = drawable,
+                            px = optimalIconPx,
+                            shape = activeConfig.iconShape,
+                            useThemedMonochrome = false
+                        )
+                        shortcutIconCache[shortcutCacheKey(pkg, info.id)] = bmp.asImageBitmap()
+                        loaded++
+                    }
+                }
+            }
+            loaded
+        }
+
+    fun cacheShortcutIconFromInfo(info: ShortcutInfo) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
+        val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps ?: return
+        val densityDpi = context.resources.displayMetrics.densityDpi
+        runCatching {
+            val drawable = launcherApps.getShortcutIconDrawable(info, densityDpi) ?: return
+            val bmp = renderMaskedIconBitmap(
+                drawable = drawable,
+                px = optimalIconPx,
+                shape = activeConfig.iconShape,
+                useThemedMonochrome = false
+            )
+            shortcutIconCache[shortcutCacheKey(info.`package`, info.id)] = bmp.asImageBitmap()
+        }
+    }
+
+    fun launchShortcut(packageName: String, shortcutId: String, sourceBounds: Rect? = null): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return false
+        val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+            ?: return false
+        return runCatching {
+            launcherApps.startShortcut(packageName, shortcutId, sourceBounds, null, Process.myUserHandle())
+            true
+        }.getOrElse { err ->
+            MyBugLog.w("SHORTCUT") { "startShortcut failed pkg=$packageName id=$shortcutId err=${err.message}" }
+            Toast.makeText(context, "Shortcut unavailable", Toast.LENGTH_SHORT).show()
+            false
+        }
+    }
+
+    /**
+     * Notifies Android LauncherApps of pinned shortcut IDs for a package so the system keeps them pinned.
+     */
+    fun syncPinnedShortcutsForPackage(packageName: String, pinnedIds: List<String>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
+        val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps ?: return
+        runCatching {
+            launcherApps.pinShortcuts(packageName, pinnedIds, Process.myUserHandle())
+        }
+    }
+
     fun trimIconCache(keepPackages: Set<String>) {
-        val before = iconCache.size()
+        val before = iconCache.size
         if (before <= keepPackages.size) return
-        val snapshot = iconCache.snapshot()
         var evicted = 0
-        for (pkg in snapshot.keys) {
+        for (pkg in iconCache.keys) {
             if (pkg !in keepPackages) {
                 iconCache.remove(pkg)
                 evicted++
             }
         }
-        MyBugLog.d("MEM") { "trimIconCache evicted=$evicted remaining=${iconCache.size()} (was $before)" }
+        MyBugLog.d("MEM") { "trimIconCache evicted=$evicted remaining=${iconCache.size} (was $before)" }
     }
 
     fun invalidateIcon(packageName: String) {
@@ -175,23 +435,14 @@ class AppRepository(private val context: Context) {
     }
 
     fun clearIconCache() {
-        iconCache.evictAll()
-    }
-
-    fun areSystemAnimationsDisabled(): Boolean {
-        return runCatching {
-            val cr = context.contentResolver
-            val windowScale = Settings.Global.getFloat(cr, Settings.Global.WINDOW_ANIMATION_SCALE, 1f)
-            val transitionScale = Settings.Global.getFloat(cr, Settings.Global.TRANSITION_ANIMATION_SCALE, 1f)
-            val animatorScale = Settings.Global.getFloat(cr, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-            windowScale == 0f || transitionScale == 0f || animatorScale == 0f
-        }.getOrDefault(false)
+        iconCache.clear()
+        shortcutIconCache.clear()
     }
 
     fun launchApp(packageName: String, sourceBounds: Rect? = null): Boolean {
         return runCatching {
-            val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? android.content.pm.LauncherApps
-            val userHandle = android.os.Process.myUserHandle()
+            val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+            val userHandle = Process.myUserHandle()
             val activities = launcherApps?.getActivityList(packageName, userHandle)
             val mainActivity = activities?.firstOrNull()
             if (launcherApps != null && mainActivity != null) {
@@ -235,9 +486,5 @@ class AppRepository(private val context: Context) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(intent) }
-    }
-
-    companion object {
-        private const val MAX_CACHED_ICONS = 180
     }
 }

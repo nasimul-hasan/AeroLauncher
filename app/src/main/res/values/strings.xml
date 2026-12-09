@@ -3,6 +3,7 @@
     <string name="app_name">AeroLauncher</string>
     <string name="accessibility_service_label">AeroLauncher Floating Window</string>
     <string name="accessibility_service_description">Detects the foreground app to display a subtle swipe handle that pops the active app into a floating window without root.</string>
+    <string name="notification_listener_label">AeroLauncher Notification Badges</string>
     <string name="floating_release_title">Release</string>
     <string name="floating_release_subtitle">Floating window</string>
     <string name="action_launch_floating">Launch in Floating Window</string>
