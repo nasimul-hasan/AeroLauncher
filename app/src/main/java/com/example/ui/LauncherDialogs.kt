@@ -364,7 +364,7 @@ fun DesktopContextMenuDialog(
     ) {
         PopupActionRow(
             icon = Icons.Default.Search,
-            label = "Quick T9 App Search",
+            label = "Search Apps",
             tint = SkyAccent,
             testTag = "desktop_menu_t9_search",
             onClick = onOpenT9Search

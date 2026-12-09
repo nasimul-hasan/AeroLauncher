@@ -1,5 +1,7 @@
 package com.example.ui
 
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,6 +40,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,11 +49,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -66,6 +72,7 @@ import com.example.ui.theme.PopupGlassSurface
 import com.example.ui.theme.SkyAccent
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.delay
 
 private val T9SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 private val T9KeyShape = RoundedCornerShape(16.dp)
@@ -80,12 +87,12 @@ private val T9_KEYPAD_ROWS = listOf(
 )
 
 /**
- * Instant T9 + QWERTY App Search Overlay.
+ * Keyboard-First Instant App Search Overlay (with optional 1-tap T9 keypad toggle).
  *
- * Designed for 1-handed ultra-fast app launching:
- * - Pre-indexed T9 matching updates in < 0.2ms on every tap.
- * - Tap the top match (or press Go) to launch instantly, or long-press any icon for Floating Window / App Info.
- * - Toggle between 3x4 T9 Keypad and QWERTY Keyboard in 1 tap.
+ * - Opens immediately with the system keyboard focused so you can type app names or initials right away.
+ * - Pre-indexed search (`T9AppIndex`) matches both QWERTY text AND T9 digits in < 0.2ms.
+ * - Pressing Go / Enter on the keyboard launches the top match immediately.
+ * - Respects `imePadding()` so matched icons stay cleanly visible above the keyboard.
  */
 @Composable
 fun T9SearchOverlay(
@@ -96,21 +103,42 @@ fun T9SearchOverlay(
     onLaunchApp: (String) -> Unit,
     onLongPressApp: (AppEntry) -> Unit
 ) {
-    val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusRequester = remember { FocusRequester() }
     var query by remember { mutableStateOf("") }
-    var useQwertyMode by remember { mutableStateOf(false) }
+    // Keyboard-first search by default as requested; optional T9 dialpad available via 1-tap toggle.
+    var useQwertyMode by remember { mutableStateOf(true) }
     var isClosing by remember { mutableStateOf(false) }
 
     val requestDismiss = remember(onDismiss) {
         {
-            if (!isClosing) isClosing = true
+            if (!isClosing) {
+                keyboardController?.hide()
+                isClosing = true
+            }
         }
     }
     BackHandler(onBack = requestDismiss)
 
+    // Auto-focus search input and open the phone keyboard immediately on launch
+    LaunchedEffect(useQwertyMode) {
+        if (useQwertyMode) {
+            delay(50L)
+            runCatching {
+                focusRequester.requestFocus()
+                keyboardController?.show()
+            }
+        } else {
+            keyboardController?.hide()
+        }
+    }
+
+    val isBlurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val springProgressState = rememberFastOverlayProgress(
         targetValue = if (isClosing) 0f else 1f,
-        stiffness = if (isClosing) 3200f else 2200f,
+        stiffness = 380f,
+        dampingRatio = 0.82f,
         onSettled = { settled ->
             if (isClosing && settled <= 0.01f) {
                 onDismiss()
@@ -119,7 +147,7 @@ fun T9SearchOverlay(
     )
 
     val results = remember(t9Index, query) {
-        t9Index.search(query, limit = 15)
+        t9Index.search(query, limit = 20)
     }
 
     Box(
@@ -127,7 +155,9 @@ fun T9SearchOverlay(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                drawRect(Color.Black.copy(alpha = 0.56f * springProgressState.value))
+                val p = springProgressState.value.coerceIn(0f, 1f)
+                val maxScrim = if (isBlurSupported) 0.40f else 0.58f
+                drawRect(Color.Black.copy(alpha = maxScrim * p))
             }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -135,6 +165,7 @@ fun T9SearchOverlay(
                 onClick = requestDismiss
             )
             .statusBarsPadding()
+            .imePadding()
             .testTag("t9_search_overlay")
     ) {
         Column(
@@ -142,8 +173,11 @@ fun T9SearchOverlay(
                 .fillMaxWidth()
                 .graphicsLayer {
                     val p = springProgressState.value
-                    alpha = p
-                    translationY = (1f - p) * 72f
+                    alpha = p.coerceIn(0f, 1f)
+                    val s = 0.92f + 0.08f * p
+                    scaleX = s
+                    scaleY = s
+                    translationY = (1f - p) * 64f
                 }
                 .clip(T9SheetShape)
                 .background(PopupGlassSurface)
@@ -156,7 +190,7 @@ fun T9SearchOverlay(
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            // Search display / QWERTY input bar
+            // Search input bar (System Keyboard primary, optional 123 toggle)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
@@ -175,7 +209,10 @@ fun T9SearchOverlay(
                         },
                         trailingIcon = {
                             if (query.isNotEmpty()) {
-                                IconButton(onClick = { query = "" }) {
+                                IconButton(
+                                    onClick = { query = "" },
+                                    modifier = Modifier.testTag("t9_clear_button")
+                                ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = "Clear search",
@@ -184,11 +221,12 @@ fun T9SearchOverlay(
                                 }
                             }
                         },
-                        placeholder = { Text("Type app name…", color = TextSecondary) },
+                        placeholder = { Text("Search apps…", color = TextSecondary) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(
                             onGo = {
                                 results.firstOrNull()?.let { top ->
+                                    keyboardController?.hide()
                                     onDismiss()
                                     onLaunchApp(top.packageName)
                                 }
@@ -205,6 +243,7 @@ fun T9SearchOverlay(
                         shape = T9SearchBarShape,
                         modifier = Modifier
                             .weight(1f)
+                            .focusRequester(focusRequester)
                             .testTag("t9_qwerty_input")
                     )
                 } else {
@@ -231,7 +270,7 @@ fun T9SearchOverlay(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = if (query.isEmpty()) "T9 Quick Search (e.g. 942 = WhatsApp)" else query,
+                            text = if (query.isEmpty()) "T9 Search (e.g. 942 = WhatsApp)" else query,
                             style = if (query.isEmpty()) {
                                 MaterialTheme.typography.bodyMedium
                             } else {
@@ -264,6 +303,29 @@ fun T9SearchOverlay(
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
+
+                // Subtle 1-tap toggle between Phone Keyboard (default) and optional T9 Dialpad
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(SkyAccent.copy(alpha = 0.14f))
+                        .border(1.dp, SkyAccent.copy(alpha = 0.42f), CircleShape)
+                        .clickable {
+                            query = ""
+                            useQwertyMode = !useQwertyMode
+                        }
+                        .testTag(if (useQwertyMode) "t9_switch_dialpad" else "t9_switch_qwerty")
+                ) {
+                    Text(
+                        text = if (useQwertyMode) "T9" else "ABC",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = SkyAccent
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(6.dp))
                 IconButton(
                     onClick = requestDismiss,
                     modifier = Modifier
@@ -274,7 +336,7 @@ fun T9SearchOverlay(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close T9 Search",
+                        contentDescription = "Close Search",
                         tint = TextPrimary
                     )
                 }
@@ -282,13 +344,13 @@ fun T9SearchOverlay(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Instant ranked app results grid (2 rows = 10 apps visible without scrolling)
+            // Instant ranked app results grid
             if (results.isEmpty()) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(152.dp)
+                        .height(148.dp)
                 ) {
                     Text(
                         text = "No apps match \"$query\"",
@@ -304,7 +366,7 @@ fun T9SearchOverlay(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(if (useQwertyMode) 280.dp else 164.dp)
+                        .height(if (useQwertyMode) 220.dp else 164.dp)
                         .testTag("t9_results_grid")
                 ) {
                     items(results, key = { it.packageName }) { app ->
@@ -314,6 +376,7 @@ fun T9SearchOverlay(
                             iconCacheVersion = iconCacheVersion,
                             iconSize = 46.dp,
                             onClick = {
+                                keyboardController?.hide()
                                 onDismiss()
                                 onLaunchApp(app.packageName)
                             },
@@ -326,7 +389,7 @@ fun T9SearchOverlay(
             if (!useQwertyMode) {
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Tactile 3x4 T9 Dialpad
+                // Optional Tactile 3x4 T9 Dialpad
                 Column(
                     verticalArrangement = Arrangement.spacedBy(7.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -341,7 +404,7 @@ fun T9SearchOverlay(
                                     digit = keySpec.digit,
                                     letters = keySpec.letters,
                                     onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                         query += keySpec.digit
                                     },
                                     modifier = Modifier.weight(1f)
@@ -350,7 +413,7 @@ fun T9SearchOverlay(
                         }
                     }
 
-                    // Bottom row: ABC (QWERTY switch), 0, Backspace
+                    // Bottom row: ABC (Keyboard switch), 0/GO, Backspace
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -367,7 +430,6 @@ fun T9SearchOverlay(
                                     query = ""
                                     useQwertyMode = true
                                 }
-                                .testTag("t9_switch_qwerty")
                         ) {
                             Text(
                                 text = "ABC",
@@ -380,7 +442,7 @@ fun T9SearchOverlay(
                             digit = "0",
                             letters = "GO",
                             onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 if (query.isNotEmpty() && results.isNotEmpty()) {
                                     val top = results.first()
                                     onDismiss()
@@ -402,7 +464,7 @@ fun T9SearchOverlay(
                                 .border(1.dp, ObsidianBorder, T9KeyShape)
                                 .clickable {
                                     if (query.isNotEmpty()) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                         query = query.dropLast(1)
                                     }
                                 }
@@ -416,28 +478,6 @@ fun T9SearchOverlay(
                             )
                         }
                     }
-                }
-            } else {
-                Spacer(modifier = Modifier.height(8.dp))
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(T9KeyShape)
-                        .background(ObsidianCard)
-                        .border(1.dp, ObsidianBorder, T9KeyShape)
-                        .clickable {
-                            query = ""
-                            useQwertyMode = false
-                        }
-                        .testTag("t9_switch_dialpad")
-                ) {
-                    Text(
-                        text = "Switch to T9 Keypad (1-9)",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = SkyAccent
-                    )
                 }
             }
         }

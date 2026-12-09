@@ -156,6 +156,74 @@ object GridPacker {
     }
 
     /**
+     * Computes live 1x1 neighbor reflow cell deltas `(deltaCol, deltaRow)` while hovering a
+     * dragged 1x1 icon over an occupied 1x1 cell (outside the center folder-merge zone).
+     * Strictly keeps 2x2 Large Folders and multi-cell Widgets collision-safe (never displaced).
+     */
+    fun previewReflowOffsets(
+        items: List<DesktopItem>,
+        page: Int,
+        draggedItemId: String?,
+        hoverCol: Int,
+        hoverRow: Int,
+        showClockHeader: Boolean
+    ): Map<String, Pair<Int, Int>> {
+        val occupant = itemAtCell(
+            items = items,
+            page = page,
+            col = hoverCol,
+            row = hoverRow,
+            ignoreItemId = draggedItemId
+        ) ?: return emptyMap()
+
+        // Keep 2x2 Large Folders and multi-cell Widgets collision-safe — never reflow them!
+        if (occupant.colSpan != 1 || occupant.rowSpan != 1) return emptyMap()
+
+        val dragged = draggedItemId?.let { id -> items.firstOrNull { it.id == id } }
+        val minRow = minRowForPage(page, showClockHeader)
+
+        // If dragging a 1x1 item on the same page, smoothly swap the displaced icon into the vacated spot
+        if (dragged != null &&
+            dragged.page == page &&
+            dragged.colSpan == 1 &&
+            dragged.rowSpan == 1 &&
+            dragged.row >= minRow
+        ) {
+            val dCol = dragged.col - occupant.col
+            val dRow = dragged.row - occupant.row
+            if (dCol != 0 || dRow != 0) {
+                return mapOf(occupant.id to (dCol to dRow))
+            }
+            return emptyMap()
+        }
+
+        // Otherwise slide the displaced 1x1 icon to the nearest free 1x1 spot on the same page
+        val grid = buildOccupancy(items, page, showClockHeader, ignoreItemId = draggedItemId)
+        if (hoverRow in 0 until GRID_ROWS && hoverCol in 0 until GRID_COLUMNS) {
+            grid[hoverRow][hoverCol] = true
+        }
+        var bestCol = -1
+        var bestRow = -1
+        var bestDist = Int.MAX_VALUE
+        for (r in minRow until GRID_ROWS) {
+            for (c in 0 until GRID_COLUMNS) {
+                if (!grid[r][c]) {
+                    val dist = abs(c - occupant.col) + abs(r - occupant.row)
+                    if (dist < bestDist) {
+                        bestDist = dist
+                        bestCol = c
+                        bestRow = r
+                    }
+                }
+            }
+        }
+        if (bestCol >= 0 && bestRow >= 0 && (bestCol != occupant.col || bestRow != occupant.row)) {
+            return mapOf(occupant.id to ((bestCol - occupant.col) to (bestRow - occupant.row)))
+        }
+        return emptyMap()
+    }
+
+    /**
      * Moves or swaps a dragged Home Grid item (1x1 shortcut, 1x1 folder, or 2x2 Large Folder)
      * onto ([targetPage], [targetCol], [targetRow]) cleanly without ever overlapping 2x2 Large Folders.
      */

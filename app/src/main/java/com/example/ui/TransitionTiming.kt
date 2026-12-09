@@ -21,16 +21,17 @@ import androidx.compose.runtime.remember
 fun rememberFastOverlayProgress(
     targetValue: Float,
     stiffness: Float = Spring.StiffnessHigh,
+    dampingRatio: Float = Spring.DampingRatioNoBouncy,
     onSettled: ((Float) -> Unit)? = null
 ): State<Float> {
     val anim = remember { Animatable(0f) }
 
-    LaunchedEffect(targetValue, stiffness) {
+    LaunchedEffect(targetValue, stiffness, dampingRatio) {
         if (anim.value != targetValue) {
             anim.animateTo(
                 targetValue = targetValue,
                 animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    dampingRatio = dampingRatio,
                     stiffness = stiffness
                 )
             )

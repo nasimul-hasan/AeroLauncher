@@ -1,11 +1,18 @@
 package com.example.ui
 
 import android.annotation.SuppressLint
+import android.app.WallpaperManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect as AndroidRect
+import android.os.Build
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntOffsetAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -61,13 +68,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
@@ -76,10 +83,11 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.data.AppEntry
@@ -106,7 +114,9 @@ import com.example.ui.theme.TextPrimary
 import com.example.util.MyBugLog
 import com.example.viewmodel.LauncherUiState
 import com.example.widgets.WidgetController
+import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -190,10 +200,20 @@ fun HomeScreen(
     onClearToast: () -> Unit
 ) {
     val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val wallpaperManager = remember(context) { runCatching { WallpaperManager.getInstance(context) }.getOrNull() }
+
+    fun performDropConfirmHaptic() {
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.CONFIRM
+        } else {
+            HapticFeedbackConstants.KEYBOARD_TAP
+        }
+        view.performHapticFeedback(code)
+    }
 
     // Extra blank page becomes available automatically during an active drag session
     var extraDragPages by remember { mutableIntStateOf(0) }
@@ -236,6 +256,29 @@ fun HomeScreen(
             }
     }
 
+    // Lawnchair-style smooth Wallpaper Parallax tied to HorizontalPager via snapshotFlow
+    // (runs completely outside composition -> ZERO HomeScreen recompositions!)
+    LaunchedEffect(pagerState, pageCount, wallpaperManager, view) {
+        val wm = wallpaperManager ?: return@LaunchedEffect
+        val maxIdx = (pageCount - 1).coerceAtLeast(1)
+        val xStep = if (pageCount > 1) 1f / maxIdx else 0f
+        runCatching { wm.setWallpaperOffsetSteps(xStep, 1f) }
+        var lastAppliedX = -1f
+        snapshotFlow { pagerState.currentPage + pagerState.currentPageOffsetFraction }
+            .collect { rawPagePos ->
+                val token = view.windowToken ?: return@collect
+                val xOffset = if (pageCount <= 1) {
+                    0.5f
+                } else {
+                    (rawPagePos / maxIdx).coerceIn(0f, 1f)
+                }
+                if (abs(xOffset - lastAppliedX) > 0.0005f) {
+                    lastAppliedX = xOffset
+                    runCatching { wm.setWallpaperOffsets(token, xOffset, 0.5f) }
+                }
+            }
+    }
+
     // Home button smoothly returns to Page 1 (automatically obeys Android 0.5x / 1x / 0x duration scale)
     LaunchedEffect(homeButtonTick) {
         if (homeButtonTick > 0 && pagerState.currentPage != 0 && !dragState.isDragging) {
@@ -258,7 +301,7 @@ fun HomeScreen(
         delay(350L)
         if (dragState.hoveringAppShortcutId == targetId) {
             dragState.mergeRingReady = true
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             val currentTarget = dragState.hoverTarget
             if (currentTarget is DragHoverTarget.MergeWithApp &&
                 currentTarget.targetShortcut.id == targetId
@@ -417,7 +460,7 @@ fun HomeScreen(
                 val cur = pagerState.currentPage
                 if (dir < 0 && cur > 0) {
                     MyBugLog.d("DRAG") { "Edge scroll LEFT $cur -> ${cur - 1}" }
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     runCatching { pagerState.animateScrollToPage(cur - 1) }
                     evaluateHoverTarget(dragState.fingerPos)
                     holdStartMs = SystemClock.uptimeMillis() + 220L
@@ -430,7 +473,7 @@ fun HomeScreen(
                     val targetPage = (cur + 1).coerceAtMost(maxAllowedPage)
                     if (targetPage > cur) {
                         MyBugLog.d("DRAG") { "Edge scroll RIGHT $cur -> $targetPage (extraPages=$extraDragPages)" }
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         runCatching { pagerState.animateScrollToPage(targetPage) }
                         evaluateHoverTarget(dragState.fingerPos)
                     }
@@ -449,11 +492,15 @@ fun HomeScreen(
         requiresFolderExitFirst: Boolean = false
     ) {
         if (latestState.settings.lockDesktop) return
-        // Immediately dismiss any open context menu or resize frame on 12.dp movement
+        // Immediately dismiss any open context menu, resize frame, or prior snap-back
         appMenuTarget = null
         folderMenuTarget = null
         showDesktopMenu = false
         activeResizeWidgetId = null
+        dragState.snapBack?.let { pending ->
+            dragState.snapBack = null
+            pending.onCommit()
+        }
 
         dragState.activePointerId = pointerId
         dragState.grabOffset = grabOffset
@@ -466,7 +513,7 @@ fun HomeScreen(
         MyBugLog.d("DRAG") {
             "startDragSession source=$source ptr=${pointerId?.value} pos=(${fingerPos.x.toInt()},${fingerPos.y.toInt()}) page=${pagerState.currentPage}"
         }
-        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         evaluateHoverTarget(fingerPos)
     }
 
@@ -476,16 +523,75 @@ fun HomeScreen(
             val cardBounds = dragState.expandedFolderCardBounds
             if (cardBounds != null && !cardBounds.contains(fingerPos)) {
                 dragState.hasExitedExpandedFolder = true
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 MyBugLog.d("DRAG") { "ExpandedFolderApp exited folder card -> revealing Home grid" }
             }
         }
         evaluateHoverTarget(fingerPos)
     }
 
+    fun computeTargetSnapOffset(target: DragHoverTarget, tileWidthPx: Float, tileHeightPx: Float): Offset? {
+        val rLeft = rootBoundsHolder.rect?.left ?: 0f
+        val rTop = rootBoundsHolder.rect?.top ?: 0f
+        val g = gridBoundsHolder.rect
+        val d = dockBoundsHolder.rect
+        return when (target) {
+            is DragHoverTarget.GridCell -> {
+                if (g == null || g.width <= 0f || g.height <= 0f) null
+                else {
+                    val cw = g.width / GRID_COLUMNS
+                    val ch = g.height / GRID_ROWS
+                    Offset(
+                        x = (g.left - rLeft) + target.col * cw,
+                        y = (g.top - rTop) + target.row * ch
+                    )
+                }
+            }
+            is DragHoverTarget.AddToExistingFolder -> {
+                if (g == null || g.width <= 0f || g.height <= 0f) null
+                else {
+                    val cw = g.width / GRID_COLUMNS
+                    val ch = g.height / GRID_ROWS
+                    val centerX = (g.left - rLeft) + (target.col + target.colSpan * 0.5f) * cw
+                    val centerY = (g.top - rTop) + (target.row + target.rowSpan * 0.5f) * ch
+                    Offset(centerX - tileWidthPx * 0.5f, centerY - tileHeightPx * 0.5f)
+                }
+            }
+            is DragHoverTarget.MergeWithApp -> {
+                if (g == null || g.width <= 0f || g.height <= 0f) null
+                else {
+                    val cw = g.width / GRID_COLUMNS
+                    val ch = g.height / GRID_ROWS
+                    Offset(
+                        x = (g.left - rLeft) + target.targetShortcut.col * cw,
+                        y = (g.top - rTop) + target.targetShortcut.row * ch
+                    )
+                }
+            }
+            is DragHoverTarget.DockSlot -> {
+                if (d == null || d.width <= 0f) null
+                else {
+                    val slotW = d.width / GRID_COLUMNS
+                    val centerX = (d.left - rLeft) + (target.slotIndex + 0.5f) * slotW
+                    val centerY = (d.top - rTop) + d.height * 0.5f
+                    Offset(centerX - tileWidthPx * 0.5f, centerY - tileHeightPx * 0.5f)
+                }
+            }
+        }
+    }
+
     fun finishDragSession(commitDrop: Boolean) {
         val source = dragState.activeSource
         val target = dragState.hoverTarget
+        val rLeft = rootBoundsHolder.rect?.left ?: 0f
+        val rTop = rootBoundsHolder.rect?.top ?: 0f
+        val releaseFromOffset = Offset(
+            x = dragState.fingerPos.x - rLeft - dragState.grabOffset.x,
+            y = dragState.fingerPos.y - rTop - dragState.grabOffset.y
+        )
+        val tileW = dragState.tileWidthPx
+        val tileH = dragState.tileHeightPx
+
         MyBugLog.d("DRAG") {
             "finishDragSession commit=$commitDrop source=$source target=$target page=${pagerState.currentPage}"
         }
@@ -497,115 +603,131 @@ fun HomeScreen(
         }
 
         val currentPage = pagerState.currentPage
-        when (target) {
-            is DragHoverTarget.MergeWithApp -> {
-                val draggedPkg = source.packageNameOrNull
-                if (draggedPkg != null && target.isReadyToMerge) {
-                    onMergeAppsIntoFolder(
-                        draggedPkg,
-                        source.itemIdOrNull,
-                        (source as? DragSourceItem.ExpandedFolderApp)?.folderId,
-                        source is DragSourceItem.DockApp,
-                        target.targetShortcut.id
-                    )
-                } else {
+        val commitAction: () -> Unit = {
+            when (target) {
+                is DragHoverTarget.MergeWithApp -> {
+                    val draggedPkg = source.packageNameOrNull
+                    if (draggedPkg != null && target.isReadyToMerge) {
+                        onMergeAppsIntoFolder(
+                            draggedPkg,
+                            source.itemIdOrNull,
+                            (source as? DragSourceItem.ExpandedFolderApp)?.folderId,
+                            source is DragSourceItem.DockApp,
+                            target.targetShortcut.id
+                        )
+                    } else {
+                        when (source) {
+                            is DragSourceItem.GridApp -> onDropGridItemOnCell(
+                                source.shortcut.id,
+                                target.targetShortcut.page,
+                                target.targetShortcut.col,
+                                target.targetShortcut.row
+                            )
+                            is DragSourceItem.DockApp -> onDropExternalAppOnGrid(
+                                source.packageName,
+                                null,
+                                true,
+                                target.targetShortcut.page,
+                                target.targetShortcut.col,
+                                target.targetShortcut.row
+                            )
+                            is DragSourceItem.ExpandedFolderApp -> onDropExternalAppOnGrid(
+                                source.packageName,
+                                source.folderId,
+                                false,
+                                target.targetShortcut.page,
+                                target.targetShortcut.col,
+                                target.targetShortcut.row
+                            )
+                            is DragSourceItem.GridFolder, is DragSourceItem.GridWidget -> Unit
+                        }
+                    }
+                }
+
+                is DragHoverTarget.AddToExistingFolder -> {
+                    val draggedPkg = source.packageNameOrNull
+                    if (draggedPkg != null) {
+                        onDropAppIntoFolder(
+                            draggedPkg,
+                            source.itemIdOrNull,
+                            (source as? DragSourceItem.ExpandedFolderApp)?.folderId,
+                            source is DragSourceItem.DockApp,
+                            target.folderId
+                        )
+                    }
+                }
+
+                is DragHoverTarget.DockSlot -> {
+                    val draggedPkg = source.packageNameOrNull
+                    if (draggedPkg != null) {
+                        onDropAppOnDock(
+                            draggedPkg,
+                            source.itemIdOrNull,
+                            (source as? DragSourceItem.ExpandedFolderApp)?.folderId,
+                            (source as? DragSourceItem.DockApp)?.slotIndex,
+                            target.slotIndex,
+                            currentPage
+                        )
+                    }
+                }
+
+                is DragHoverTarget.GridCell -> {
                     when (source) {
                         is DragSourceItem.GridApp -> onDropGridItemOnCell(
                             source.shortcut.id,
-                            target.targetShortcut.page,
-                            target.targetShortcut.col,
-                            target.targetShortcut.row
+                            target.page,
+                            target.col,
+                            target.row
+                        )
+                        is DragSourceItem.GridFolder -> onDropGridItemOnCell(
+                            source.folder.id,
+                            target.page,
+                            target.col,
+                            target.row
+                        )
+                        is DragSourceItem.GridWidget -> onDropGridItemOnCell(
+                            source.widget.id,
+                            target.page,
+                            target.col,
+                            target.row
                         )
                         is DragSourceItem.DockApp -> onDropExternalAppOnGrid(
                             source.packageName,
                             null,
                             true,
-                            target.targetShortcut.page,
-                            target.targetShortcut.col,
-                            target.targetShortcut.row
+                            target.page,
+                            target.col,
+                            target.row
                         )
                         is DragSourceItem.ExpandedFolderApp -> onDropExternalAppOnGrid(
                             source.packageName,
                             source.folderId,
                             false,
-                            target.targetShortcut.page,
-                            target.targetShortcut.col,
-                            target.targetShortcut.row
+                            target.page,
+                            target.col,
+                            target.row
                         )
-                        is DragSourceItem.GridFolder, is DragSourceItem.GridWidget -> Unit
                     }
                 }
             }
-
-            is DragHoverTarget.AddToExistingFolder -> {
-                val draggedPkg = source.packageNameOrNull
-                if (draggedPkg != null) {
-                    onDropAppIntoFolder(
-                        draggedPkg,
-                        source.itemIdOrNull,
-                        (source as? DragSourceItem.ExpandedFolderApp)?.folderId,
-                        source is DragSourceItem.DockApp,
-                        target.folderId
-                    )
-                }
-            }
-
-            is DragHoverTarget.DockSlot -> {
-                val draggedPkg = source.packageNameOrNull
-                if (draggedPkg != null) {
-                    onDropAppOnDock(
-                        draggedPkg,
-                        source.itemIdOrNull,
-                        (source as? DragSourceItem.ExpandedFolderApp)?.folderId,
-                        (source as? DragSourceItem.DockApp)?.slotIndex,
-                        target.slotIndex,
-                        currentPage
-                    )
-                }
-            }
-
-            is DragHoverTarget.GridCell -> {
-                when (source) {
-                    is DragSourceItem.GridApp -> onDropGridItemOnCell(
-                        source.shortcut.id,
-                        target.page,
-                        target.col,
-                        target.row
-                    )
-                    is DragSourceItem.GridFolder -> onDropGridItemOnCell(
-                        source.folder.id,
-                        target.page,
-                        target.col,
-                        target.row
-                    )
-                    is DragSourceItem.GridWidget -> onDropGridItemOnCell(
-                        source.widget.id,
-                        target.page,
-                        target.col,
-                        target.row
-                    )
-                    is DragSourceItem.DockApp -> onDropExternalAppOnGrid(
-                        source.packageName,
-                        null,
-                        true,
-                        target.page,
-                        target.col,
-                        target.row
-                    )
-                    is DragSourceItem.ExpandedFolderApp -> onDropExternalAppOnGrid(
-                        source.packageName,
-                        source.folderId,
-                        false,
-                        target.page,
-                        target.col,
-                        target.row
-                    )
-                }
-            }
+            extraDragPages = 0
         }
 
-        extraDragPages = 0
-        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        performDropConfirmHaptic()
+
+        val targetSnapOffset = computeTargetSnapOffset(target, tileW, tileH)
+        if (targetSnapOffset != null && (targetSnapOffset - releaseFromOffset).getDistance() > 4f) {
+            dragState.snapBack = SnapBackAnimationState(
+                source = source,
+                fromOffset = releaseFromOffset,
+                targetOffset = targetSnapOffset,
+                tileWidthPx = tileW,
+                tileHeightPx = tileH,
+                onCommit = commitAction
+            )
+        } else {
+            commitAction()
+        }
     }
 
     LaunchedEffect(state.statusToast) {
@@ -678,9 +800,31 @@ fun HomeScreen(
                 modifier = Modifier.align(Alignment.Center)
             )
         } else {
+            val isDraggingOutsideFolderNow =
+                dragState.activeSource is DragSourceItem.ExpandedFolderApp &&
+                    dragState.hasExitedExpandedFolder
+            val isBlurOverlayActive =
+                (state.expandedFolderId != null && !isDraggingOutsideFolderNow) ||
+                    (state.isDrawerOpen && state.settings.appDrawerEnabled) ||
+                    state.isT9SearchOpen
+            val blurProgress by animateFloatAsState(
+                targetValue = if (isBlurOverlayActive) 1f else 0f,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+                label = "desktop_blur_progress"
+            )
+            // Native Android 12+ (API 31+) live desktop blur behind Expanded Folder / Drawer / Search.
+            // Zero GPU RenderEffect modifier attached when blurProgress <= 0.01f (100% idle/swipe speed!).
+            val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurProgress > 0.01f) {
+                Modifier.blur((18f * blurProgress).dp)
+            } else {
+                Modifier
+            }
+            val effectiveDragSource = dragState.activeSource ?: dragState.snapBack?.source
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(blurModifier)
                     // Stable IgnoringVisibility insets prevent vertical layout jumps when
                     // returning from fullscreen apps or during ColorOS system-bar transitions.
                     .then(
@@ -765,7 +909,7 @@ fun HomeScreen(
                                 iconProvider = iconProvider,
                                 widgetController = widgetController,
                                 activeResizeWidgetId = activeResizeWidgetId,
-                                activeDragSource = dragState.activeSource,
+                                activeDragSource = effectiveDragSource,
                                 dragHoverTarget = pageHoverTarget,
                                 onPressHoldChange = { held -> dragState.isPressHeld = held },
                                 onStartDragItem = { ptrId, source, fingerPos, grabOffset, bounds ->
@@ -823,7 +967,7 @@ fun HomeScreen(
                                 },
                                 onEmptyLongPress = {
                                     activeResizeWidgetId = null
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                     showDesktopMenu = true
                                 },
                                 onSwipeUpEmpty = {
@@ -873,7 +1017,7 @@ fun HomeScreen(
                     pageCount = pageCount,
                     currentPageProvider = { pagerState.currentPage },
                     onLongPress = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         showDesktopMenu = true
                     },
                     modifier = Modifier
@@ -888,7 +1032,7 @@ fun HomeScreen(
                     lockDesktop = state.settings.lockDesktop,
                     iconCacheVersion = state.iconCacheVersion,
                     iconProvider = iconProvider,
-                    activeDragSource = dragState.activeSource,
+                    activeDragSource = effectiveDragSource,
                     hoveredDockSlot = (dragState.hoverTarget as? DragHoverTarget.DockSlot)?.slotIndex,
                     onUpdateDockBounds = { bounds -> dockBoundsHolder.rect = bounds },
                     onPressHoldChange = { held -> dragState.isPressHeld = held },
@@ -923,7 +1067,7 @@ fun HomeScreen(
                         )
                     },
                     onEmptyLongPress = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         showDesktopMenu = true
                     },
                     modifier = Modifier
@@ -1298,12 +1442,41 @@ private fun DragFloatingOverlay(
     iconProvider: (String) -> ImageBitmap?,
     showHomeLabels: Boolean
 ) {
-    val dragSource = dragState.activeSource ?: return
+    val activeSource = dragState.activeSource
+    val snapBack = dragState.snapBack
+    val dragSource = activeSource ?: snapBack?.source ?: return
+    val isSnappingBack = activeSource == null && snapBack != null
+
+    val snapOffsetAnim = remember(snapBack) {
+        snapBack?.let { Animatable(it.fromOffset, Offset.VectorConverter) }
+    }
+    val snapScaleAnim = remember(snapBack) {
+        snapBack?.let { Animatable(1.12f) }
+    }
+    val snapAlphaAnim = remember(snapBack) {
+        snapBack?.let { Animatable(0.90f) }
+    }
+
+    LaunchedEffect(snapBack) {
+        val sb = snapBack ?: return@LaunchedEffect
+        val springSpec = spring<Offset>(dampingRatio = 0.78f, stiffness = 420f)
+        val floatSpec = spring<Float>(dampingRatio = 0.78f, stiffness = 420f)
+        launch { snapScaleAnim?.animateTo(1.0f, floatSpec) }
+        launch { snapAlphaAnim?.animateTo(1.0f, floatSpec) }
+        snapOffsetAnim?.animateTo(sb.targetOffset, springSpec)
+        if (dragState.snapBack === sb) {
+            dragState.snapBack = null
+            sb.onCommit()
+        }
+    }
+
     val density = LocalDensity.current
     val rLeft = rootBounds?.left ?: 0f
     val rTop = rootBounds?.top ?: 0f
-    val widthDp = with(density) { dragState.tileWidthPx.toDp() }
-    val heightDp = with(density) { dragState.tileHeightPx.toDp() }
+    val activeW = if (isSnappingBack) snapBack!!.tileWidthPx else dragState.tileWidthPx
+    val activeH = if (isSnappingBack) snapBack!!.tileHeightPx else dragState.tileHeightPx
+    val widthDp = with(density) { activeW.toDp() }
+    val heightDp = with(density) { activeH.toDp() }
     val cellWidthDp = if (gridBounds != null && gridBounds.width > 0f) {
         with(density) { (gridBounds.width / GRID_COLUMNS).toDp() }
     } else {
@@ -1321,12 +1494,22 @@ private fun DragFloatingOverlay(
             .zIndex(100f)
             .size(width = widthDp, height = heightDp)
             .graphicsLayer {
-                val pos = dragState.fingerPos
-                translationX = pos.x - rLeft - dragState.grabOffset.x
-                translationY = pos.y - rTop - dragState.grabOffset.y
-                scaleX = 1.12f
-                scaleY = 1.12f
-                alpha = 0.9f
+                if (isSnappingBack && snapOffsetAnim != null) {
+                    val cur = snapOffsetAnim.value
+                    translationX = cur.x
+                    translationY = cur.y
+                    val s = snapScaleAnim?.value ?: 1f
+                    scaleX = s
+                    scaleY = s
+                    alpha = snapAlphaAnim?.value ?: 1f
+                } else {
+                    val pos = dragState.fingerPos
+                    translationX = pos.x - rLeft - dragState.grabOffset.x
+                    translationY = pos.y - rTop - dragState.grabOffset.y
+                    scaleX = 1.12f
+                    scaleY = 1.12f
+                    alpha = 0.9f
+                }
             }
     ) {
         when (dragSource) {
@@ -1595,6 +1778,30 @@ private fun DesktopPageGrid(
             }
         }
 
+        // Live 1x1 Neighbor Reflow: smoothly slides displaced 1x1 icons out of the way
+        // while dragging a 1x1 icon outside the center folder-merge zone (2x2 folders stay collision-safe).
+        val density = LocalDensity.current
+        val cellWPx = remember(density, cellWidth) { with(density) { cellWidth.toPx() } }
+        val cellHPx = remember(density, cellHeight) { with(density) { cellHeight.toPx() } }
+        val reflowDeltas = remember(items, pageIndex, activeDragSource, dragHoverTarget, showClockHeader) {
+            if (dragHoverTarget is DragHoverTarget.GridCell &&
+                dragHoverTarget.page == pageIndex &&
+                dragHoverTarget.colSpan == 1 &&
+                dragHoverTarget.rowSpan == 1
+            ) {
+                GridPacker.previewReflowOffsets(
+                    items = items,
+                    page = pageIndex,
+                    draggedItemId = activeDragSource?.itemIdOrNull,
+                    hoverCol = dragHoverTarget.col,
+                    hoverRow = dragHoverTarget.row,
+                    showClockHeader = showClockHeader
+                )
+            } else {
+                emptyMap()
+            }
+        }
+
         items.forEach { item ->
             key(item.id) {
                 val isBeingDragged = activeDragSource?.itemIdOrNull == item.id
@@ -1603,9 +1810,22 @@ private fun DesktopPageGrid(
                 val itemW = cellWidth * item.colSpan
                 val itemH = cellHeight * item.rowSpan
 
+                val delta = reflowDeltas[item.id]
+                val targetReflowPx = if (delta != null) {
+                    IntOffset((delta.first * cellWPx).roundToInt(), (delta.second * cellHPx).roundToInt())
+                } else {
+                    IntOffset.Zero
+                }
+                val animatedReflowOffset by animateIntOffsetAsState(
+                    targetValue = targetReflowPx,
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 450f),
+                    label = "tile_reflow_${item.id}"
+                )
+
                 Box(
                     modifier = Modifier
                         .offset(x = xOffset, y = yOffset)
+                        .offset { animatedReflowOffset }
                         .size(width = itemW, height = itemH)
                         .alpha(if (isBeingDragged) 0.18f else 1f)
                 ) {

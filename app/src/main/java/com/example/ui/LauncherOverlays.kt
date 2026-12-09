@@ -92,9 +92,11 @@ fun ExpandedFolderOverlay(
     }
     BackHandler(onBack = requestDismiss)
 
+    val isBlurSupported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
     val springProgressState = rememberFastOverlayProgress(
         targetValue = if (isClosing) 0f else 1f,
-        stiffness = if (isClosing) 2600f else 1800f,
+        stiffness = 380f,
+        dampingRatio = 0.82f,
         onSettled = { settled ->
             if (isClosing && settled <= 0.01f) {
                 onDismiss()
@@ -107,8 +109,9 @@ fun ExpandedFolderOverlay(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                val p = springProgressState.value
-                drawRect(Color.Black.copy(alpha = 0.65f * p))
+                val p = springProgressState.value.coerceIn(0f, 1f)
+                val maxScrim = if (isBlurSupported) 0.42f else 0.65f
+                drawRect(Color.Black.copy(alpha = maxScrim * p))
             }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -128,10 +131,10 @@ fun ExpandedFolderOverlay(
                 }
                 .graphicsLayer {
                     val p = springProgressState.value
-                    val s = 0.90f + 0.10f * p
+                    val s = 0.88f + 0.12f * p
                     scaleX = s
                     scaleY = s
-                    alpha = p
+                    alpha = p.coerceIn(0f, 1f)
                 }
                 .clip(RoundedCornerShape(28.dp))
                 .background(Color(0xEB2A2E36))
@@ -289,9 +292,11 @@ fun AppDrawerOverlay(
         }
     }
 
+    val isBlurSupported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
     val springProgressState = rememberFastOverlayProgress(
         targetValue = if (isClosing) 0f else 1f,
-        stiffness = if (isClosing) 2400f else 1700f,
+        stiffness = 380f,
+        dampingRatio = 0.82f,
         onSettled = { settled ->
             if (isClosing && settled <= 0.01f) {
                 onDismiss()
@@ -304,13 +309,13 @@ fun AppDrawerOverlay(
             .fillMaxSize()
             .graphicsLayer {
                 val p = springProgressState.value
-                alpha = p
-                translationY = (1f - p) * 56f
-                val s = 0.97f + 0.03f * p
+                alpha = p.coerceIn(0f, 1f)
+                translationY = (1f - p) * 64f
+                val s = 0.88f + 0.12f * p
                 scaleX = s
                 scaleY = s
             }
-            .background(ObsidianBg.copy(alpha = 0.94f))
+            .background(ObsidianBg.copy(alpha = if (isBlurSupported) 0.78f else 0.94f))
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 10.dp)
