@@ -12,6 +12,12 @@ import androidx.compose.ui.layout.boundsInRoot
 import com.example.data.DesktopItem
 
 /**
+ * Lightweight mutable holder for LayoutCoordinates (ported from forkyhome-launcher's AppIconRef)
+ * so `.onPlaced` updates coordinates without triggering Compose state invalidations or recompositions.
+ */
+class TileCoordsHolder(var coords: LayoutCoordinates? = null)
+
+/**
  * Represents any draggable launcher item (1x1 Home App, 1x1 Folder, 2x2 Large Folder,
  * resizable AppWidget, 5-slot Dock App, or an App inside an Expanded Folder modal).
  */
@@ -104,18 +110,19 @@ sealed interface DragHoverTarget {
 }
 
 /**
- * Adapted directly from forkyhome-launcher's proven `AppIcon.kt` gesture detector:
- * - Uses Jetpack Compose's `awaitLongPressOrCancellation(down.id)` so parent
- *   `HorizontalPager` and empty-space gestures NEVER cancel or steal the icon long-press!
- * - Converts local pointer events to root screen coordinates via `activeCoords.localToRoot(pos)`
- *   (with `beyondViewportPageCount = 10` on `HorizontalPager` keeping `activeCoords` attached across all pages).
- * - Wraps the pointer tracking loop in `try / finally` so even if a coroutine is ever cancelled
- *   by composition changes, `onDragEnd()` is guaranteed to execute and never leaves a dragged icon stuck!
+ * Ported directly from forkyhome-launcher's `AppIcon.kt` & `FolderIcon` gesture detector:
+ * - Uses `awaitFirstDown(requireUnconsumed = false)` + `awaitLongPressOrCancellation(down.id)`.
+ * - The instant long-press succeeds, `onPressHoldChange(true)` locks `HorizontalPager` scrolling
+ *   BEFORE any finger movement occurs, and `onLongPressMenu()` opens the dark popup menu.
+ * - Uses `movedDist = (change.position - startLocalPos).getDistance() > dragThresholdPx`
+ *   (4.dp..6.dp, smaller than Android's 8.dp touchSlop) to immediately dismiss the popup menu
+ *   and lift the tile into 60/120fps Drag Mode.
  */
 suspend fun PointerInputScope.detectLauncherTileGestures(
     dragThresholdPx: Float,
     getLayoutCoords: () -> LayoutCoordinates?,
-    onTap: () -> Unit,
+    onTap: (localDownPos: Offset) -> Unit,
+    onPressHoldChange: (Boolean) -> Unit = {},
     onLongPressMenu: () -> Unit,
     onDragStart: (fingerRootPos: Offset, grabOffsetInTile: Offset, tileBounds: Rect) -> Unit,
     onDragMove: (fingerRootPos: Offset) -> Unit,
@@ -124,27 +131,29 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        val downLocalPos = down.position
         val longPress = awaitLongPressOrCancellation(down.id)
 
         if (longPress == null) {
             val up = currentEvent.changes.firstOrNull { it.id == down.id }
             if (up != null && !up.pressed &&
-                (up.position - down.position).getDistance() <= viewConfiguration.touchSlop
+                (up.position - downLocalPos).getDistance() <= viewConfiguration.touchSlop
             ) {
                 up.consume()
-                onTap()
+                onTap(downLocalPos)
             }
             return@awaitEachGesture
         }
 
-        // Long-press succeeded! Consume immediately so parent HorizontalPager never steals the gesture.
+        // Long-press succeeded! Consume immediately and lock HorizontalPager via onPressHoldChange(true).
         longPress.consume()
         currentEvent.changes.forEach { it.consume() }
+        onPressHoldChange(true)
         onLongPressMenu()
 
         var dragging = false
         var finishedHandled = false
-        val startPos = longPress.position
+        val startLocalPos = longPress.position
         val coords = getLayoutCoords()
         val initialBounds = if (coords != null && coords.isAttached) {
             coords.boundsInRoot()
@@ -152,8 +161,8 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
             Rect(Offset.Zero, Offset(160f, 180f))
         }
         val grabOffset = Offset(
-            x = startPos.x.coerceIn(0f, initialBounds.width.coerceAtLeast(1f)),
-            y = startPos.y.coerceIn(0f, initialBounds.height.coerceAtLeast(1f))
+            x = startLocalPos.x.coerceIn(0f, initialBounds.width.coerceAtLeast(1f)),
+            y = startLocalPos.y.coerceIn(0f, initialBounds.height.coerceAtLeast(1f))
         )
 
         fun LayoutCoordinates?.toRootPos(local: Offset): Offset {
@@ -163,25 +172,19 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
                 initialBounds.topLeft + local
             }
         }
-        val initialStartRoot = coords.toRootPos(startPos)
 
         try {
-            var cancelled = false
             while (true) {
                 val event = awaitPointerEvent()
-                val change = event.changes.firstOrNull { it.id == down.id }
-                if (change == null) {
-                    cancelled = true
-                    break
-                }
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
                 if (!change.pressed) {
                     change.consume()
                     break
                 }
 
+                val movedDist = (change.position - startLocalPos).getDistance()
                 val activeCoords = getLayoutCoords() ?: coords
                 val rootPos = activeCoords.toRootPos(change.position)
-                val movedDist = (rootPos - initialStartRoot).getDistance()
 
                 if (!dragging && movedDist > dragThresholdPx) {
                     dragging = true
@@ -195,11 +198,10 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
 
             if (dragging) {
                 finishedHandled = true
-                // Even if pointer event ended abnormally, commit the drop at the last known target
-                // rather than leaving the item stranded or snapping back unexpectedly.
-                if (cancelled) onDragEnd() else onDragEnd()
+                onDragEnd()
             }
         } finally {
+            onPressHoldChange(false)
             if (dragging && !finishedHandled) {
                 finishedHandled = true
                 onDragEnd()

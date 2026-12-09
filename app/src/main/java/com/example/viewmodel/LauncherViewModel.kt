@@ -124,19 +124,39 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refreshPermissions() {
-        val perms = FreeformLauncher.queryPermissionStatus(appContext)
-        _uiState.update { it.copy(permissionStatus = perms) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val perms = FreeformLauncher.queryPermissionStatus(appContext)
+            _uiState.update { it.copy(permissionStatus = perms) }
+        }
+    }
+
+    fun closeOverlaysIfOpen() {
+        val cur = _uiState.value
+        if (cur.expandedFolderId != null || cur.isDrawerOpen || cur.isSettingsOpen) {
+            _uiState.update {
+                it.copy(
+                    expandedFolderId = null,
+                    isDrawerOpen = false,
+                    isSettingsOpen = false,
+                    drawerQuery = ""
+                )
+            }
+        }
     }
 
     fun getAppIcon(packageName: String): ImageBitmap? = repository.getAppIcon(packageName)
 
     fun launchApp(packageName: String) {
-        _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false) }
+        if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen) {
+            _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false) }
+        }
         repository.launchApp(packageName)
     }
 
     fun launchAppFloating(packageName: String) {
-        _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false) }
+        if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen) {
+            _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false) }
+        }
         val state = _uiState.value
         val accessibilityReady = FreeformLauncher.isAccessibilityServiceEnabled(appContext)
         if (state.settings.floatingMode == FloatingMode.SMART_RECENTS && accessibilityReady) {
@@ -161,15 +181,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun closeFolder() {
-        _uiState.update { it.copy(expandedFolderId = null) }
+        if (_uiState.value.expandedFolderId != null) {
+            _uiState.update { it.copy(expandedFolderId = null) }
+        }
     }
 
     fun setDrawerOpen(open: Boolean) {
-        _uiState.update {
-            it.copy(
-                isDrawerOpen = open,
-                drawerQuery = if (!open) "" else it.drawerQuery
-            )
+        if (_uiState.value.isDrawerOpen != open) {
+            _uiState.update {
+                it.copy(
+                    isDrawerOpen = open,
+                    drawerQuery = if (!open) "" else it.drawerQuery
+                )
+            }
         }
     }
 

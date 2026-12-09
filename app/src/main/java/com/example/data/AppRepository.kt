@@ -26,7 +26,7 @@ class AppRepository(private val context: Context) {
 
     private val optimalIconPx: Int by lazy {
         val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-        (56f * density).toInt().coerceIn(96, 168)
+        (54f * density).toInt().coerceIn(84, 144)
     }
 
     fun loadInstalledApps(): List<AppEntry> {

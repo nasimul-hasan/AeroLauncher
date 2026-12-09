@@ -7,7 +7,6 @@ import android.content.IntentFilter
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -29,8 +28,8 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: LauncherViewModel by viewModels()
     private lateinit var widgetController: WidgetController
-    private var highModeId = 0
-    private val restoreRefreshRate = Runnable { setPreferredDisplayMode(0) }
+    private var lastShowStatusBar: Boolean? = null
+    private var lastShowNavigationBar: Boolean? = null
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -44,7 +43,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
-        configureRefreshRate()
+        lockNativeHighRefreshRate()
         registerPackageChanges()
 
         widgetController = WidgetController(this) { appWidgetId, info ->
@@ -77,7 +76,7 @@ class MainActivity : ComponentActivity() {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
 
                 LaunchedEffect(state.settings.showStatusBar, state.settings.showNavigationBar) {
-                    applySystemBarVisibility(
+                    applySystemBarVisibilityIfChanged(
                         showStatusBar = state.settings.showStatusBar,
                         showNavigationBar = state.settings.showNavigationBar
                     )
@@ -139,12 +138,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        // Like forkyhome-launcher & Fossify/Launcher: pressing Home gesture/button while
-        // returning from an app or inside an overlay cleanly returns to the desktop.
         if (intent.hasCategory(Intent.CATEGORY_HOME) || Intent.ACTION_MAIN == intent.action) {
-            viewModel.closeFolder()
-            viewModel.setDrawerOpen(false)
-            viewModel.setSettingsOpen(false)
+            viewModel.closeOverlaysIfOpen()
         }
     }
 
@@ -157,33 +152,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (highModeId != 0) {
-            val decor = window.decorView
-            decor.removeCallbacks(restoreRefreshRate)
-            setPreferredDisplayMode(highModeId)
-            decor.postDelayed(restoreRefreshRate, 2000L)
-        }
-        return super.dispatchTouchEvent(ev)
-    }
-
-    private fun setPreferredDisplayMode(modeId: Int) {
-        val attrs = window.attributes
-        if (attrs.preferredDisplayModeId != modeId) {
-            attrs.preferredDisplayModeId = modeId
-            window.attributes = attrs
-        }
-    }
-
-    private fun configureRefreshRate() {
+    /**
+     * Lock the launcher window once to the display's native peak refresh rate (90Hz/120Hz) in onCreate.
+     * Avoids toggling window.attributes in onStop()/dispatchTouchEvent(), which caused SurfaceFlinger
+     * to renegotiate the display mode mid-animation when closing apps on Realme UI / ColorOS.
+     */
+    private fun lockNativeHighRefreshRate() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            highModeId = display?.let { d ->
+            val highModeId = display?.let { d ->
                 val cur = d.mode
                 d.supportedModes
                     .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
                     .maxByOrNull { it.refreshRate }
                     ?.modeId
             } ?: 0
+            if (highModeId != 0) {
+                val attrs = window.attributes
+                if (attrs.preferredDisplayModeId != highModeId) {
+                    attrs.preferredDisplayModeId = highModeId
+                    window.attributes = attrs
+                }
+            }
         }
     }
 
@@ -194,29 +183,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        viewModel.refreshPermissions()
-        val settings = viewModel.uiState.value.settings
-        applySystemBarVisibility(
-            showStatusBar = settings.showStatusBar,
-            showNavigationBar = settings.showNavigationBar
-        )
-    }
-
     override fun onStop() {
         if (::widgetController.isInitialized) {
             widgetController.stopListeningAsync()
         }
         super.onStop()
-        val decor = window.decorView
-        decor.removeCallbacks(restoreRefreshRate)
-        if (highModeId != 0 && window.attributes.preferredDisplayModeId != 0) {
-            setPreferredDisplayMode(0)
-        }
     }
 
-    private fun applySystemBarVisibility(showStatusBar: Boolean, showNavigationBar: Boolean) {
+    private fun applySystemBarVisibilityIfChanged(showStatusBar: Boolean, showNavigationBar: Boolean) {
+        if (lastShowStatusBar == showStatusBar && lastShowNavigationBar == showNavigationBar) return
+        lastShowStatusBar = showStatusBar
+        lastShowNavigationBar = showNavigationBar
+
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

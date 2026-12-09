@@ -54,7 +54,9 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
 
     private var settings: LauncherSettings = LauncherSettings()
     private var currentForegroundApp: String? = null
-    private var lastContentCheckMs: Long = 0L
+    private var cachedHomePackages: Set<String> = emptySet()
+    private var cachedImePackages: Set<String> = emptySet()
+    private var lastCacheRefreshMs: Long = 0L
     private var handleView: View? = null
     private var releasePillView: View? = null
     private var releasePillCard: LinearLayout? = null
@@ -85,30 +87,31 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         storage = LauncherStorage(this)
         settings = storage.loadSettings()
+        refreshPackageCaches()
         storage.prefs.registerOnSharedPreferenceChangeListener(prefsListener)
-        syncForegroundAppFromWindows()
+    }
+
+    private fun refreshPackageCaches() {
+        val now = System.currentTimeMillis()
+        if (now - lastCacheRefreshMs < 10_000L && cachedHomePackages.isNotEmpty()) return
+        lastCacheRefreshMs = now
+        runCatching {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+            cachedImePackages = imm?.enabledInputMethodList?.map { it.packageName }?.toSet().orEmpty()
+        }
+        runCatching {
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            cachedHomePackages = packageManager.queryIntentActivities(homeIntent, 0)
+                .mapNotNull { it.activityInfo?.packageName }
+                .toSet() + packageName
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || isAutomationRunning) return
-
-        when (event.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
-                val eventPkg = event.packageName?.toString()?.takeIf { it.isNotBlank() }
-                syncForegroundAppFromWindows(fallbackEventPkg = eventPkg)
-            }
-            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
-                val now = System.currentTimeMillis()
-                if (now - lastContentCheckMs >= 450L) {
-                    lastContentCheckMs = now
-                    if (handleView == null || currentForegroundApp == null) {
-                        syncForegroundAppFromWindows(
-                            fallbackEventPkg = event.packageName?.toString()?.takeIf { it.isNotBlank() }
-                        )
-                    }
-                }
-            }
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val eventPkg = event.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
+            onForegroundPackageEvent(eventPkg)
         }
     }
 
@@ -134,75 +137,78 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
         hideAllOverlays()
     }
 
-    private fun syncForegroundAppFromWindows(fallbackEventPkg: String? = null) {
-        val detectedAppPkg = detectActiveApplicationPackage() ?: fallbackEventPkg
-        if (detectedAppPkg.isNullOrBlank()) return
+    /**
+     * Fast, zero-IPC foreground package transition handler.
+     * Avoids calling getWindows()/rootInActiveWindow or WindowManager.removeView() during app close
+     * animations so Realme UI / ColorOS closing transitions never hitch or pause.
+     */
+    private fun onForegroundPackageEvent(detectedAppPkg: String) {
         if (isTransientOverlayPackage(detectedAppPkg)) return
 
-        if (detectedAppPkg == packageName || isHomeOrRecentsPackage(detectedAppPkg)) {
-            if (currentForegroundApp != null || handleView != null) {
+        if (isHomeOrRecentsPackage(detectedAppPkg)) {
+            if (currentForegroundApp != null) {
                 currentForegroundApp = null
-                mainHandler.post { hideOverlays() }
+                updateHandleVisibility(forceRecreate = false)
             }
             return
         }
 
-        val changed = currentForegroundApp != detectedAppPkg
-        currentForegroundApp = detectedAppPkg
-        if (changed || handleView == null) {
-            mainHandler.post { updateHandleVisibility(forceRecreate = false) }
+        if (currentForegroundApp != detectedAppPkg) {
+            currentForegroundApp = detectedAppPkg
+            updateHandleVisibility(forceRecreate = false)
         }
     }
 
-    private fun detectActiveApplicationPackage(): String? {
-        val allWindows = runCatching { windows }.getOrNull().orEmpty()
-        val activeAppWindow = allWindows
-            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-            .sortedByDescending { if (it.isActive) 1000 + it.layer else it.layer }
-            .firstOrNull()
-
-        val pkgFromWindows = activeAppWindow?.root?.packageName?.toString()
-        if (!pkgFromWindows.isNullOrBlank()) return pkgFromWindows
-        return rootInActiveWindow?.packageName?.toString()
+    private fun syncForegroundAppFromWindows() {
+        val pkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+        if (!pkg.isNullOrBlank()) {
+            onForegroundPackageEvent(pkg)
+        }
     }
 
     private fun isTransientOverlayPackage(pkg: String): Boolean {
         if (pkg == "com.android.systemui" || pkg == "android") return true
-        val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
-        val imePackages = imm?.enabledInputMethodList?.map { it.packageName }.orEmpty()
-        return pkg in imePackages
+        return pkg in cachedImePackages
     }
 
     private fun isHomeOrRecentsPackage(pkg: String): Boolean {
-        if (pkg == packageName) return true
-        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val homePackages = packageManager.queryIntentActivities(homeIntent, 0)
-            .mapNotNull { it.activityInfo?.packageName }
-        return pkg in homePackages
+        if (pkg == packageName || pkg == "com.android.launcher" || pkg == "com.coloros.launcher") return true
+        return pkg in cachedHomePackages
     }
 
     private fun updateHandleVisibility(forceRecreate: Boolean) {
-        val shouldShow = settings.floatingHandleEnabled &&
-            currentForegroundApp != null &&
-            !isAutomationRunning &&
-            Settings.canDrawOverlays(this)
-
-        if (!shouldShow) {
-            hideOverlays()
+        if (!settings.floatingHandleEnabled || !Settings.canDrawOverlays(this)) {
+            removeReleasePillView()
+            removeHandleView()
             return
         }
 
         if (forceRecreate) {
             removeHandleView()
         }
-        if (handleView == null) {
-            attachHandleView()
+
+        val shouldBeInteractive = currentForegroundApp != null && !isAutomationRunning
+        if (shouldBeInteractive) {
+            if (handleView == null) {
+                attachHandleView()
+            } else if (handleView?.visibility != View.VISIBLE) {
+                handleView?.visibility = View.VISIBLE
+            }
+        } else {
+            removeReleasePillView()
+            // Keep the window surface attached and simply toggle visibility to GONE so
+            // WindowManagerService never rebuilds the window stack mid-app-close animation!
+            if (handleView != null && handleView?.visibility != View.GONE) {
+                handleView?.visibility = View.GONE
+            }
         }
     }
 
     private fun hideOverlays() {
         removeReleasePillView()
-        removeHandleView()
+        if (handleView != null && handleView?.visibility != View.GONE) {
+            handleView?.visibility = View.GONE
+        }
     }
 
     private fun hideOverlaysImmediately() {
@@ -213,15 +219,19 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
         releasePillView = null
         releasePillCard = null
 
-        handleView?.let { view ->
-            runCatching { windowManager.removeViewImmediate(view) }
-                .onFailure { runCatching { windowManager.removeView(view) } }
+        if (handleView != null && handleView?.visibility != View.GONE) {
+            handleView?.visibility = View.GONE
         }
-        handleView = null
     }
 
     private fun hideAllOverlays() {
-        hideOverlaysImmediately()
+        releasePillView?.let { view ->
+            runCatching { windowManager.removeViewImmediate(view) }
+                .onFailure { runCatching { windowManager.removeView(view) } }
+        }
+        releasePillView = null
+        releasePillCard = null
+        removeHandleView()
         removePreviewDotView()
     }
 

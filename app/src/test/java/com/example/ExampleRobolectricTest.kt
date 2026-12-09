@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AppEntry
 import com.example.data.DesktopItem
@@ -187,4 +188,17 @@ class ExampleRobolectricTest {
         assertTrue("com.test.secret" in restored.second.hiddenApps)
         assertTrue(restored.first.items.any { it is DesktopItem.WidgetItem && it.appWidgetId == 777 })
     }
+
+    @Test
+    fun `tile coords holder and drag source items preserve coordinates and metadata cleanly`() {
+        val shortcut = DesktopItem.AppShortcut("app_com.test.app1", "com.test.app1", page = 0, col = 1, row = 2)
+        val source = com.example.ui.DragSourceItem.GridApp(shortcut)
+        val holder = com.example.ui.TileCoordsHolder()
+        assertEquals(1, source.colSpan)
+        assertEquals(1, source.rowSpan)
+        assertEquals("com.test.app1", source.packageNameOrNull)
+        assertEquals("app_com.test.app1", source.itemIdOrNull)
+        assertEquals(null, holder.coords)
+    }
 }
+

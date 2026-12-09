@@ -26,7 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -36,12 +36,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.AppEntry
 import com.example.data.DesktopItem
 import com.example.ui.AeroIcons
+import com.example.ui.TileCoordsHolder
 import com.example.ui.detectLauncherTileGestures
 import com.example.ui.theme.FolderGlassBorder
 import com.example.ui.theme.FolderGlassSurface
@@ -77,6 +78,7 @@ val HOME_LABEL_HEIGHT = 15.dp
 val HOME_TILE_VISUAL_HEIGHT = HOME_ICON_SIZE + HOME_LABEL_GAP + HOME_LABEL_HEIGHT
 
 data class TileDragCallbacks(
+    val onPressHoldChange: (Boolean) -> Unit = {},
     val onDragStart: (fingerRootPos: Offset, grabOffsetInTile: Offset, tileBounds: Rect) -> Unit,
     val onDragMove: (fingerRootPos: Offset) -> Unit,
     val onDragEnd: () -> Unit,
@@ -111,6 +113,7 @@ fun AppIconImage(
             bitmap = bitmap,
             contentDescription = label,
             contentScale = ContentScale.Crop,
+            filterQuality = FilterQuality.Low,
             modifier = modifier
                 .size(size)
                 .clip(shape)
@@ -150,8 +153,9 @@ fun AppIconTile(
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val dragThresholdPx = remember(density) { with(density) { 12.dp.toPx() } }
-    var tileCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // 5.dp threshold (< 8.dp touchSlop) matches forkyhome-launcher so drag engages before Pager slop
+    val dragThresholdPx = remember(density) { with(density) { 5.dp.toPx() } }
+    val coordsHolder = remember { TileCoordsHolder() }
 
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnLongClick by rememberUpdatedState(onLongClick)
@@ -159,12 +163,15 @@ fun AppIconTile(
 
     val gestureModifier = if (dragCallbacks != null) {
         Modifier
-            .onPlaced { tileCoords = it }
+            .onPlaced { coordsHolder.coords = it }
             .pointerInput(app.packageName) {
                 detectLauncherTileGestures(
                     dragThresholdPx = dragThresholdPx,
-                    getLayoutCoords = { tileCoords },
+                    getLayoutCoords = { coordsHolder.coords },
                     onTap = { currentOnClick() },
+                    onPressHoldChange = { held ->
+                        currentDragCallbacks?.onPressHoldChange?.invoke(held)
+                    },
                     onLongPressMenu = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         currentOnLongClick()
@@ -272,8 +279,8 @@ fun CompactFolderTile(
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val dragThresholdPx = remember(density) { with(density) { 12.dp.toPx() } }
-    var tileCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val dragThresholdPx = remember(density) { with(density) { 5.dp.toPx() } }
+    val coordsHolder = remember { TileCoordsHolder() }
 
     val currentOnOpen by rememberUpdatedState(onOpenFolder)
     val currentOnLongClick by rememberUpdatedState(onLongClick)
@@ -281,12 +288,15 @@ fun CompactFolderTile(
 
     val gestureModifier = if (dragCallbacks != null) {
         Modifier
-            .onPlaced { tileCoords = it }
+            .onPlaced { coordsHolder.coords = it }
             .pointerInput(folder.id) {
                 detectLauncherTileGestures(
                     dragThresholdPx = dragThresholdPx,
-                    getLayoutCoords = { tileCoords },
+                    getLayoutCoords = { coordsHolder.coords },
                     onTap = { currentOnOpen() },
+                    onPressHoldChange = { held ->
+                        currentDragCallbacks?.onPressHoldChange?.invoke(held)
+                    },
                     onLongPressMenu = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         currentOnLongClick()
@@ -402,14 +412,11 @@ fun CompactFolderTile(
 }
 
 /**
- * Realme UI / ColorOS 2x2 Large Folder Card (Exact Pixel Alignment):
+ * Realme UI / ColorOS 2x2 Large Folder Card (Exact Pixel Alignment & Single Gesture Detector):
  * - Top edge aligns flush with Row N icons; bottom edge aligns flush with Row N+1 icons;
  *   left/right edges align flush with Column C and Column C+1 icons.
- * - Folder label sits on the exact same horizontal baseline as Row N+1 app labels.
- * - Translucent medium-gray (#B3787878), 24dp corner radius, NO harsh visible border.
- * - Generous 3x3 inner icon grid (10dp padding, 6dp spacing) with zero dead space.
- * - Direct launch for icons 0..7 (and icon 8 if <=9 apps); 9th overflow cluster / empty space opens folder.
- * - Supports 12.dp drag-handoff anywhere on the folder card or mini icons to move the 2x2 folder smoothly.
+ * - Uses a SINGLE pointerInput gesture detector on the card (zero nested child pointerInput conflicts!)
+ *   that resolves 3x3 slot hit-testing on tap while handling long-press + drag smoothly.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -429,9 +436,12 @@ fun LargeFolderCard(
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val dragThresholdPx = remember(density) { with(density) { 12.dp.toPx() } }
-    var cardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val dragThresholdPx = remember(density) { with(density) { 5.dp.toPx() } }
+    val cardPaddingPx = remember(density) { with(density) { 10.dp.toPx() } }
+    val cardHolder = remember { TileCoordsHolder() }
+    val boxHolder = remember { TileCoordsHolder() }
 
+    val currentFolder by rememberUpdatedState(folder)
     val currentOnOpenFolder by rememberUpdatedState(onOpenFolder)
     val currentOnLongClickFolder by rememberUpdatedState(onLongClickFolder)
     val currentOnLaunchApp by rememberUpdatedState(onLaunchApp)
@@ -445,36 +455,61 @@ fun LargeFolderCard(
         .coerceAtLeast(110.dp)
     val alignedCardHeight = (cellHeight + HOME_ICON_SIZE).coerceAtMost(maxAllowedCardHeight)
 
-    fun Modifier.folderDragGesture(key: Any, onTapAction: () -> Unit): Modifier {
-        if (dragCallbacks == null) {
-            return this.combinedClickable(
-                onClick = onTapAction,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    currentOnLongClickFolder()
+    fun handleCardTap(localPos: Offset) {
+        val boxCoords = boxHolder.coords
+        val boxW = boxCoords?.size?.width?.toFloat() ?: 0f
+        val boxH = boxCoords?.size?.height?.toFloat() ?: 0f
+        val activeFolder = currentFolder
+        val overflow = activeFolder.appPackages.size > 9
+
+        if (boxW > cardPaddingPx * 2f && boxH > cardPaddingPx * 2f) {
+            val innerX = localPos.x - cardPaddingPx
+            val innerY = localPos.y - cardPaddingPx
+            val innerW = boxW - cardPaddingPx * 2f
+            val innerH = boxH - cardPaddingPx * 2f
+            if (innerX in 0f..innerW && innerY in 0f..innerH) {
+                val c = ((innerX / innerW) * 3f).toInt().coerceIn(0, 2)
+                val r = ((innerY / innerH) * 3f).toInt().coerceIn(0, 2)
+                val idx = r * 3 + c
+                when {
+                    idx == 8 && overflow -> currentOnOpenFolder()
+                    idx in 0 until activeFolder.appPackages.size -> {
+                        currentOnLaunchApp(activeFolder.appPackages[idx])
+                    }
+                    else -> currentOnOpenFolder()
                 }
-            )
+                return
+            }
         }
-        var localCoords: LayoutCoordinates? = null
-        return this
-            .onPlaced { localCoords = it }
-            .pointerInput(folder.id, key) {
+        currentOnOpenFolder()
+    }
+
+    val cardGestureModifier = if (dragCallbacks != null) {
+        Modifier
+            .onPlaced { boxHolder.coords = it }
+            .pointerInput(folder.id) {
                 detectLauncherTileGestures(
                     dragThresholdPx = dragThresholdPx,
-                    getLayoutCoords = { localCoords ?: cardCoords },
-                    onTap = onTapAction,
+                    getLayoutCoords = { boxHolder.coords ?: cardHolder.coords },
+                    onTap = { localPos -> handleCardTap(localPos) },
+                    onPressHoldChange = { held ->
+                        currentDragCallbacks?.onPressHoldChange?.invoke(held)
+                    },
                     onLongPressMenu = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         currentOnLongClickFolder()
                     },
                     onDragStart = { fingerPos, _, fallbackBounds ->
-                        val c = cardCoords
+                        val c = cardHolder.coords
                         val cardBounds = if (c != null && c.isAttached) {
                             c.boundsInRoot()
                         } else {
                             fallbackBounds
                         }
-                        val grabInCard = (fingerPos - cardBounds.topLeft)
+                        val grabInCard = Offset(
+                            x = (fingerPos.x - cardBounds.left).coerceIn(0f, cardBounds.width.coerceAtLeast(1f)),
+                            y = (fingerPos.y - cardBounds.top).coerceIn(0f, cardBounds.height.coerceAtLeast(1f))
+                        )
                         currentDragCallbacks?.onDragStart?.invoke(fingerPos, grabInCard, cardBounds)
                     },
                     onDragMove = { fingerPos ->
@@ -488,13 +523,31 @@ fun LargeFolderCard(
                     }
                 )
             }
+    } else {
+        Modifier
+            .onPlaced { boxHolder.coords = it }
+            .pointerInput(folder.id, "locked") {
+                detectLauncherTileGestures(
+                    dragThresholdPx = Float.MAX_VALUE,
+                    getLayoutCoords = { boxHolder.coords },
+                    onTap = { localPos -> handleCardTap(localPos) },
+                    onLongPressMenu = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        currentOnLongClickFolder()
+                    },
+                    onDragStart = { _, _, _ -> },
+                    onDragMove = {},
+                    onDragEnd = {},
+                    onDragCancel = {}
+                )
+            }
     }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top,
         modifier = modifier
-            .onPlaced { cardCoords = it }
+            .onPlaced { cardHolder.coords = it }
             .padding(horizontal = horizontalInset)
             .testTag("large_folder_${folder.id}")
     ) {
@@ -515,7 +568,7 @@ fun LargeFolderCard(
                         Modifier
                     }
                 )
-                .folderDragGesture(key = "card_bg", onTapAction = { currentOnOpenFolder() })
+                .then(cardGestureModifier)
                 .padding(10.dp)
         ) {
             Column(
@@ -547,10 +600,6 @@ fun LargeFolderCard(
                                                 .size(slotIconSize)
                                                 .clip(RoundedCornerShape(miniCorner))
                                                 .background(Color(0x2EFFFFFF))
-                                                .folderDragGesture(
-                                                    key = "more_slot",
-                                                    onTapAction = { currentOnOpenFolder() }
-                                                )
                                                 .padding(3.dp)
                                                 .testTag("large_folder_more_${folder.id}")
                                         ) {
@@ -600,10 +649,6 @@ fun LargeFolderCard(
                                             modifier = Modifier
                                                 .size(slotIconSize)
                                                 .clip(RoundedCornerShape(iconCorner))
-                                                .folderDragGesture(
-                                                    key = "slot_$idx",
-                                                    onTapAction = { currentOnLaunchApp(pkg) }
-                                                )
                                                 .testTag("large_folder_app_${folder.id}_$idx")
                                         ) {
                                             AppIconImage(
@@ -633,7 +678,15 @@ fun LargeFolderCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(HOME_LABEL_HEIGHT)
-                .folderDragGesture(key = "folder_label", onTapAction = { currentOnOpenFolder() })
+                .combinedClickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClick = { currentOnOpenFolder() },
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        currentOnLongClickFolder()
+                    }
+                )
         ) {
             Text(
                 text = folder.name,
@@ -658,18 +711,21 @@ fun ClockDateHeader(
     onOpenSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            nowMillis = System.currentTimeMillis()
-            delay(15_000L)
+            val now = System.currentTimeMillis()
+            nowMillis = now
+            // Sleep until the exact next minute boundary for 0% background CPU usage
+            val sleepMs = (60_000L - (now % 60_000L)).coerceIn(1_000L, 60_000L)
+            delay(sleepMs)
         }
     }
 
     val timeFormat = remember { SimpleDateFormat("h:mm", Locale.getDefault()) }
     val amPmFormat = remember { SimpleDateFormat("a", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()) }
-    val date = remember(nowMillis) { Date(nowMillis) }
+    val date = remember(nowMillis / 60_000L) { Date(nowMillis) }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
