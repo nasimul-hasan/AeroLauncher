@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
     private var lastShowStatusBar: Boolean? = null
     private var lastShowNavigationBar: Boolean? = null
     private var lastUseDarkBarIcons: Boolean? = null
+    private var widgetHostListening: Boolean = false
 
     // MY_BUG_MARKER: Track Home return latency from onStart -> first drawn frame
     private var lastStartElapsedMs: Long = 0L
@@ -138,6 +139,10 @@ class MainActivity : ComponentActivity() {
                 rowSpan = rowSpan,
                 preferredPage = 0
             )
+            if (!widgetHostListening) {
+                widgetHostListening = true
+                widgetController.startListeningAsync()
+            }
         }
 
         setContent {
@@ -317,7 +322,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (::widgetController.isInitialized) {
+        if (::widgetController.isInitialized && viewModel.hasAnyWidgets() && !widgetHostListening) {
+            widgetHostListening = true
             widgetController.startListeningAsync()
         }
     }
@@ -341,7 +347,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         isActivityResumed = false
         wasStopped = true
-        if (::widgetController.isInitialized) {
+        if (::widgetController.isInitialized && widgetHostListening) {
+            widgetHostListening = false
             widgetController.stopListeningAsync()
         }
         super.onStop()

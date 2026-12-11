@@ -88,7 +88,7 @@ val HOME_ICON_CORNER = 14.dp
 val HOME_LABEL_GAP = 4.dp
 val HOME_LABEL_HEIGHT = 15.dp
 val HOME_TILE_VISUAL_HEIGHT = HOME_ICON_SIZE + HOME_LABEL_GAP + HOME_LABEL_HEIGHT
-private val DRAG_START_THRESHOLD = 12.dp
+private val DRAG_START_THRESHOLD = 5.dp
 
 // Hoisted static shapes & shadow to avoid per-item heap allocations during HorizontalPager swipes
 private val HOME_ICON_SHAPE = RoundedCornerShape(HOME_ICON_CORNER)

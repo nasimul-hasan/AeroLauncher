@@ -370,6 +370,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun hasAnyWidgets(): Boolean = _uiState.value.items.any { it is DesktopItem.WidgetItem }
+
     fun closeOverlaysIfOpen() {
         val cur = _uiState.value
         if (cur.expandedFolderId != null || cur.isDrawerOpen || cur.isT9SearchOpen || cur.isSettingsOpen) {

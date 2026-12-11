@@ -58,6 +58,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -129,6 +130,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -327,7 +329,7 @@ fun HomeScreen(
         snapshotFlow { pagerState.settledPage }
             .distinctUntilChanged()
             .collect { settled ->
-                MyBugLog.d("PAGER") { "settledPage=$settled pageCount=$pageCount dragging=${dragState.isDragging}" }
+                MyBugLog.d("PAGER") { "settledPage=$settled pageCount=${pagerState.pageCount} dragging=${dragState.isDragging}" }
                 if (hasSettledOnce) {
                     val tick = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                         HapticFeedbackConstants.SEGMENT_TICK
@@ -385,22 +387,26 @@ fun HomeScreen(
         }
     }
 
-    // 350ms hover timer for Drag-to-Create Folder ring preview
-    LaunchedEffect(dragState.hoveringAppShortcutId) {
-        dragState.mergeRingReady = false
-        val targetId = dragState.hoveringAppShortcutId ?: return@LaunchedEffect
-        delay(350L)
-        if (dragState.hoveringAppShortcutId == targetId) {
-            dragState.mergeRingReady = true
-            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            val currentTarget = dragState.hoverTarget
-            if (currentTarget is DragHoverTarget.MergeWithApp &&
-                currentTarget.targetShortcut.id == targetId
-            ) {
-                dragState.hoverTarget = currentTarget.copy(isReadyToMerge = true)
-                MyBugLog.d("DRAG") { "Folder merge ring READY on targetShortcut=$targetId" }
+    // 350ms hover timer for Drag-to-Create Folder ring preview (snapshotFlow avoids recomposing HomeScreen!)
+    LaunchedEffect(dragState) {
+        snapshotFlow { dragState.hoveringAppShortcutId }
+            .distinctUntilChanged()
+            .collectLatest { targetId ->
+                dragState.mergeRingReady = false
+                if (targetId == null) return@collectLatest
+                delay(350L)
+                if (dragState.hoveringAppShortcutId == targetId) {
+                    dragState.mergeRingReady = true
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    val currentTarget = dragState.hoverTarget
+                    if (currentTarget is DragHoverTarget.MergeWithApp &&
+                        currentTarget.targetShortcut.id == targetId
+                    ) {
+                        dragState.hoverTarget = currentTarget.copy(isReadyToMerge = true)
+                        MyBugLog.d("DRAG") { "Folder merge ring READY on targetShortcut=$targetId" }
+                    }
+                }
             }
-        }
     }
 
     fun updateHoverTargetIfChanged(newTarget: DragHoverTarget?) {
@@ -622,7 +628,7 @@ fun HomeScreen(
         MyBugLog.d("DRAG") {
             "startDragSession source=$source ptr=${pointerId?.value} pos=(${fingerPos.x.toInt()},${fingerPos.y.toInt()}) page=${pagerState.currentPage}"
         }
-        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         evaluateHoverTarget(fingerPos)
     }
 
@@ -1018,24 +1024,41 @@ fun HomeScreen(
             )
         } else {
             val effectiveDragSource = dragState.activeSource ?: dragState.snapBack?.source
+            val canTrackDesktopGestures by rememberUpdatedState(
+                !isDraggingActive && !anyOverlayOpen && !showDesktopMenu && activeResizeWidgetId == null
+            )
+            val needsDesktopDepthLayer by remember {
+                derivedStateOf {
+                    overviewScaleAnim.value > 0.001f ||
+                        desktopDepthAnim.value > 0.001f ||
+                        isLiveSwipingUp ||
+                        liveSwipeUpProgress > 0.001f
+                }
+            }
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        val ov = overviewScaleAnim.value
-                        val d = maxOf(desktopDepthAnim.value, liveSwipeUpProgress)
-                        if (ov > 0.001f) {
-                            val s = 1f - 0.20f * ov
-                            scaleX = s
-                            scaleY = s
-                            translationY = -10.dp.toPx() * ov
-                        } else if (d > 0.001f) {
-                            val s = 1f - 0.055f * d
-                            scaleX = s
-                            scaleY = s
+                    .then(
+                        if (needsDesktopDepthLayer) {
+                            Modifier.graphicsLayer {
+                                val ov = overviewScaleAnim.value
+                                val d = maxOf(desktopDepthAnim.value, liveSwipeUpProgress)
+                                if (ov > 0.001f) {
+                                    val s = 1f - 0.20f * ov
+                                    scaleX = s
+                                    scaleY = s
+                                    translationY = -10.dp.toPx() * ov
+                                } else if (d > 0.001f) {
+                                    val s = 1f - 0.055f * d
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                            }
+                        } else {
+                            Modifier
                         }
-                    }
+                    )
                     // Stable IgnoringVisibility insets prevent vertical layout jumps when
                     // returning from fullscreen apps or during ColorOS system-bar transitions.
                     .then(
@@ -1070,10 +1093,12 @@ fun HomeScreen(
                                 )
                             }
                         }
-                        .pointerInput(isDraggingActive, anyOverlayOpen, showDesktopMenu, activeResizeWidgetId) {
-                            if (isDraggingActive || anyOverlayOpen || showDesktopMenu || activeResizeWidgetId != null) return@pointerInput
+                        .pointerInput(Unit) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
+                                if (!canTrackDesktopGestures || dragState.isDragging || dragState.isPressHeld) {
+                                    return@awaitEachGesture
+                                }
                                 val startPos = down.position
                                 val w = (size.width - gridPadHPx * 2f).coerceAtLeast(1f)
                                 val h = (size.height - gridPadVPx * 2f).coerceAtLeast(1f)
@@ -1187,51 +1212,62 @@ fun HomeScreen(
                         userScrollEnabled = !dragState.isPressHeld &&
                             dragState.activeSource == null &&
                             activeResizeWidgetId == null,
-                        // Keep up to 3 offscreen pages warm in composition so crossing page boundaries
-                        // NEVER triggers 120-177ms cold composition spikes mid-swipe!
-                        beyondViewportPageCount = (pageCount - 1).coerceIn(1, 3),
+                        // Keep 1 neighbor page on each side warm so page-to-page swipes stay instant
+                        // while slashing Home-return Frame-1 DisplayList rebuild cost by 50-66%!
+                        beyondViewportPageCount = 1,
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("home_horizontal_pager")
                     ) { pageIndex ->
                         val pageItems = itemsByPage[pageIndex].orEmpty()
-                        val pageHoverTarget = when (val ht = dragState.hoverTarget) {
-                            is DragHoverTarget.GridCell -> if (ht.page == pageIndex) ht else null
-                            is DragHoverTarget.AddToExistingFolder -> if (ht.page == pageIndex) ht else null
-                            is DragHoverTarget.MergeWithApp -> if (ht.targetShortcut.page == pageIndex) ht else null
-                            else -> null
+                        val pageHoverTarget by remember(pageIndex) {
+                            derivedStateOf {
+                                when (val ht = dragState.hoverTarget) {
+                                    is DragHoverTarget.GridCell -> if (ht.page == pageIndex) ht else null
+                                    is DragHoverTarget.AddToExistingFolder -> if (ht.page == pageIndex) ht else null
+                                    is DragHoverTarget.MergeWithApp -> if (ht.targetShortcut.page == pageIndex) ht else null
+                                    else -> null
+                                }
+                            }
                         }
-                        val pageReflowTarget = when (val ht = dragState.hoverTarget ?: dragState.snapBack?.hoverTarget) {
-                            is DragHoverTarget.GridCell -> if (ht.page == pageIndex) ht else null
-                            else -> null
+                        val pageReflowTarget by remember(pageIndex) {
+                            derivedStateOf {
+                                when (val ht = dragState.hoverTarget ?: dragState.snapBack?.hoverTarget) {
+                                    is DragHoverTarget.GridCell -> if (ht.page == pageIndex) ht else null
+                                    else -> null
+                                }
+                            }
                         }
-                        // Pure HWUI DisplayList RenderNode isolation (alpha = 1f -> ZERO offscreen
-                        // FBO saveLayer!) so GPU translates the cached page display list at 60/120fps.
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {}
-                        ) {
-                            DesktopPageGrid(
-                                pageIndex = pageIndex,
-                                cellWidth = cellWidth,
-                                cellHeight = cellHeight,
-                                items = pageItems,
-                                appMap = state.appMap,
-                                showClockHeader = state.settings.showClockHeader,
-                                showHomeLabels = state.settings.showHomeLabels,
-                                lockDesktop = state.settings.lockDesktop,
-                                iconCacheVersion = state.iconCacheVersion,
-                                iconShape = activeIconShape,
-                                notificationCounts = activeNotificationCounts,
-                                badgeMode = activeBadgeMode,
-                                iconProvider = iconProvider,
-                                shortcutIconProvider = shortcutIconProvider,
-                                widgetController = widgetController,
-                                activeResizeWidgetId = activeResizeWidgetId,
-                                activeDragSource = effectiveDragSource,
-                                dragHoverTarget = pageHoverTarget,
-                                reflowHoverTarget = pageReflowTarget,
+                        val pageDragSource by remember(pageIndex) {
+                            derivedStateOf {
+                                val src = dragState.activeSource ?: dragState.snapBack?.source ?: return@derivedStateOf null
+                                if (src.sourcePageOrNull == pageIndex || pageHoverTarget != null || pageReflowTarget != null) {
+                                    src
+                                } else {
+                                    null
+                                }
+                            }
+                        }
+                        DesktopPageGrid(
+                            pageIndex = pageIndex,
+                            cellWidth = cellWidth,
+                            cellHeight = cellHeight,
+                            items = pageItems,
+                            appMap = state.appMap,
+                            showClockHeader = state.settings.showClockHeader,
+                            showHomeLabels = state.settings.showHomeLabels,
+                            lockDesktop = state.settings.lockDesktop,
+                            iconCacheVersion = state.iconCacheVersion,
+                            iconShape = activeIconShape,
+                            notificationCounts = activeNotificationCounts,
+                            badgeMode = activeBadgeMode,
+                            iconProvider = iconProvider,
+                            shortcutIconProvider = shortcutIconProvider,
+                            widgetController = widgetController,
+                            activeResizeWidgetId = activeResizeWidgetId,
+                            activeDragSource = pageDragSource,
+                            dragHoverTarget = pageHoverTarget,
+                            reflowHoverTarget = pageReflowTarget,
                                 onPressHoldChange = { held -> dragState.isPressHeld = held },
                                 onStartDragItem = { ptrId, source, fingerPos, grabOffset, bounds ->
                                     startDragSession(ptrId, source, fingerPos, grabOffset, bounds)
@@ -1341,7 +1377,6 @@ fun HomeScreen(
                                 },
                                 onHeaderOpenSettings = { onSetSettingsOpen(true) }
                             )
-                        }
                     }
                 }
 
@@ -1384,6 +1419,10 @@ fun HomeScreen(
                         .padding(top = 6.dp, bottom = 14.dp)
                 )
 
+                val hoveredDockSlot by remember {
+                    derivedStateOf { (dragState.hoverTarget as? DragHoverTarget.DockSlot)?.slotIndex }
+                }
+
                 // Seamless Transparent 5-slot Bottom Dock Bar aligned with the 5 columns above
                 PersistentDockBar(
                     dockPackages = state.dockPackages,
@@ -1395,7 +1434,7 @@ fun HomeScreen(
                     badgeMode = activeBadgeMode,
                     iconProvider = iconProvider,
                     activeDragSource = effectiveDragSource,
-                    hoveredDockSlot = (dragState.hoverTarget as? DragHoverTarget.DockSlot)?.slotIndex,
+                    hoveredDockSlot = hoveredDockSlot,
                     onUpdateDockBounds = { bounds -> dockBoundsHolder.rect = bounds },
                     onPressHoldChange = { held -> dragState.isPressHeld = held },
                     onStartDragDockApp = { ptrId, pkg, slotIdx, fingerPos, grabOffset, bounds ->
@@ -1499,10 +1538,13 @@ fun HomeScreen(
         // Pixel / Realme UI / Nova style Top Drag-to-Action Pill Bar (mounted ONLY during drag)
         val activeTopBarSource = dragState.activeSource
         if (activeTopBarSource != null && dragState.hasExitedExpandedFolder) {
+            val hoveredTopAction by remember {
+                derivedStateOf { (dragState.hoverTarget as? DragHoverTarget.TopAction)?.action }
+            }
             DragTopActionBar(
                 source = activeTopBarSource,
                 appDrawerEnabled = state.settings.appDrawerEnabled,
-                hoveredAction = (dragState.hoverTarget as? DragHoverTarget.TopAction)?.action,
+                hoveredAction = hoveredTopAction,
                 onActionBoundsChanged = { action, bounds ->
                     topActionBoundsMap[action] = bounds
                 },
@@ -2293,8 +2335,6 @@ private fun DesktopPageGrid(
             }
         }
 
-        val isDragOrSnapActive = activeDragSource != null
-
         items.forEach { item ->
             key(item.id) {
                 val isBeingDragged = activeDragSource?.itemIdOrNull == item.id
@@ -2310,8 +2350,16 @@ private fun DesktopPageGrid(
                     IntOffset.Zero
                 }
 
-                // Zero-idle-RAM reflow: only allocate Animatable + LaunchedEffect during an active drag/snap!
-                val reflowOffsetModifier = if (isDragOrSnapActive) {
+                // Ultra-fast per-item lazy reflow: ZERO Animatables/coroutines on drag start!
+                // Only the 1-3 neighbor items that actually get displaced allocate an Animatable.
+                var reflowEngaged by remember(item.id) { mutableStateOf(false) }
+                if (activeDragSource == null) {
+                    if (reflowEngaged) reflowEngaged = false
+                } else if (targetReflowPx != IntOffset.Zero && !reflowEngaged) {
+                    reflowEngaged = true
+                }
+
+                val reflowOffsetModifier = if (reflowEngaged) {
                     val reflowAnim = remember(item.id) { Animatable(IntOffset.Zero, IntOffset.VectorConverter) }
                     val lastCommittedPos = remember(item.id) {
                         object {
