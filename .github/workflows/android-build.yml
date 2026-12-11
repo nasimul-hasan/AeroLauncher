@@ -38,6 +38,10 @@ jobs:
           gradle-version: 9.3.1
 
       - name: Prepare Keystores & Environment
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
@@ -55,7 +59,14 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-          if [ ! -f my-upload-key.jks ]; then
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_STORE_PASSWORD" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
+            echo "Using permanent official release keystore from GitHub Secrets."
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
+            echo "SIGNING_MODE=official" >> "$GITHUB_ENV"
+            echo "EFFECTIVE_STORE_PASSWORD=$RELEASE_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "EFFECTIVE_KEY_PASSWORD=$RELEASE_KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "::warning::RELEASE_KEYSTORE_BASE64 secret not set — generating temporary CI keystore (in-place upgrades require setting permanent GitHub Secrets)."
             keytool -genkeypair -v \
               -keystore my-upload-key.jks \
               -storepass aerolauncher123 \
@@ -64,19 +75,26 @@ jobs:
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=AeroLauncher,OU=Mobile,O=AeroLauncher,L=Dhaka,S=BD,C=BD"
+              -dname "CN=AeroLauncher,OU=Mobile,O=Nasim,L=Dhaka,S=BD,C=BD"
+            echo "SIGNING_MODE=ephemeral" >> "$GITHUB_ENV"
+            echo "EFFECTIVE_STORE_PASSWORD=aerolauncher123" >> "$GITHUB_ENV"
+            echo "EFFECTIVE_KEY_PASSWORD=aerolauncher123" >> "$GITHUB_ENV"
           fi
+
+      - name: Run Unit Tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
 
       - name: Build Debug & Release APKs
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: aerolauncher123
-          KEY_PASSWORD: aerolauncher123
+          STORE_PASSWORD: ${{ env.EFFECTIVE_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ env.EFFECTIVE_KEY_PASSWORD }}
         run: |
-          gradle assembleDebug assembleRelease --no-daemon --stacktrace
+          ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/AeroLauncher-debug.apk
           cp app/build/outputs/apk/release/app-release.apk dist/AeroLauncher-release.apk
+          sha256sum dist/AeroLauncher-release.apk > dist/AeroLauncher-release.apk.sha256
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v6
@@ -89,21 +107,27 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: AeroLauncher-Release-APK
-          path: dist/AeroLauncher-release.apk
+          path: |
+            dist/AeroLauncher-release.apk
+            dist/AeroLauncher-release.apk.sha256
           if-no-files-found: error
 
-      - name: Publish Latest GitHub Release with APKs
+      - name: Publish GitHub Release with APKs
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: latest
-          name: "AeroLauncher Automated Build (${{ github.sha }})"
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && format('AeroLauncher {0}', github.ref_name) || format('AeroLauncher Automated Build ({0})', github.sha) }}
           body: |
-            Automated Android APK build for **AeroLauncher** (`${{ github.sha }}`).
-            - **AeroLauncher-release.apk**: Signed Release APK ready to install on Android.
-            - **AeroLauncher-debug.apk**: Signed Debug APK.
+            **AeroLauncher** Android APK build (`${{ github.sha }}`).
+            - **Package ID:** `com.nasim.aerolauncher`
+            - **Signing:** `${{ env.SIGNING_MODE == 'official' && 'Permanent Official Release Key (supports seamless in-place updates)' || 'Temporary CI Key (configure GitHub Secrets for in-place updates)' }}`
+            - **AeroLauncher-release.apk**: R8-shrunk Release APK ready to install on Android.
+            - **AeroLauncher-release.apk.sha256**: SHA-256 checksum for verification.
+            - **AeroLauncher-debug.apk**: Debug APK for testing.
           files: |
             dist/AeroLauncher-release.apk
+            dist/AeroLauncher-release.apk.sha256
             dist/AeroLauncher-debug.apk
           prerelease: false
         env:

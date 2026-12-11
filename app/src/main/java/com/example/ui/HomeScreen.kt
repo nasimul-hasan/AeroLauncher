@@ -85,6 +85,7 @@ import com.example.viewmodel.LauncherUiState
 import com.example.widgets.WidgetController
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -366,8 +367,22 @@ fun HomeScreen(
             val rawRow = (relY / cellH).toInt().coerceIn(0, GRID_ROWS - 1)
 
             val minRow = GridPacker.minRowForPage(currentPage, curState.settings.showClockHeader)
-            val clampedCol = rawCol.coerceIn(0, GRID_COLUMNS - source.colSpan)
-            val clampedRow = rawRow.coerceIn(minRow, GRID_ROWS - source.rowSpan)
+            // For multi-cell items (2x2 Large Folders & Widgets), anchor the target slot to the
+            // floating tile's visual top-left rather than raw fingerPos (which shifts 1 cell down/right
+            // whenever the user grabs the lower/right half of the folder!).
+            val clampedCol: Int
+            val clampedRow: Int
+            if (source.colSpan > 1 || source.rowSpan > 1) {
+                val itemCenterX = (fingerPos.x - dragState.grabOffset.x) + dragState.tileWidthPx * 0.5f
+                val itemCenterY = (fingerPos.y - dragState.grabOffset.y) + dragState.tileHeightPx * 0.5f
+                val topLeftRelX = itemCenterX - (source.colSpan * cellW) * 0.5f - gBounds.left
+                val topLeftRelY = itemCenterY - (source.rowSpan * cellH) * 0.5f - gBounds.top
+                clampedCol = (topLeftRelX / cellW).roundToInt().coerceIn(0, GRID_COLUMNS - source.colSpan)
+                clampedRow = (topLeftRelY / cellH).roundToInt().coerceIn(minRow, GRID_ROWS - source.rowSpan)
+            } else {
+                clampedCol = rawCol.coerceIn(0, GRID_COLUMNS - source.colSpan)
+                clampedRow = rawRow.coerceIn(minRow, GRID_ROWS - source.rowSpan)
+            }
 
             val draggedPkg = source.packageNameOrNull
             if (draggedPkg != null) {

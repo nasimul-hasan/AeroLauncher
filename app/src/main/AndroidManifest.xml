@@ -62,7 +62,7 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:noHistory="true"
-            android:taskAffinity="com.aistudio.aerolauncher.pinshortcut"
+            android:taskAffinity="com.nasim.aerolauncher.pinshortcut"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
