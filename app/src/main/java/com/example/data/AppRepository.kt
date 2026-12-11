@@ -56,6 +56,7 @@ class AppRepository(private val context: Context) {
     @Volatile
     private var pinnedPackages: Set<String> = emptySet()
     private val shortcutIconCache = ConcurrentHashMap<String, ImageBitmap>(48)
+    private val appShortcutsCache = object : LruCache<String, List<AppShortcutItem>>(MAX_SHORTCUT_LIST_CACHE) {}
     private val inFlightLoads = ConcurrentHashMap.newKeySet<String>()
     private val componentMap = ConcurrentHashMap<String, String>(192)
 
@@ -359,11 +360,17 @@ class AppRepository(private val context: Context) {
      * Note: Android requires AeroLauncher to be the default Home launcher to read other apps' shortcuts;
      * gracefully returns an empty list if SecurityException occurs when not default home.
      */
+    fun getCachedAppShortcuts(packageName: String): List<AppShortcutItem>? =
+        synchronized(appShortcutsCache) { appShortcutsCache.get(packageName) }
+
     suspend fun loadAppShortcuts(packageName: String): List<AppShortcutItem> = withContext(Dispatchers.IO) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return@withContext emptyList()
+        synchronized(appShortcutsCache) { appShortcutsCache.get(packageName) }?.let { cached ->
+            return@withContext cached
+        }
         val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
             ?: return@withContext emptyList()
-        runCatching {
+        val loaded = runCatching {
             val query = LauncherApps.ShortcutQuery().apply {
                 setPackage(packageName)
                 setQueryFlags(
@@ -384,6 +391,7 @@ class AppRepository(private val context: Context) {
                 .take(4)
 
             val densityDpi = context.resources.displayMetrics.densityDpi
+            val popupIconPx = minOf(optimalIconPx, 72)
             chosen.map { info ->
                 val label = (info.shortLabel ?: info.longLabel ?: info.id).toString().trim()
                 val key = shortcutCacheKey(packageName, info.id)
@@ -393,7 +401,7 @@ class AppRepository(private val context: Context) {
                         if (iconDrawable != null) {
                             val bmp = renderMaskedIconBitmap(
                                 drawable = iconDrawable,
-                                px = optimalIconPx,
+                                px = popupIconPx,
                                 shape = activeConfig.iconShape,
                                 useThemedMonochrome = false
                             )
@@ -407,7 +415,12 @@ class AppRepository(private val context: Context) {
                     label = label.ifBlank { "Shortcut" }
                 )
             }
-        }.getOrDefault(emptyList())
+        }.getOrNull() ?: return@withContext emptyList()
+
+        synchronized(appShortcutsCache) {
+            appShortcutsCache.put(packageName, loaded)
+        }
+        loaded
     }
 
     /**
@@ -548,16 +561,19 @@ class AppRepository(private val context: Context) {
     fun invalidateIcon(packageName: String) {
         pinnedIconCache.remove(packageName)
         synchronized(drawerIconCache) { drawerIconCache.remove(packageName) }
+        synchronized(appShortcutsCache) { appShortcutsCache.remove(packageName) }
     }
 
     fun clearIconCache() {
         pinnedIconCache.clear()
         synchronized(drawerIconCache) { drawerIconCache.evictAll() }
+        synchronized(appShortcutsCache) { appShortcutsCache.evictAll() }
         shortcutIconCache.clear()
     }
 
     companion object {
         private const val MAX_DRAWER_ICON_CACHE = 96
+        private const val MAX_SHORTCUT_LIST_CACHE = 24
     }
 
     fun launchApp(

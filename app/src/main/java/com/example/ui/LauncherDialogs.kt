@@ -577,10 +577,10 @@ fun AppContextMenuDialog(
             )
         }
 
-        HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.65f))
-
-        // Tier 2: App Shortcuts list (or compact app title when app publishes no shortcuts)
+        // Tier 2: App Shortcuts list (omitted completely when an app publishes no shortcuts,
+        // matching Pixel Launcher, One UI, Realme UI, and Nova Launcher — no redundant app title row!)
         if (shortcuts.isNotEmpty()) {
+            HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.65f))
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 shortcuts.forEach { shortcut ->
                     AppShortcutPopupRow(
@@ -590,24 +590,6 @@ fun AppContextMenuDialog(
                         onPinToHome = { onPinShortcutToHome(shortcut) }
                     )
                 }
-            }
-        } else {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 11.dp)
-            ) {
-                Text(
-                    text = app.label,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 13.5.sp
-                    ),
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
 

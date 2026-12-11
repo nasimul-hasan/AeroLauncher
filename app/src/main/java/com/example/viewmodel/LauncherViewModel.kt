@@ -79,6 +79,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var iconBatchJob: Job? = null
     private var backgroundWarmJob: Job? = null
     private var shortcutLoadJob: Job? = null
+    private var activeShortcutPackage: String? = null
     private var rawInstalledApps: List<AppEntry> = emptyList()
     private val launchCounts = ConcurrentHashMap<String, Int>()
     private val persistMutex = Mutex()
@@ -421,21 +422,43 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     // -------------------------------------------------------------------------
 
     fun loadShortcutsForApp(packageName: String) {
+        // Zero-latency cache hit: populate immediately on Main thread without flashing empty state.
+        val cached = repository.getCachedAppShortcuts(packageName)
+        if (cached != null) {
+            shortcutLoadJob?.cancel()
+            activeShortcutPackage = packageName
+            _uiState.update { cur ->
+                if (cur.activePopupShortcuts == cached) cur
+                else cur.copy(activePopupShortcuts = cached)
+            }
+            return
+        }
+        // Deduplicate: if 150ms pre-long-press hint already launched an in-flight load for this
+        // exact package, let it finish instead of cancelling and restarting at 400ms!
+        if (activeShortcutPackage == packageName && shortcutLoadJob?.isActive == true) {
+            return
+        }
         shortcutLoadJob?.cancel()
-        _uiState.update { it.copy(activePopupShortcuts = emptyList()) }
+        activeShortcutPackage = packageName
+        if (_uiState.value.activePopupShortcuts.isNotEmpty()) {
+            _uiState.update { it.copy(activePopupShortcuts = emptyList()) }
+        }
         shortcutLoadJob = viewModelScope.launch {
             val shortcuts = repository.loadAppShortcuts(packageName)
-            _uiState.update { cur ->
-                cur.copy(
-                    activePopupShortcuts = shortcuts,
-                    iconCacheVersion = if (shortcuts.isNotEmpty()) cur.iconCacheVersion + 1 else cur.iconCacheVersion
-                )
+            if (activeShortcutPackage == packageName) {
+                _uiState.update { cur ->
+                    cur.copy(
+                        activePopupShortcuts = shortcuts,
+                        iconCacheVersion = if (shortcuts.isNotEmpty()) cur.iconCacheVersion + 1 else cur.iconCacheVersion
+                    )
+                }
             }
         }
     }
 
     fun clearPopupShortcuts() {
         shortcutLoadJob?.cancel()
+        activeShortcutPackage = null
         if (_uiState.value.activePopupShortcuts.isNotEmpty()) {
             _uiState.update { it.copy(activePopupShortcuts = emptyList()) }
         }

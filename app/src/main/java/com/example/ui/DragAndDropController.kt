@@ -214,6 +214,7 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
     getLayoutCoords: () -> LayoutCoordinates?,
     onTap: (localDownPos: Offset) -> Unit,
     onPressedChange: (Boolean) -> Unit = {},
+    onPreLongPressHint: () -> Unit = {},
     onPressHoldChange: (Boolean) -> Unit = {},
     onLongPressMenu: (tileBounds: Rect?) -> Unit,
     onDragStart: (pointerId: PointerId, fingerRootPos: Offset, grabOffsetInTile: Offset, tileBounds: Rect) -> Unit,
@@ -233,43 +234,62 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
         var abortedForScroll = false
         var longPressChange: PointerInputChange? = null
 
-        val completedBeforeLongPress = try {
-            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Main)
-                    val change = event.changes.firstOrNull { it.id == down.id }
-                    if (change == null) {
-                        abortedForScroll = true
-                        break
-                    }
-                    lastKnownPos = change.position
-                    val delta = change.position - downLocalPos
-                    val dist = delta.getDistance()
+        val totalLongPressMs = viewConfiguration.longPressTimeoutMillis.coerceAtLeast(250L)
+        val preHintMs = 150L.coerceAtMost(totalLongPressMs / 2L)
+        val remainingLongPressMs = (totalLongPressMs - preHintMs).coerceAtLeast(100L)
 
-                    if (!change.pressed) {
-                        // Finger lifted before long-press timeout -> trigger tap immediately on 1st click
-                        // even if HorizontalPager consumed the initial DOWN to stop a sub-pixel fling tail!
-                        if (dist <= tapSlopPx) {
-                            change.consume()
-                            releasedAsTap = true
-                        }
-                        break
-                    }
-
-                    // Yield cleanly to HorizontalPager / vertical swipe if user moves past scroll slop
-                    if (dist > scrollSlopPx && (abs(delta.x) > scrollSlopPx || dist > tapSlopPx)) {
-                        abortedForScroll = true
-                        break
-                    }
-
-                    // Multi-touch cancels single-tile tap/long-press
-                    if (event.changes.count { it.pressed } > 1) {
-                        abortedForScroll = true
-                        break
-                    }
-                    longPressChange = change
+        var completedBeforeLongPress = false
+        try {
+            // Phase 0 (~150ms): normal quick taps and horizontal swipes exit cleanly here without
+            // triggering shortcut prefetch. If finger stays stationary past 150ms, prefetch
+            // shortcuts off-thread ~250ms BEFORE the long-press popup opens (Frame-0 display!).
+            // Phase 1 (remaining ~250ms): wait for full long-press confirmation.
+            for (phase in 0..1) {
+                if (phase == 1) {
+                    onPreLongPressHint()
                 }
-                true
+                val phaseTimeoutMs = if (phase == 0) preHintMs else remainingLongPressMs
+                val endedInPhase = withTimeoutOrNull(phaseTimeoutMs) {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null) {
+                            abortedForScroll = true
+                            break
+                        }
+                        lastKnownPos = change.position
+                        val delta = change.position - downLocalPos
+                        val dist = delta.getDistance()
+
+                        if (!change.pressed) {
+                            // Finger lifted before long-press timeout -> trigger tap immediately on 1st click
+                            // even if HorizontalPager consumed the initial DOWN to stop a sub-pixel fling tail!
+                            if (dist <= tapSlopPx) {
+                                change.consume()
+                                releasedAsTap = true
+                            }
+                            break
+                        }
+
+                        // Yield cleanly to HorizontalPager / vertical swipe if user moves past scroll slop
+                        if (dist > scrollSlopPx && (abs(delta.x) > scrollSlopPx || dist > tapSlopPx)) {
+                            abortedForScroll = true
+                            break
+                        }
+
+                        // Multi-touch cancels single-tile tap/long-press
+                        if (event.changes.count { it.pressed } > 1) {
+                            abortedForScroll = true
+                            break
+                        }
+                        longPressChange = change
+                    }
+                    true
+                }
+                if (endedInPhase != null) {
+                    completedBeforeLongPress = true
+                    break
+                }
             }
         } finally {
             onPressedChange(false)
@@ -281,7 +301,7 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
             return@awaitEachGesture
         }
 
-        if (completedBeforeLongPress != null || abortedForScroll) {
+        if (completedBeforeLongPress || abortedForScroll) {
             return@awaitEachGesture
         }
 

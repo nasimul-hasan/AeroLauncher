@@ -915,10 +915,10 @@ fun HomeScreen(
                     rootBoundsHolder.rect = coords.boundsInRoot()
                 }
             }
-            // Root-level PointerEventPass.Initial tracker is ONLY active while a drag is in progress!
-            // During normal page swipes it returns immediately -> ZERO 120/240Hz touch wakeups!
-            .pointerInput(isDraggingActive) {
-                if (!isDraggingActive) return@pointerInput
+            // Root-level PointerEventPass.Initial tracker MUST stay permanently attached (Unit key)
+            // so handoff from tile -> root NEVER resets pointer tracking mid-drag!
+            // When idle (activeSource == null), it performs a single nanosecond null-check.
+            .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -1205,9 +1205,13 @@ fun HomeScreen(
                             is DragHoverTarget.GridCell -> if (ht.page == pageIndex) ht else null
                             else -> null
                         }
-                        // Pure hardware-translated page container: NO per-frame alpha < 1f offscreen
-                        // FBO saveLayer allocations, keeping page swipes locked at 60/120fps!
-                        Box(modifier = Modifier.fillMaxSize()) {
+                        // Pure HWUI DisplayList RenderNode isolation (alpha = 1f -> ZERO offscreen
+                        // FBO saveLayer!) so GPU translates the cached page display list at 60/120fps.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {}
+                        ) {
                             DesktopPageGrid(
                                 pageIndex = pageIndex,
                                 cellWidth = cellWidth,
@@ -1277,6 +1281,7 @@ fun HomeScreen(
                                     } else null
                                     onLaunchShortcut(pinned.packageName, pinned.shortcutId, sourceRect, view)
                                 },
+                                onPreLongPressApp = onLoadShortcutsForApp,
                                 onLongPressApp = { shortcut, bounds ->
                                     appMenuTarget = AppMenuTarget(
                                         packageName = shortcut.packageName,
@@ -1416,6 +1421,7 @@ fun HomeScreen(
                         } else null
                         onLaunchApp(pkg, sourceRect, view)
                     },
+                    onPreLongPressApp = onLoadShortcutsForApp,
                     onLongPressApp = { pkg, bounds ->
                         appMenuTarget = AppMenuTarget(
                             packageName = pkg,
@@ -2127,6 +2133,7 @@ private fun DesktopPageGrid(
     onRemoveWidget: (itemId: String) -> Unit,
     onLaunchApp: (pkg: String, col: Int, row: Int, exactBounds: Rect?) -> Unit,
     onLaunchPinnedShortcut: (DesktopItem.PinnedShortcut, col: Int, row: Int) -> Unit,
+    onPreLongPressApp: (String) -> Unit = {},
     onLongPressApp: (DesktopItem.AppShortcut, Rect?) -> Unit,
     onLongPressPinnedShortcut: (DesktopItem.PinnedShortcut, Rect?) -> Unit,
     onOpenFolder: (String, Rect?) -> Unit,
@@ -2377,6 +2384,7 @@ private fun DesktopPageGrid(
                                     dragCallbacks = dragCallbacks,
                                     onClick = { onLaunchApp(app.packageName, item.col, item.row, null) },
                                     onClickWithBounds = { bounds -> onLaunchApp(app.packageName, item.col, item.row, bounds) },
+                                    onPreLongPressHint = { onPreLongPressApp(app.packageName) },
                                     onLongClick = { bounds -> onLongPressApp(item, bounds) },
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -2671,6 +2679,7 @@ private fun PersistentDockBar(
     onStartDragDockApp: (pointerId: PointerId?, pkg: String, slotIndex: Int, fingerPos: Offset, grabOffset: Offset, bounds: Rect) -> Unit,
     isRootTrackingDrag: () -> Boolean,
     onLaunchApp: (pkg: String, slotIndex: Int) -> Unit,
+    onPreLongPressApp: (String) -> Unit = {},
     onLongPressApp: (String, Rect?) -> Unit,
     onEmptyLongPress: () -> Unit,
     modifier: Modifier = Modifier
@@ -2747,6 +2756,7 @@ private fun PersistentDockBar(
                             iconSize = HOME_ICON_SIZE,
                             dragCallbacks = dragCallbacks,
                             onClick = { onLaunchApp(app.packageName, slotIndex) },
+                            onPreLongPressHint = { onPreLongPressApp(app.packageName) },
                             onLongClick = { bounds -> onLongPressApp(app.packageName, bounds) },
                             modifier = Modifier.alpha(if (isBeingDraggedFromDock) 0.18f else 1f)
                         )

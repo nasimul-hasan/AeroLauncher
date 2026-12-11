@@ -104,15 +104,15 @@ private val BADGE_DOT_COLOR = Color(0xFFFF453A)
 val LocalWallpaperIsLight = compositionLocalOf { false }
 
 private val WALLPAPER_SHADOW_DARK_BG = Shadow(
-    color = Color(0xCC000000),
-    offset = Offset(0f, 1.2f),
-    blurRadius = 2.0f
+    color = Color(0xA6000000),
+    offset = Offset(0f, 1.5f),
+    blurRadius = 0f
 )
 
 private val WALLPAPER_SHADOW_LIGHT_BG = Shadow(
-    color = Color(0xAAFFFFFF),
-    offset = Offset(0f, 1.0f),
-    blurRadius = 1.8f
+    color = Color(0x9EFFFFFF),
+    offset = Offset(0f, 1.2f),
+    blurRadius = 0f
 )
 
 private val LIGHT_WALLPAPER_INK = Color(0xFF14161A)
@@ -296,6 +296,7 @@ fun AppIconTile(
     dragCallbacks: TileDragCallbacks? = null,
     onClick: () -> Unit,
     onClickWithBounds: ((Rect?) -> Unit)? = null,
+    onPreLongPressHint: (() -> Unit)? = null,
     onLongClick: (anchorBounds: Rect?) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -306,6 +307,7 @@ fun AppIconTile(
 
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnClickWithBounds by rememberUpdatedState(onClickWithBounds)
+    val currentOnPreLongPressHint by rememberUpdatedState(onPreLongPressHint)
     val currentOnLongClick by rememberUpdatedState(onLongClick)
     val currentDragCallbacks by rememberUpdatedState(dragCallbacks)
 
@@ -332,6 +334,7 @@ fun AppIconTile(
                     getLayoutCoords = { coordsHolder.coords },
                     onTap = { fireClick() },
                     onPressedChange = { pointerPressed = it },
+                    onPreLongPressHint = { currentOnPreLongPressHint?.invoke() },
                     onPressHoldChange = { held ->
                         currentDragCallbacks?.onPressHoldChange?.invoke(held)
                     },
@@ -377,7 +380,6 @@ fun AppIconTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = if (showLabel) Arrangement.Top else Arrangement.Center,
         modifier = modifier
-            .pressScaleLayerIfActive(pressScaleState)
             .then(gestureModifier)
             .padding(horizontal = 2.dp)
             .testTag("app_tile_${app.packageName}")
@@ -385,7 +387,10 @@ fun AppIconTile(
         if (showLabel && topInset > 0.dp) {
             Spacer(modifier = Modifier.height(topInset))
         }
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.pressScaleLayerIfActive(pressScaleState)
+        ) {
             if (showFolderMergeRing) {
                 Box(
                     modifier = Modifier
@@ -530,7 +535,6 @@ fun PinnedShortcutTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = if (showLabel) Arrangement.Top else Arrangement.Center,
         modifier = modifier
-            .pressScaleLayerIfActive(pressScaleState)
             .then(gestureModifier)
             .padding(horizontal = 2.dp)
             .testTag("pinned_shortcut_${shortcut.id}")
@@ -538,7 +542,10 @@ fun PinnedShortcutTile(
         if (showLabel && topInset > 0.dp) {
             Spacer(modifier = Modifier.height(topInset))
         }
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.pressScaleLayerIfActive(pressScaleState)
+        ) {
             AppIconImage(
                 packageName = shortcut.packageName,
                 label = shortcut.label,
@@ -686,7 +693,6 @@ fun CompactFolderTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top,
         modifier = modifier
-            .pressScaleLayerIfActive(pressScaleState)
             .then(gestureModifier)
             .padding(horizontal = 2.dp)
             .testTag("compact_folder_${folder.id}")
@@ -694,7 +700,7 @@ fun CompactFolderTile(
         if (topInset > 0.dp) {
             Spacer(modifier = Modifier.height(topInset))
         }
-        Box {
+        Box(modifier = Modifier.pressScaleLayerIfActive(pressScaleState)) {
             Box(
                 modifier = Modifier
                     .size(HOME_ICON_SIZE)
@@ -959,7 +965,6 @@ fun LargeFolderCard(
         verticalArrangement = Arrangement.Top,
         modifier = modifier
             .onPlaced { cardHolder.coords = it }
-            .pressScaleLayerIfActive(pressScaleState)
             .padding(horizontal = horizontalInset)
             .testTag("large_folder_${folder.id}")
     ) {
@@ -967,11 +972,16 @@ fun LargeFolderCard(
             Spacer(modifier = Modifier.height(topInset))
         }
 
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(alignedCardHeight)
+                .then(cardGestureModifier)
+        ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(alignedCardHeight)
+                    .fillMaxSize()
+                    .pressScaleLayerIfActive(pressScaleState)
                     .clip(LARGE_FOLDER_SHAPE)
                     .background(FolderGlassSurface)
                     .then(
@@ -981,7 +991,6 @@ fun LargeFolderCard(
                             Modifier
                         }
                     )
-                    .then(cardGestureModifier)
                     .padding(10.dp)
             ) {
                 Column(
