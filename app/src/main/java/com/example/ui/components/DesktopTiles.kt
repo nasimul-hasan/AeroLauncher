@@ -88,7 +88,7 @@ val HOME_ICON_CORNER = 14.dp
 val HOME_LABEL_GAP = 4.dp
 val HOME_LABEL_HEIGHT = 15.dp
 val HOME_TILE_VISUAL_HEIGHT = HOME_ICON_SIZE + HOME_LABEL_GAP + HOME_LABEL_HEIGHT
-private val DRAG_START_THRESHOLD = 5.dp
+internal val DRAG_START_THRESHOLD = 5.dp
 
 // Hoisted static shapes & shadow to avoid per-item heap allocations during HorizontalPager swipes
 private val HOME_ICON_SHAPE = RoundedCornerShape(HOME_ICON_CORNER)
@@ -181,7 +181,7 @@ fun wallpaperTextStyle(base: TextStyle): TextStyle {
 }
 
 @Composable
-private fun rememberHomeLabelTextStyle(): TextStyle {
+internal fun rememberHomeLabelTextStyle(): TextStyle {
     val base = MaterialTheme.typography.labelSmall
     val lightWallpaper = LocalWallpaperIsLight.current
     return remember(base, lightWallpaper) {
@@ -279,6 +279,20 @@ fun AppIconImage(
     }
 }
 
+private class AppTileCallbackRef {
+    var onClick: () -> Unit = {}
+    var onClickWithBounds: ((Rect?) -> Unit)? = null
+    var onPreLongPressHint: (() -> Unit)? = null
+    var onLongClick: (Rect?) -> Unit = {}
+    var dragCallbacks: TileDragCallbacks? = null
+}
+
+private class PinnedTileCallbackRef {
+    var onClick: () -> Unit = {}
+    var onLongClick: (Rect?) -> Unit = {}
+    var dragCallbacks: TileDragCallbacks? = null
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AppIconTile(
@@ -298,30 +312,36 @@ fun AppIconTile(
     onClickWithBounds: ((Rect?) -> Unit)? = null,
     onPreLongPressHint: (() -> Unit)? = null,
     onLongClick: (anchorBounds: Rect?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    labelTextStyle: TextStyle? = null,
+    dragThresholdPxOverride: Float? = null
 ) {
     val view = LocalView.current
-    val density = LocalDensity.current
-    val dragThresholdPx = remember(density) { with(density) { DRAG_START_THRESHOLD.toPx() } }
+    val dragThresholdPx = dragThresholdPxOverride ?: run {
+        val density = LocalDensity.current
+        remember(density) { with(density) { DRAG_START_THRESHOLD.toPx() } }
+    }
     val coordsHolder = remember { TileCoordsHolder() }
 
-    val currentOnClick by rememberUpdatedState(onClick)
-    val currentOnClickWithBounds by rememberUpdatedState(onClickWithBounds)
-    val currentOnPreLongPressHint by rememberUpdatedState(onPreLongPressHint)
-    val currentOnLongClick by rememberUpdatedState(onLongClick)
-    val currentDragCallbacks by rememberUpdatedState(dragCallbacks)
+    // Single plain mutable ref replaces 5 separate rememberUpdatedState slots (~336 fewer state slots across 84 tiles)
+    val callbacks = remember { AppTileCallbackRef() }
+    callbacks.onClick = onClick
+    callbacks.onClickWithBounds = onClickWithBounds
+    callbacks.onPreLongPressHint = onPreLongPressHint
+    callbacks.onLongClick = onLongClick
+    callbacks.dragCallbacks = dragCallbacks
 
     // Zero-idle-coroutine press-bounce: 0 Animatables/coroutines at rest, crisp spring on touch!
     var pointerPressed by remember { mutableStateOf(false) }
     val pressScaleState = rememberZeroIdlePressScale(pointerPressed)
 
     val fireClick = {
-        val cb = currentOnClickWithBounds
+        val cb = callbacks.onClickWithBounds
         if (cb != null) {
             val c = coordsHolder.coords
             cb(if (c != null && c.isAttached) c.boundsInRoot() else null)
         } else {
-            currentOnClick()
+            callbacks.onClick()
         }
     }
 
@@ -334,28 +354,28 @@ fun AppIconTile(
                     getLayoutCoords = { coordsHolder.coords },
                     onTap = { fireClick() },
                     onPressedChange = { pointerPressed = it },
-                    onPreLongPressHint = { currentOnPreLongPressHint?.invoke() },
+                    onPreLongPressHint = { callbacks.onPreLongPressHint?.invoke() },
                     onPressHoldChange = { held ->
-                        currentDragCallbacks?.onPressHoldChange?.invoke(held)
+                        callbacks.dragCallbacks?.onPressHoldChange?.invoke(held)
                     },
                     onLongPressMenu = { bounds ->
                         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                        currentOnLongClick(bounds)
+                        callbacks.onLongClick(bounds)
                     },
                     onDragStart = { pointerId, fingerPos, grabOffset, bounds ->
-                        currentDragCallbacks?.onDragStart?.invoke(pointerId, fingerPos, grabOffset, bounds)
+                        callbacks.dragCallbacks?.onDragStart?.invoke(pointerId, fingerPos, grabOffset, bounds)
                     },
                     onDragMove = { fingerPos ->
-                        currentDragCallbacks?.onDragMove?.invoke(fingerPos)
+                        callbacks.dragCallbacks?.onDragMove?.invoke(fingerPos)
                     },
                     onDragEnd = {
-                        currentDragCallbacks?.onDragEnd?.invoke()
+                        callbacks.dragCallbacks?.onDragEnd?.invoke()
                     },
                     onDragCancel = {
-                        currentDragCallbacks?.onDragCancel?.invoke()
+                        callbacks.dragCallbacks?.onDragCancel?.invoke()
                     },
                     isRootTrackingDrag = {
-                        currentDragCallbacks?.isRootTrackingDrag?.invoke() == true
+                        callbacks.dragCallbacks?.isRootTrackingDrag?.invoke() == true
                     }
                 )
             }
@@ -370,12 +390,11 @@ fun AppIconTile(
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     val c = coordsHolder.coords
                     val bounds = if (c != null && c.isAttached) c.boundsInRoot() else null
-                    onLongClick(bounds)
+                    callbacks.onLongClick(bounds)
                 }
             )
     }
 
-    val accent = MaterialTheme.colorScheme.primary
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = if (showLabel) Arrangement.Top else Arrangement.Center,
@@ -392,6 +411,7 @@ fun AppIconTile(
             modifier = Modifier.pressScaleLayerIfActive(pressScaleState)
         ) {
             if (showFolderMergeRing) {
+                val accent = MaterialTheme.colorScheme.primary
                 Box(
                     modifier = Modifier
                         .size(iconSize + 10.dp)
@@ -435,7 +455,7 @@ fun AppIconTile(
             ) {
                 Text(
                     text = app.label,
-                    style = rememberHomeLabelTextStyle(),
+                    style = labelTextStyle ?: rememberHomeLabelTextStyle(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
@@ -464,16 +484,21 @@ fun PinnedShortcutTile(
     dragCallbacks: TileDragCallbacks? = null,
     onClick: () -> Unit,
     onLongClick: (anchorBounds: Rect?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    labelTextStyle: TextStyle? = null,
+    dragThresholdPxOverride: Float? = null
 ) {
     val view = LocalView.current
-    val density = LocalDensity.current
-    val dragThresholdPx = remember(density) { with(density) { DRAG_START_THRESHOLD.toPx() } }
+    val dragThresholdPx = dragThresholdPxOverride ?: run {
+        val density = LocalDensity.current
+        remember(density) { with(density) { DRAG_START_THRESHOLD.toPx() } }
+    }
     val coordsHolder = remember { TileCoordsHolder() }
 
-    val currentOnClick by rememberUpdatedState(onClick)
-    val currentOnLongClick by rememberUpdatedState(onLongClick)
-    val currentDragCallbacks by rememberUpdatedState(dragCallbacks)
+    val callbacks = remember { PinnedTileCallbackRef() }
+    callbacks.onClick = onClick
+    callbacks.onLongClick = onLongClick
+    callbacks.dragCallbacks = dragCallbacks
 
     var pointerPressed by remember { mutableStateOf(false) }
     val pressScaleState = rememberZeroIdlePressScale(pointerPressed)
@@ -485,29 +510,29 @@ fun PinnedShortcutTile(
                 detectLauncherTileGestures(
                     dragThresholdPx = dragThresholdPx,
                     getLayoutCoords = { coordsHolder.coords },
-                    onTap = { currentOnClick() },
+                    onTap = { callbacks.onClick() },
                     onPressedChange = { pointerPressed = it },
                     onPressHoldChange = { held ->
-                        currentDragCallbacks?.onPressHoldChange?.invoke(held)
+                        callbacks.dragCallbacks?.onPressHoldChange?.invoke(held)
                     },
                     onLongPressMenu = { bounds ->
                         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                        currentOnLongClick(bounds)
+                        callbacks.onLongClick(bounds)
                     },
                     onDragStart = { pointerId, fingerPos, grabOffset, bounds ->
-                        currentDragCallbacks?.onDragStart?.invoke(pointerId, fingerPos, grabOffset, bounds)
+                        callbacks.dragCallbacks?.onDragStart?.invoke(pointerId, fingerPos, grabOffset, bounds)
                     },
                     onDragMove = { fingerPos ->
-                        currentDragCallbacks?.onDragMove?.invoke(fingerPos)
+                        callbacks.dragCallbacks?.onDragMove?.invoke(fingerPos)
                     },
                     onDragEnd = {
-                        currentDragCallbacks?.onDragEnd?.invoke()
+                        callbacks.dragCallbacks?.onDragEnd?.invoke()
                     },
                     onDragCancel = {
-                        currentDragCallbacks?.onDragCancel?.invoke()
+                        callbacks.dragCallbacks?.onDragCancel?.invoke()
                     },
                     isRootTrackingDrag = {
-                        currentDragCallbacks?.isRootTrackingDrag?.invoke() == true
+                        callbacks.dragCallbacks?.isRootTrackingDrag?.invoke() == true
                     }
                 )
             }
@@ -517,12 +542,12 @@ fun PinnedShortcutTile(
             .combinedClickable(
                 interactionSource = null,
                 indication = null,
-                onClick = onClick,
+                onClick = { callbacks.onClick() },
                 onLongClick = {
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     val c = coordsHolder.coords
                     val bounds = if (c != null && c.isAttached) c.boundsInRoot() else null
-                    onLongClick(bounds)
+                    callbacks.onLongClick(bounds)
                 }
             )
     }
@@ -586,7 +611,7 @@ fun PinnedShortcutTile(
             ) {
                 Text(
                     text = shortcut.label,
-                    style = rememberHomeLabelTextStyle(),
+                    style = labelTextStyle ?: rememberHomeLabelTextStyle(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,

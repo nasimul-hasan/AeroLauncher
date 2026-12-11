@@ -227,12 +227,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 .filterNot { it in priorityPackages || it in hiddenApps || repository.getCachedIcon(it) != null }
             if (queue.isEmpty()) return@launch
 
+            var totalLoaded = 0
             queue.chunked(18).forEach { chunk ->
-                val loaded = repository.preloadIcons(chunk)
-                if (loaded > 0) {
-                    _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
-                }
-                delay(16L)
+                totalLoaded += repository.preloadIcons(chunk)
+                delay(8L)
+            }
+            if (totalLoaded > 0) {
+                _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
             }
         }
     }
