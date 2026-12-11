@@ -1,6 +1,10 @@
 package com.example.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.view.HapticFeedbackConstants
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,16 +29,22 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,10 +64,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -65,6 +79,7 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -79,13 +94,12 @@ import com.example.data.IconShape
 import com.example.data.NotificationBadgeMode
 import com.example.ui.components.AppIconTile
 import com.example.ui.components.TileDragCallbacks
-import com.example.ui.theme.FolderGlassBorder
-import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
 import com.example.ui.theme.PopupGlassSurface
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.QuickMathEvaluator
 import kotlinx.coroutines.launch
 
 /**
@@ -111,14 +125,47 @@ fun ExpandedFolderOverlay(
     onLaunchApp: (String, Rect?) -> Unit,
     onLongPressApp: (String, Rect?) -> Unit,
     onRenameClick: () -> Unit,
+    onRenameInline: ((String) -> Unit)? = null,
+    onReorderApp: ((packageName: String, delta: Int) -> Unit)? = null,
     onManageAppsClick: () -> Unit,
     onToggleLargeClick: () -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val folderSurface = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f)
+    val folderBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
+    val view = LocalView.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     var isClosing by remember(folder.id) { mutableStateOf(false) }
+    var isInlineRenaming by remember(folder.id) { mutableStateOf(false) }
+    var inlineNameDraft by remember(folder.id, folder.name) { mutableStateOf(folder.name) }
+    var isReorderMode by remember(folder.id) { mutableStateOf(false) }
+    val renameFocusRequester = remember { FocusRequester() }
+
+    val commitInlineRename = {
+        val cleaned = inlineNameDraft.trim().ifBlank { "Folder" }
+        isInlineRenaming = false
+        keyboardController?.hide()
+        if (cleaned != folder.name) {
+            onRenameInline?.invoke(cleaned)
+        }
+    }
+
+    LaunchedEffect(isInlineRenaming) {
+        if (isInlineRenaming) {
+            runCatching {
+                renameFocusRequester.requestFocus()
+                keyboardController?.show()
+            }
+        }
+    }
+
     val requestDismiss = remember(folder.id, onDismiss) {
         {
-            if (!isClosing) isClosing = true
+            if (isInlineRenaming) {
+                commitInlineRename()
+            } else if (!isClosing) {
+                isClosing = true
+            }
         }
     }
     BackHandler(onBack = requestDismiss)
@@ -182,8 +229,8 @@ fun ExpandedFolderOverlay(
                     alpha = (p * 1.45f).coerceIn(0f, 1f)
                 }
                 .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xEB262A32))
-                .border(1.dp, FolderGlassBorder, RoundedCornerShape(28.dp))
+                .background(folderSurface)
+                .border(1.dp, folderBorder, RoundedCornerShape(28.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -196,33 +243,102 @@ fun ExpandedFolderOverlay(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onRenameClick)
-                        .padding(vertical = 4.dp, horizontal = 4.dp)
-                ) {
-                    Text(
-                        text = folder.name,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = "Rename Folder",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
+                if (isInlineRenaming && onRenameInline != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ObsidianCard)
+                            .border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        BasicTextField(
+                            value = inlineNameDraft,
+                            onValueChange = { inlineNameDraft = it.take(36) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.titleLarge.copy(color = TextPrimary),
+                            cursorBrush = SolidColor(accent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { commitInlineRename() }),
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(renameFocusRequester)
+                                .testTag("expanded_folder_inline_rename_input")
+                        )
+                        IconButton(
+                            onClick = commitInlineRename,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .testTag("expanded_folder_inline_rename_save")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Save folder name",
+                                tint = accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                if (onRenameInline != null) {
+                                    inlineNameDraft = folder.name
+                                    isInlineRenaming = true
+                                } else {
+                                    onRenameClick()
+                                }
+                            }
+                            .padding(vertical = 4.dp, horizontal = 4.dp)
+                            .testTag("expanded_folder_title")
+                    ) {
+                        Text(
+                            text = folder.name,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Rename Folder",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
 
+                Spacer(modifier = Modifier.width(6.dp))
+
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (onReorderApp != null && folder.appPackages.size > 1) {
+                        IconButton(
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                isReorderMode = !isReorderMode
+                            },
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(if (isReorderMode) accent.copy(alpha = 0.24f) else ObsidianCard)
+                                .testTag("expanded_folder_reorder_toggle")
+                        ) {
+                            Icon(
+                                imageVector = AeroIcons.DragHandle,
+                                contentDescription = if (isReorderMode) "Done reordering" else "Reorder apps",
+                                tint = if (isReorderMode) accent else TextPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onToggleLargeClick,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
                             .background(ObsidianCard)
                             .testTag("expanded_folder_toggle_size")
@@ -231,13 +347,13 @@ fun ExpandedFolderOverlay(
                             imageVector = if (folder.isLarge) AeroIcons.CloseFullscreen else AeroIcons.OpenInFull,
                             contentDescription = if (folder.isLarge) "Shrink folder" else "Enlarge folder",
                             tint = accent,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                     IconButton(
                         onClick = onManageAppsClick,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
                             .background(ObsidianCard)
                             .testTag("expanded_folder_manage_apps")
@@ -246,10 +362,19 @@ fun ExpandedFolderOverlay(
                             imageVector = AeroIcons.Apps,
                             contentDescription = "Manage folder apps",
                             tint = TextPrimary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
+            }
+
+            if (isReorderMode) {
+                Text(
+                    text = "Tap arrows to reorder apps (top 8 show on 2×2 cover)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -280,10 +405,10 @@ fun ExpandedFolderOverlay(
                         .fillMaxWidth()
                         .heightIn(max = 380.dp)
                 ) {
-                    items(apps, key = { it.packageName }) { app ->
+                    itemsIndexed(apps, key = { _, app -> app.packageName }) { index, app ->
                         val isBeingDragged = draggedOutPackage == app.packageName
-                        val tileDrag = remember(app.packageName, onStartDragFolderApp) {
-                            if (onStartDragFolderApp != null) {
+                        val tileDrag = remember(app.packageName, onStartDragFolderApp, isReorderMode) {
+                            if (onStartDragFolderApp != null && !isReorderMode) {
                                 TileDragCallbacks(
                                     onDragStart = { pointerId, fingerPos, grabOffset, bounds ->
                                         onStartDragFolderApp(pointerId, app.packageName, fingerPos, grabOffset, bounds)
@@ -292,20 +417,67 @@ fun ExpandedFolderOverlay(
                             } else null
                         }
 
-                        AppIconTile(
-                            app = app,
-                            iconProvider = iconProvider,
-                            iconCacheVersion = iconCacheVersion,
-                            iconShape = iconShape,
-                            badgeCount = notificationCounts[app.packageName] ?: 0,
-                            badgeMode = badgeMode,
-                            iconSize = 50.dp,
-                            dragCallbacks = tileDrag,
-                            onClick = { onLaunchApp(app.packageName, null) },
-                            onClickWithBounds = { bounds -> onLaunchApp(app.packageName, bounds) },
-                            onLongClick = { bounds -> onLongPressApp(app.packageName, bounds) },
-                            modifier = Modifier.alpha(if (isBeingDragged) 0.25f else 1f)
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            AppIconTile(
+                                app = app,
+                                iconProvider = iconProvider,
+                                iconCacheVersion = iconCacheVersion,
+                                iconShape = iconShape,
+                                badgeCount = notificationCounts[app.packageName] ?: 0,
+                                badgeMode = badgeMode,
+                                iconSize = 50.dp,
+                                dragCallbacks = tileDrag,
+                                onClick = { if (!isReorderMode) onLaunchApp(app.packageName, null) },
+                                onClickWithBounds = { bounds -> if (!isReorderMode) onLaunchApp(app.packageName, bounds) },
+                                onLongClick = { bounds -> if (!isReorderMode) onLongPressApp(app.packageName, bounds) },
+                                modifier = Modifier.alpha(if (isBeingDragged) 0.25f else 1f)
+                            )
+                            if (isReorderMode && onReorderApp != null) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(ObsidianCard)
+                                            .alpha(if (index > 0) 1f else 0.3f)
+                                            .clickable(enabled = index > 0) {
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                onReorderApp(app.packageName, -1)
+                                            }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                            contentDescription = "Move left",
+                                            tint = TextPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(ObsidianCard)
+                                            .alpha(if (index < apps.lastIndex) 1f else 0.3f)
+                                            .clickable(enabled = index < apps.lastIndex) {
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                onReorderApp(app.packageName, 1)
+                                            }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = "Move right",
+                                            tint = TextPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -322,12 +494,14 @@ fun ExpandedFolderOverlay(
 @Composable
 fun AppDrawerOverlay(
     apps: List<AppEntry>,
+    frequentApps: List<AppEntry> = emptyList(),
     query: String,
     iconProvider: (String) -> ImageBitmap?,
     iconCacheVersion: Int = 0,
     iconShape: IconShape = IconShape.REALME_SQUIRCLE,
     notificationCounts: Map<String, Int> = emptyMap(),
     badgeMode: NotificationBadgeMode = NotificationBadgeMode.DOT_ONLY,
+    interactiveOpenProgress: Float? = null,
     onQueryChange: (String) -> Unit,
     onOpenT9Search: (() -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -336,6 +510,8 @@ fun AppDrawerOverlay(
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val onAccent = MaterialTheme.colorScheme.onPrimary
+    val drawerSurface = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
+    val context = LocalContext.current
     val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val coroutineScope = rememberCoroutineScope()
@@ -351,7 +527,7 @@ fun AppDrawerOverlay(
             }
         }
     }
-    BackHandler(onBack = requestDismiss)
+    BackHandler(enabled = interactiveOpenProgress == null, onBack = requestDismiss)
 
     val filtered = remember(apps, query) {
         if (query.isBlank()) apps
@@ -360,6 +536,7 @@ fun AppDrawerOverlay(
                 it.packageName.contains(query, ignoreCase = true)
         }
     }
+    val mathResult = remember(query) { QuickMathEvaluator.evaluateOrNull(query) }
 
     // Build A-Z section index map (only when browsing full list, zero overhead)
     val alphabetIndex = remember(filtered, query) {
@@ -432,15 +609,15 @@ fun AppDrawerOverlay(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                val p = springProgressState.value.coerceIn(0f, 1f)
+                val p = (interactiveOpenProgress ?: springProgressState.value).coerceIn(0f, 1f)
                 val pullFactor = (1f - pullDownOffsetPx / 620f).coerceIn(0.7f, 1f)
                 alpha = p * pullFactor
-                translationY = (1f - p) * 90f + pullDownOffsetPx
-                val s = (0.92f + 0.08f * p) * (0.96f + 0.04f * pullFactor)
+                translationY = (1f - p) * (if (interactiveOpenProgress != null) size.height * 0.38f else 90f) + pullDownOffsetPx
+                val s = (0.93f + 0.07f * p) * (0.96f + 0.04f * pullFactor)
                 scaleX = s
                 scaleY = s
             }
-            .background(ObsidianBg.copy(alpha = 0.94f))
+            .background(drawerSurface)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -568,9 +745,89 @@ fun AppDrawerOverlay(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        if (filtered.isEmpty()) {
+        // Instant Zero-RAM Quick Math card (Kvaesitso / Raycast style — tap to copy!)
+        if (mathResult != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(accent.copy(alpha = 0.16f))
+                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .clickable {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("Quick Math", mathResult))
+                        Toast.makeText(context, "Copied $mathResult", Toast.LENGTH_SHORT).show()
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .testTag("drawer_quick_math_card")
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = query.trim(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextSecondary
+                    )
+                    Text(
+                        text = "= $mathResult",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = accent
+                    )
+                }
+                Text(
+                    text = "Tap to copy",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
+            }
+        }
+
+        // Local Zero-Permission Frequently Used Apps strip (Pixel / KISS / Niagara inspired)
+        if (query.isBlank() && frequentApps.isNotEmpty()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Frequently Used",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = TextSecondary,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .testTag("drawer_frequent_apps_row")
+                ) {
+                    frequentApps.take(5).forEach { app ->
+                        Box(modifier = Modifier.weight(1f)) {
+                            AppIconTile(
+                                app = app,
+                                iconProvider = iconProvider,
+                                iconCacheVersion = iconCacheVersion,
+                                iconShape = iconShape,
+                                badgeCount = notificationCounts[app.packageName] ?: 0,
+                                badgeMode = badgeMode,
+                                iconSize = 46.dp,
+                                onClick = { onLaunchApp(app.packageName, null) },
+                                onClickWithBounds = { bounds -> onLaunchApp(app.packageName, bounds) },
+                                onLongClick = { bounds -> onLongPressApp(app, bounds) }
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(
+                    color = ObsidianBorder.copy(alpha = 0.55f),
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+            }
+        }
+
+        if (filtered.isEmpty() && mathResult == null) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.fillMaxSize()
@@ -581,7 +838,7 @@ fun AppDrawerOverlay(
                     color = TextSecondary
                 )
             }
-        } else {
+        } else if (filtered.isNotEmpty()) {
             val showFastScrub = alphabetIndex.size >= 4
             Box(
                 modifier = Modifier

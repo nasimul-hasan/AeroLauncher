@@ -1,10 +1,12 @@
 package com.example.ui
 
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,9 +65,11 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,6 +107,7 @@ private fun AnchoredPopupOverlay(
     anchoredWidth: Dp = 248.dp,
     centeredWidth: Dp = 264.dp,
     shape: RoundedCornerShape = CompactPopupShape,
+    spotlightContent: (@Composable () -> Unit)? = null,
     onDismiss: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -131,12 +136,14 @@ private fun AnchoredPopupOverlay(
     val bottomSafePx = with(density) { 48.dp.toPx() }
     var cardWidthPx by remember { mutableIntStateOf(0) }
     var cardHeightPx by remember { mutableIntStateOf(0) }
+    val popupSurface = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
+    val popupBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                drawRect(Color.Black.copy(alpha = 0.44f * springProgressState.value))
+                drawRect(Color.Black.copy(alpha = 0.50f * springProgressState.value))
             }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -149,6 +156,31 @@ private fun AnchoredPopupOverlay(
         val rLeft = rootBounds?.left ?: 0f
         val rTop = rootBounds?.top ?: 0f
 
+        // Focused Icon Spotlight: renders the long-pressed icon brightly ABOVE the dim scrim
+        // right at its exact desktop coordinates (matches Pixel / Realme UI / One UI / Nova!)
+        if (anchorBounds != null && spotlightContent != null) {
+            val sLeft = (anchorBounds.left - rLeft).roundToInt()
+            val sTop = (anchorBounds.top - rTop).roundToInt()
+            val sWidthDp = with(density) { anchorBounds.width.toDp() }
+            val sHeightDp = with(density) { anchorBounds.height.toDp() }
+            Box(
+                contentAlignment = Alignment.TopCenter,
+                modifier = Modifier
+                    .offset { IntOffset(sLeft, sTop) }
+                    .size(width = sWidthDp, height = sHeightDp)
+                    .graphicsLayer {
+                        val p = springProgressState.value.coerceIn(0f, 1f)
+                        val boost = 1f + 0.04f * p
+                        scaleX = boost
+                        scaleY = boost
+                        alpha = p
+                    }
+            ) {
+                spotlightContent()
+            }
+        }
+
+        val isMeasured = cardHeightPx > 0
         val popupOffset = if (anchorBounds != null) {
             val aLeft = anchorBounds.left - rLeft
             val aTop = anchorBounds.top - rTop
@@ -188,15 +220,16 @@ private fun AnchoredPopupOverlay(
                     cardHeightPx = sz.height
                 }
                 .graphicsLayer {
-                    val p = springProgressState.value
+                    val p = springProgressState.value.coerceIn(0f, 1f)
                     val s = 0.92f + 0.08f * p
                     scaleX = s
                     scaleY = s
-                    alpha = p
+                    // Zero-flicker positioning: stay invisible on Frame 0 until real height is measured
+                    alpha = if (anchorBounds != null && !isMeasured) 0f else p
                 }
                 .clip(shape)
-                .background(PopupGlassSurface)
-                .border(1.dp, PopupGlassBorder, shape)
+                .background(popupSurface)
+                .border(1.dp, popupBorder, shape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -330,6 +363,10 @@ private fun AppShortcutPopupRow(
     onPinToHome: () -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val dragPinThresholdPx = remember(density) { with(density) { 18.dp.toPx() } }
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -377,10 +414,35 @@ private fun AppShortcutPopupRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        IconButton(
-            onClick = onPinToHome,
+        // Supports BOTH single tap AND Pixel/Nova-style drag on the `=` handle to pin shortcut to Home
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(44.dp)
+                .clip(CircleShape)
+                .pointerInput(shortcut.shortcutId) {
+                    var totalDist = 0f
+                    var fired = false
+                    detectDragGestures(
+                        onDragStart = {
+                            totalDist = 0f
+                            fired = false
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            totalDist += dragAmount.getDistance()
+                            if (!fired && totalDist >= dragPinThresholdPx) {
+                                fired = true
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                onPinToHome()
+                            }
+                        }
+                    )
+                }
+                .clickable {
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    onPinToHome()
+                }
                 .testTag("pin_shortcut_${shortcut.shortcutId}")
         ) {
             Icon(
@@ -395,17 +457,21 @@ private fun AppShortcutPopupRow(
 
 /**
  * Compact Realme / Pixel-style two-tier anchored App Context Menu:
- * - Opens directly above/below the long-pressed app icon.
+ * - Opens directly above/below the long-pressed app icon with Zero-Flicker layout measurement.
+ * - Keeps the long-pressed app icon illuminated ABOVE the dim scrim (Focused Icon Spotlight).
  * - Top elevated strip: horizontal quick-action icons (App Info, Edit/Rename, Floating Window,
  *   Add to Folder, Hide/Unhide, Uninstall) for an ultra-compact footprint.
  * - Main body: native Android App Shortcuts (e.g. Gmail Compose + accounts) with circular icons
- *   and right-side `=` handle to pin directly to Home Grid.
+ *   and right-side `=` handle (tap or drag to pin directly to Home Grid).
  */
 @Composable
 fun AppContextMenuDialog(
     app: AppEntry,
     anchorBounds: Rect? = null,
     rootBounds: Rect? = null,
+    appIconProvider: ((String) -> ImageBitmap?)? = null,
+    iconShape: IconShape = IconShape.REALME_SQUIRCLE,
+    iconCacheVersion: Int = 0,
     shortcuts: List<AppShortcutItem> = emptyList(),
     shortcutIconProvider: (String, String) -> ImageBitmap? = { _, _ -> null },
     isHidden: Boolean = false,
@@ -424,12 +490,30 @@ fun AppContextMenuDialog(
     onUninstall: () -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val topStripBg = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.95f)
     AnchoredPopupOverlay(
         anchorBounds = anchorBounds,
         rootBounds = rootBounds,
         anchoredWidth = 264.dp,
         centeredWidth = 272.dp,
         shape = AppPopupShape,
+        spotlightContent = if (appIconProvider != null && anchorBounds != null) {
+            {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    AppIconImage(
+                        packageName = app.packageName,
+                        label = app.label,
+                        iconProvider = appIconProvider,
+                        size = 54.dp,
+                        iconShape = iconShape,
+                        iconCacheVersion = iconCacheVersion
+                    )
+                }
+            }
+        } else null,
         onDismiss = onDismiss
     ) {
         // Tier 1: Elevated compact top quick-action icon bar (matches screenshot header strip)
@@ -438,7 +522,7 @@ fun AppContextMenuDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)
-                .background(ObsidianSurface.copy(alpha = 0.94f))
+                .background(topStripBg)
                 .padding(horizontal = 4.dp)
         ) {
             PopupTopActionIcon(

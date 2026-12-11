@@ -438,6 +438,36 @@ class LauncherStorage(context: Context) {
         prefs.edit().putLong(KEY_LOCK_SCREEN_TRIGGER, System.currentTimeMillis()).apply()
     }
 
+    fun loadLaunchCounts(): Map<String, Int> {
+        val raw = prefs.getString(KEY_LAUNCH_COUNTS, null)
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optInt(k, 0)
+                    if (k.isNotBlank() && v > 0) put(k, v)
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveLaunchCounts(counts: Map<String, Int>) {
+        if (counts.isEmpty()) {
+            prefs.edit().remove(KEY_LAUNCH_COUNTS).apply()
+            return
+        }
+        val topEntries = counts.entries
+            .filter { it.key.isNotBlank() && it.value > 0 }
+            .sortedByDescending { it.value }
+            .take(60)
+        val obj = JSONObject()
+        topEntries.forEach { (k, v) -> obj.put(k, v) }
+        prefs.edit().putString(KEY_LAUNCH_COUNTS, obj.toString()).apply()
+    }
+
     private fun parseStringMapJson(raw: String?): Map<String, String> {
         if (raw.isNullOrBlank()) return emptyMap()
         return runCatching {
@@ -503,5 +533,6 @@ class LauncherStorage(context: Context) {
         const val KEY_FLOAT_TARGET_PKG = "float_target_pkg"
         const val KEY_FLOAT_LAUNCH_TRIGGER = "float_launch_trigger"
         const val KEY_LOCK_SCREEN_TRIGGER = "lock_screen_trigger"
+        const val KEY_LAUNCH_COUNTS = "app_launch_counts_json"
     }
 }

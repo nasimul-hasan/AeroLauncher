@@ -1,6 +1,10 @@
 package com.example.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.view.HapticFeedbackConstants
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +57,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -68,10 +73,9 @@ import com.example.data.T9AppIndex
 import com.example.ui.components.AppIconTile
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
-import com.example.ui.theme.PopupGlassBorder
-import com.example.ui.theme.PopupGlassSurface
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.QuickMathEvaluator
 import kotlinx.coroutines.delay
 
 private val T9SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -95,11 +99,15 @@ fun T9SearchOverlay(
     iconProvider: (String) -> ImageBitmap?,
     iconCacheVersion: Int = 0,
     iconShape: IconShape = IconShape.REALME_SQUIRCLE,
+    interactiveOpenProgress: Float? = null,
     onDismiss: () -> Unit,
     onLaunchApp: (String, Rect?) -> Unit,
     onLongPressApp: (AppEntry, Rect?) -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val sheetSurface = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
+    val sheetBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val context = LocalContext.current
     val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
@@ -116,10 +124,11 @@ fun T9SearchOverlay(
             }
         }
     }
-    BackHandler(onBack = requestDismiss)
+    BackHandler(enabled = interactiveOpenProgress == null, onBack = requestDismiss)
 
-    // Auto-focus search input and open the phone keyboard immediately on launch
-    LaunchedEffect(useQwertyMode) {
+    // Auto-focus search input and open the phone keyboard once interactively settled open
+    LaunchedEffect(useQwertyMode, interactiveOpenProgress == null) {
+        if (interactiveOpenProgress != null) return@LaunchedEffect
         if (useQwertyMode) {
             delay(50L)
             runCatching {
@@ -145,13 +154,16 @@ fun T9SearchOverlay(
     val results = remember(t9Index, query) {
         t9Index.search(query, limit = 20)
     }
+    val mathResult = remember(query, useQwertyMode) {
+        if (useQwertyMode) QuickMathEvaluator.evaluateOrNull(query) else null
+    }
 
     Box(
         contentAlignment = Alignment.BottomCenter,
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                val p = springProgressState.value.coerceIn(0f, 1f)
+                val p = (interactiveOpenProgress ?: springProgressState.value).coerceIn(0f, 1f)
                 drawRect(Color.Black.copy(alpha = 0.58f * p))
             }
             .clickable(
@@ -167,16 +179,16 @@ fun T9SearchOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
-                    val p = springProgressState.value
-                    alpha = p.coerceIn(0f, 1f)
-                    val s = 0.92f + 0.08f * p
+                    val p = (interactiveOpenProgress ?: springProgressState.value).coerceIn(0f, 1f)
+                    alpha = p
+                    val s = 0.93f + 0.07f * p
                     scaleX = s
                     scaleY = s
-                    translationY = (1f - p) * 64f
+                    translationY = (1f - p) * (if (interactiveOpenProgress != null) size.height * 0.55f else 64f)
                 }
                 .clip(T9SheetShape)
-                .background(PopupGlassSurface)
-                .border(1.dp, PopupGlassBorder, T9SheetShape)
+                .background(sheetSurface)
+                .border(1.dp, sheetBorder, T9SheetShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -339,8 +351,47 @@ fun T9SearchOverlay(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            if (mathResult != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(accent.copy(alpha = 0.16f))
+                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                        .clickable {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("Quick Math", mathResult))
+                            Toast.makeText(context, "Copied $mathResult", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("t9_quick_math_card")
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = query.trim(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary
+                        )
+                        Text(
+                            text = "= $mathResult",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = accent
+                        )
+                    }
+                    Text(
+                        text = "Tap to copy",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+
             // Instant ranked app results grid
-            if (results.isEmpty()) {
+            if (results.isEmpty() && mathResult == null) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier

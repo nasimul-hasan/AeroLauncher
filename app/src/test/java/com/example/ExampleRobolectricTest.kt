@@ -256,6 +256,51 @@ class ExampleRobolectricTest {
         val hugePayload = "{" + " ".repeat(com.example.data.LauncherStorage.MAX_BACKUP_BYTES + 16) + "}"
         assertEquals(null, storage.importBackupJson(hugePayload))
     }
+
+    @Test
+    fun `quick math evaluator computes expressions and ignores plain numbers or text`() {
+        assertEquals("4,410", com.example.util.QuickMathEvaluator.evaluateOrNull("245*18"))
+        assertEquals("55", com.example.util.QuickMathEvaluator.evaluateOrNull("(120+45)/3"))
+        assertEquals("30", com.example.util.QuickMathEvaluator.evaluateOrNull("15%*200"))
+        assertEquals("2.5", com.example.util.QuickMathEvaluator.evaluateOrNull("5 ÷ 2"))
+        assertEquals(null, com.example.util.QuickMathEvaluator.evaluateOrNull("10/0"))
+        assertEquals(null, com.example.util.QuickMathEvaluator.evaluateOrNull("2026"))
+        assertEquals(null, com.example.util.QuickMathEvaluator.evaluateOrNull("chrome"))
+        assertEquals(null, com.example.util.QuickMathEvaluator.evaluateOrNull(""))
+    }
+
+    @Test
+    fun `icon pack appfilter full parser extracts items, dynamic calendars, and mask layers`() {
+        val xml = """
+            <resources>
+                <iconback img1="iconback_1" img2="iconback_2" />
+                <iconmask img1="iconmask_1" />
+                <iconupon img1="iconupon_1" />
+                <scale factor="0.82" />
+                <item component="ComponentInfo{com.whatsapp/com.whatsapp.Main}" drawable="whatsapp_custom" />
+                <calendar component="ComponentInfo{com.google.android.calendar/com.android.calendar.AllInOneActivity}" prefix="calendar_" />
+            </resources>
+        """.trimIndent()
+
+        val parser = android.util.Xml.newPullParser()
+        parser.setInput(java.io.StringReader(xml))
+        val parsed = com.example.data.AppFilterParseResult()
+        com.example.data.IconPackManager.parseAppFilterXmlFull(parser, parsed)
+        val maskSpec = parsed.toMaskSpec()
+
+        assertEquals("whatsapp_custom", parsed.componentToDrawable["com.whatsapp/com.whatsapp.Main"])
+        assertEquals("whatsapp_custom", parsed.packageToDrawable["com.whatsapp"])
+        assertEquals(
+            "calendar_",
+            parsed.calendarComponentPrefixes["com.google.android.calendar/com.android.calendar.AllInOneActivity"]
+        )
+        assertEquals("calendar_", parsed.calendarPackagePrefixes["com.google.android.calendar"])
+        assertEquals(listOf("iconback_1", "iconback_2"), maskSpec.iconBacks)
+        assertEquals(listOf("iconmask_1"), maskSpec.iconMasks)
+        assertEquals(listOf("iconupon_1"), maskSpec.iconUpons)
+        assertEquals(0.82f, maskSpec.scaleFactor, 0.001f)
+        assertTrue(maskSpec.hasMasking)
+    }
 }
 
 

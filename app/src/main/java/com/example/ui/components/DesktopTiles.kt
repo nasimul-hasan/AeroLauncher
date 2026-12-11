@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -95,20 +96,35 @@ private val MERGE_RING_SHAPE = RoundedCornerShape(HOME_ICON_CORNER + 4.dp)
 private val LARGE_FOLDER_SHAPE = RoundedCornerShape(24.dp)
 private val BADGE_PILL_SHAPE = RoundedCornerShape(999.dp)
 private val BADGE_DOT_COLOR = Color(0xFFFF453A)
-private val WALLPAPER_SHADOW = Shadow(
+/**
+ * Wallpaper-aware contrast signal populated by `WallpaperManager.OnColorsChangedListener` (<1 KB RAM).
+ * When true (bright/white wallpaper), desktop text, shadows, and indicators automatically switch to
+ * crisp dark ink with a soft white halo — matching Pixel Launcher, One UI, and Lawnchair.
+ */
+val LocalWallpaperIsLight = compositionLocalOf { false }
+
+private val WALLPAPER_SHADOW_DARK_BG = Shadow(
     color = Color(0xCC000000),
     offset = Offset(0f, 1.8f),
     blurRadius = 3.8f
 )
+
+private val WALLPAPER_SHADOW_LIGHT_BG = Shadow(
+    color = Color(0xAAFFFFFF),
+    offset = Offset(0f, 1.2f),
+    blurRadius = 3.2f
+)
+
+private val LIGHT_WALLPAPER_INK = Color(0xFF14161A)
 
 private val STATIC_SCALE_ONE: State<Float> = object : State<Float> {
     override val value: Float = 1f
 }
 
 /**
- * Zero-idle-RAM tactile press-down bounce (`1.0f -> 0.93f -> 1.0f`):
- * At rest, returns [STATIC_SCALE_ONE] with ZERO Animatable, Channel, or LaunchedEffect coroutines.
- * Allocates a spring Animatable ONLY while the tile is touched and releases it once settled back at 1f.
+ * Zero-idle-RAM + Zero-idle-RenderNode tactile press-down bounce (`1.0f -> 0.93f -> 1.0f`):
+ * At rest, returns [STATIC_SCALE_ONE] so the tile skips `Modifier.graphicsLayer` completely
+ * (zero Animatable, zero LaunchedEffect, zero native GPU RenderNode!).
  */
 @Composable
 private fun rememberZeroIdlePressScale(pressed: Boolean): State<Float> {
@@ -130,6 +146,19 @@ private fun rememberZeroIdlePressScale(pressed: Boolean): State<Float> {
     return anim.asState()
 }
 
+private fun Modifier.pressScaleLayerIfActive(scaleState: State<Float>): Modifier =
+    if (scaleState === STATIC_SCALE_ONE) {
+        this
+    } else {
+        this.graphicsLayer {
+            val s = scaleState.value
+            if (s != 1f) {
+                scaleX = s
+                scaleY = s
+            }
+        }
+    }
+
 @Immutable
 data class TileDragCallbacks(
     val onPressHoldChange: (Boolean) -> Unit = {},
@@ -142,10 +171,11 @@ data class TileDragCallbacks(
 
 @Composable
 fun wallpaperTextStyle(base: TextStyle): TextStyle {
-    return remember(base) {
+    val lightWallpaper = LocalWallpaperIsLight.current
+    return remember(base, lightWallpaper) {
         base.copy(
-            color = TextPrimary,
-            shadow = WALLPAPER_SHADOW
+            color = if (lightWallpaper) LIGHT_WALLPAPER_INK else TextPrimary,
+            shadow = if (lightWallpaper) WALLPAPER_SHADOW_LIGHT_BG else WALLPAPER_SHADOW_DARK_BG
         )
     }
 }
@@ -153,12 +183,13 @@ fun wallpaperTextStyle(base: TextStyle): TextStyle {
 @Composable
 private fun rememberHomeLabelTextStyle(): TextStyle {
     val base = MaterialTheme.typography.labelSmall
-    return remember(base) {
+    val lightWallpaper = LocalWallpaperIsLight.current
+    return remember(base, lightWallpaper) {
         base.copy(
             fontSize = 11.sp,
             lineHeight = 13.sp,
-            color = TextPrimary,
-            shadow = WALLPAPER_SHADOW
+            color = if (lightWallpaper) LIGHT_WALLPAPER_INK else TextPrimary,
+            shadow = if (lightWallpaper) WALLPAPER_SHADOW_LIGHT_BG else WALLPAPER_SHADOW_DARK_BG
         )
     }
 }
@@ -346,13 +377,7 @@ fun AppIconTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = if (showLabel) Arrangement.Top else Arrangement.Center,
         modifier = modifier
-            .graphicsLayer {
-                val s = pressScaleState.value
-                if (s != 1f) {
-                    scaleX = s
-                    scaleY = s
-                }
-            }
+            .pressScaleLayerIfActive(pressScaleState)
             .then(gestureModifier)
             .padding(horizontal = 2.dp)
             .testTag("app_tile_${app.packageName}")
@@ -505,13 +530,7 @@ fun PinnedShortcutTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = if (showLabel) Arrangement.Top else Arrangement.Center,
         modifier = modifier
-            .graphicsLayer {
-                val s = pressScaleState.value
-                if (s != 1f) {
-                    scaleX = s
-                    scaleY = s
-                }
-            }
+            .pressScaleLayerIfActive(pressScaleState)
             .then(gestureModifier)
             .padding(horizontal = 2.dp)
             .testTag("pinned_shortcut_${shortcut.id}")
@@ -667,13 +686,7 @@ fun CompactFolderTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top,
         modifier = modifier
-            .graphicsLayer {
-                val s = pressScaleState.value
-                if (s != 1f) {
-                    scaleX = s
-                    scaleY = s
-                }
-            }
+            .pressScaleLayerIfActive(pressScaleState)
             .then(gestureModifier)
             .padding(horizontal = 2.dp)
             .testTag("compact_folder_${folder.id}")
@@ -946,13 +959,7 @@ fun LargeFolderCard(
         verticalArrangement = Arrangement.Top,
         modifier = modifier
             .onPlaced { cardHolder.coords = it }
-            .graphicsLayer {
-                val s = pressScaleState.value
-                if (s != 1f) {
-                    scaleX = s
-                    scaleY = s
-                }
-            }
+            .pressScaleLayerIfActive(pressScaleState)
             .padding(horizontal = horizontalInset)
             .testTag("large_folder_${folder.id}")
     ) {

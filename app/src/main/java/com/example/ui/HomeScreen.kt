@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Rect as AndroidRect
 import android.os.Build
+import android.os.IBinder
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -59,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -110,6 +112,7 @@ import com.example.ui.components.CompactFolderTile
 import com.example.ui.components.HOME_ICON_SIZE
 import com.example.ui.components.HOME_TILE_VISUAL_HEIGHT
 import com.example.ui.components.LargeFolderCard
+import com.example.ui.components.LocalWallpaperIsLight
 import com.example.ui.components.PinnedShortcutTile
 import com.example.ui.components.TileDragCallbacks
 import com.example.ui.theme.ActivePageDot
@@ -169,6 +172,29 @@ private fun launchWallpaperPicker(context: Context) {
     }
 }
 
+private var wallpaperZoomMethodResolved = false
+private var cachedWallpaperZoomMethod: java.lang.reflect.Method? = null
+
+private fun applyWallpaperZoomOut(
+    wallpaperManager: WallpaperManager,
+    windowToken: IBinder,
+    zoom: Float
+) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+    if (!wallpaperZoomMethodResolved) {
+        wallpaperZoomMethodResolved = true
+        cachedWallpaperZoomMethod = runCatching {
+            WallpaperManager::class.java.getMethod(
+                "setWallpaperZoomOut",
+                IBinder::class.java,
+                Float::class.javaPrimitiveType
+            )
+        }.getOrNull()
+    }
+    val method = cachedWallpaperZoomMethod ?: return
+    runCatching { method.invoke(wallpaperManager, windowToken, zoom.coerceIn(0f, 1f)) }
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
@@ -197,6 +223,7 @@ fun HomeScreen(
     onCloseFolder: () -> Unit,
     onToggleFolderSize: (String) -> Unit,
     onRenameFolder: (String, String) -> Unit,
+    onReorderAppInFolder: (String, String, Int) -> Unit = { _, _, _ -> },
     onUpdateFolderApps: (String, List<String>) -> Unit,
     onRemoveFolder: (String) -> Unit,
     onMoveItemToPage: (String, Int) -> Unit,
@@ -934,8 +961,10 @@ fun HomeScreen(
             (state.isDrawerOpen && state.settings.appDrawerEnabled) ||
             state.isT9SearchOpen ||
             state.isSettingsOpen ||
-            showDesktopMenu ||
             showWidgetPicker
+        var liveSwipeUpProgress by remember { mutableFloatStateOf(0f) }
+        var isLiveSwipingUp by remember { mutableStateOf(false) }
+
         val desktopDepthAnim = remember { Animatable(0f) }
         LaunchedEffect(anyOverlayOpen) {
             desktopDepthAnim.animateTo(
@@ -943,7 +972,33 @@ fun HomeScreen(
                 animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f)
             )
         }
+        val overviewScaleAnim = remember { Animatable(0f) }
+        LaunchedEffect(showDesktopMenu) {
+            overviewScaleAnim.animateTo(
+                targetValue = if (showDesktopMenu) 1f else 0f,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 440f)
+            )
+        }
+
+        // Android 11+ Hardware Wallpaper Zoom-Out synced to overlays, Overview Mode, & 1:1 swipe
+        // Pure compositor matrix transform — 0 KB RAM, 120Hz smooth.
+        LaunchedEffect(wallpaperManager, view) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wallpaperManager != null) {
+                snapshotFlow {
+                    val depth = maxOf(desktopDepthAnim.value, liveSwipeUpProgress, overviewScaleAnim.value)
+                    (depth * 0.65f).coerceIn(0f, 1f)
+                }.distinctUntilChanged().collect { zoom ->
+                    val token = view.windowToken
+                    if (token != null) {
+                        applyWallpaperZoomOut(wallpaperManager, token, zoom)
+                    }
+                }
+            }
+        }
+
         val verticalSwipeThresholdPx = remember(density) { with(density) { 54.dp.toPx() } }
+        val swipeUpFullDistancePx = remember(density) { with(density) { 210.dp.toPx() } }
+        val pinchThresholdPx = remember(density) { with(density) { 46.dp.toPx() } }
 
         if (state.isLoading) {
             CircularProgressIndicator(
@@ -957,8 +1012,14 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val d = desktopDepthAnim.value
-                        if (d > 0.001f) {
+                        val ov = overviewScaleAnim.value
+                        val d = maxOf(desktopDepthAnim.value, liveSwipeUpProgress)
+                        if (ov > 0.001f) {
+                            val s = 1f - 0.20f * ov
+                            scaleX = s
+                            scaleY = s
+                            translationY = -10.dp.toPx() * ov
+                        } else if (d > 0.001f) {
                             val s = 1f - 0.055f * d
                             scaleX = s
                             scaleY = s
@@ -980,8 +1041,10 @@ fun HomeScreen(
             ) {
                 // Measure grid bounds ONCE on the static outer BoxWithConstraints (outside HorizontalPager!)
                 // so swiping pages NEVER fires onGloballyPositioned or recomposes HomeScreen!
-                // Also provides Pixel/One UI/Realme-style vertical swipe anywhere on the desktop
-                // (even when starting over an app icon or folder; skips widgets so widgets scroll freely).
+                // Supports Pixel/One UI/Realme-style:
+                //  1. 1:1 finger-tracked swipe-up anywhere on desktop -> Drawer or T9 Search
+                //  2. Swipe-down anywhere on desktop -> System Notification Shade
+                //  3. 2-finger pinch-in -> Home Overview Edit Mode
                 BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
@@ -997,8 +1060,8 @@ fun HomeScreen(
                                 )
                             }
                         }
-                        .pointerInput(isDraggingActive, anyOverlayOpen, activeResizeWidgetId) {
-                            if (isDraggingActive || anyOverlayOpen || activeResizeWidgetId != null) return@pointerInput
+                        .pointerInput(isDraggingActive, anyOverlayOpen, showDesktopMenu, activeResizeWidgetId) {
+                            if (isDraggingActive || anyOverlayOpen || showDesktopMenu || activeResizeWidgetId != null) return@pointerInput
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val startPos = down.position
@@ -1016,33 +1079,80 @@ fun HomeScreen(
                                 }
                                 if (touchedWidget) return@awaitEachGesture
 
+                                var initialPinchDist: Float? = null
+                                var trackingSwipeUp = false
+                                var lastDy = 0f
                                 var triggered = false
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Main)
-                                    if (dragState.isDragging || dragState.isPressHeld) break
-                                    if (event.changes.count { it.pressed } > 1) break
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) break
-                                    val dx = change.position.x - startPos.x
-                                    val dy = change.position.y - startPos.y
-                                    val absDx = abs(dx)
-                                    val absDy = abs(dy)
-                                    // Yield to HorizontalPager if gesture is horizontal
-                                    if (absDx > viewConfiguration.touchSlop * 1.4f && absDx >= absDy) break
-                                    if (!triggered && absDy >= verticalSwipeThresholdPx && absDy > absDx * 1.45f) {
-                                        triggered = true
-                                        change.consume()
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                        if (dy < 0f) {
-                                            if (latestState.settings.appDrawerEnabled) {
-                                                onSetDrawerOpen(true)
-                                            } else {
-                                                onSetT9SearchOpen(true)
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Main)
+                                        if (dragState.isDragging || dragState.isPressHeld) break
+                                        val pressed = event.changes.filter { it.pressed }
+                                        if (pressed.size >= 2) {
+                                            // 2-finger pinch-in -> enter Home Overview Edit Mode
+                                            if (trackingSwipeUp) {
+                                                trackingSwipeUp = false
+                                                isLiveSwipingUp = false
+                                                liveSwipeUpProgress = 0f
                                             }
-                                        } else if (latestState.settings.swipeDownNotifications) {
-                                            expandSystemNotificationsPanel(context)
+                                            val p0 = pressed[0].position
+                                            val p1 = pressed[1].position
+                                            val dist = hypot(p1.x - p0.x, p1.y - p0.y)
+                                            val startDist = initialPinchDist
+                                            if (startDist == null) {
+                                                initialPinchDist = dist
+                                            } else if (startDist - dist >= pinchThresholdPx) {
+                                                pressed.forEach { it.consume() }
+                                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                showDesktopMenu = true
+                                                triggered = true
+                                                break
+                                            }
+                                            continue
                                         }
-                                        break
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            if (trackingSwipeUp) {
+                                                val commit = liveSwipeUpProgress >= 0.24f || lastDy <= -verticalSwipeThresholdPx
+                                                isLiveSwipingUp = false
+                                                liveSwipeUpProgress = 0f
+                                                if (commit) {
+                                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                    if (latestState.settings.appDrawerEnabled) {
+                                                        onSetDrawerOpen(true)
+                                                    } else {
+                                                        onSetT9SearchOpen(true)
+                                                    }
+                                                }
+                                            }
+                                            break
+                                        }
+                                        val dx = change.position.x - startPos.x
+                                        val dy = change.position.y - startPos.y
+                                        lastDy = dy
+                                        val absDx = abs(dx)
+                                        val absDy = abs(dy)
+                                        // Yield to HorizontalPager if gesture is horizontal before vertical lock
+                                        if (!trackingSwipeUp && absDx > viewConfiguration.touchSlop * 1.4f && absDx >= absDy) break
+                                        if (dy < -viewConfiguration.touchSlop && (trackingSwipeUp || absDy > absDx * 1.35f)) {
+                                            trackingSwipeUp = true
+                                            isLiveSwipingUp = true
+                                            liveSwipeUpProgress = ((-dy) / swipeUpFullDistancePx).coerceIn(0f, 1f)
+                                            change.consume()
+                                        } else if (!trackingSwipeUp && !triggered && dy >= verticalSwipeThresholdPx && absDy > absDx * 1.45f) {
+                                            triggered = true
+                                            change.consume()
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            if (latestState.settings.swipeDownNotifications) {
+                                                expandSystemNotificationsPanel(context)
+                                            }
+                                            break
+                                        }
+                                    }
+                                } finally {
+                                    if (isLiveSwipingUp) {
+                                        isLiveSwipingUp = false
+                                        liveSwipeUpProgress = 0f
                                     }
                                 }
                             }
@@ -1067,7 +1177,7 @@ fun HomeScreen(
                         userScrollEnabled = !dragState.isPressHeld &&
                             dragState.activeSource == null &&
                             activeResizeWidgetId == null,
-                        beyondViewportPageCount = (pageCount - 1).coerceIn(1, 2),
+                        beyondViewportPageCount = 1,
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("home_horizontal_pager")
@@ -1197,7 +1307,9 @@ fun HomeScreen(
                                     )
                                 },
                                 onEmptyTap = {
-                                    if (activeResizeWidgetId != null) {
+                                    if (showDesktopMenu) {
+                                        showDesktopMenu = false
+                                    } else if (activeResizeWidgetId != null) {
                                         activeResizeWidgetId = null
                                     }
                                 },
@@ -1235,6 +1347,7 @@ fun HomeScreen(
 
                 // Optional subtle App Drawer chevron when Drawer Mode is enabled
                 if (state.settings.appDrawerEnabled) {
+                    val isLightWall = LocalWallpaperIsLight.current
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -1246,7 +1359,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowUp,
                             contentDescription = "Open App Drawer",
-                            tint = TextPrimary.copy(alpha = 0.72f),
+                            tint = if (isLightWall) Color(0xBB14161A) else TextPrimary.copy(alpha = 0.72f),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -1374,6 +1487,8 @@ fun HomeScreen(
                         )
                     },
                     onRenameClick = { renameFolderTarget = expandedFolder },
+                    onRenameInline = { newName -> onRenameFolder(expandedFolder.id, newName) },
+                    onReorderApp = { pkg, delta -> onReorderAppInFolder(expandedFolder.id, pkg, delta) },
                     onManageAppsClick = { manageFolderTarget = expandedFolder },
                     onToggleLargeClick = { onToggleFolderSize(expandedFolder.id) }
                 )
@@ -1407,19 +1522,26 @@ fun HomeScreen(
             showHomeLabels = state.settings.showHomeLabels
         )
 
-        // Optional App Drawer Sheet
-        if (state.isDrawerOpen && state.settings.appDrawerEnabled) {
+        // Optional App Drawer Sheet (supports live 1:1 finger-tracked upward swipe!)
+        if ((state.isDrawerOpen || (isLiveSwipingUp && liveSwipeUpProgress > 0.02f)) && state.settings.appDrawerEnabled) {
             val drawerApps = remember(state.installedApps, state.settings.hiddenApps) {
                 state.installedApps.filterNot { it.packageName in state.settings.hiddenApps }
             }
+            val frequentApps = remember(state.frequentPackages, state.appMap, state.settings.hiddenApps) {
+                state.frequentPackages
+                    .filterNot { it in state.settings.hiddenApps }
+                    .mapNotNull { state.appMap[it] }
+            }
             AppDrawerOverlay(
                 apps = drawerApps,
+                frequentApps = frequentApps,
                 query = state.drawerQuery,
                 iconProvider = iconProvider,
                 iconCacheVersion = state.iconCacheVersion,
                 iconShape = activeIconShape,
                 notificationCounts = activeNotificationCounts,
                 badgeMode = activeBadgeMode,
+                interactiveOpenProgress = if (isLiveSwipingUp && !state.isDrawerOpen) liveSwipeUpProgress else null,
                 onQueryChange = onUpdateDrawerQuery,
                 onDismiss = { onSetDrawerOpen(false) },
                 onLaunchApp = { pkg, bounds -> onLaunchApp(pkg, bounds.toAndroidRect(), view) },
@@ -1438,13 +1560,14 @@ fun HomeScreen(
             )
         }
 
-        // Instant T9 App Search Overlay
-        if (state.isT9SearchOpen) {
+        // Instant T9 App Search Overlay (supports live 1:1 finger-tracked upward swipe when Drawer is off!)
+        if (state.isT9SearchOpen || (isLiveSwipingUp && liveSwipeUpProgress > 0.02f && !state.settings.appDrawerEnabled)) {
             T9SearchOverlay(
                 t9Index = state.t9Index,
                 iconProvider = iconProvider,
                 iconCacheVersion = state.iconCacheVersion,
                 iconShape = activeIconShape,
+                interactiveOpenProgress = if (isLiveSwipingUp && !state.isT9SearchOpen) liveSwipeUpProgress else null,
                 onDismiss = { onSetT9SearchOpen(false) },
                 onLaunchApp = { pkg, bounds ->
                     onSetT9SearchOpen(false)
@@ -1513,6 +1636,9 @@ fun HomeScreen(
                     app = app,
                     anchorBounds = target.anchorBounds,
                     rootBounds = rootBoundsHolder.rect,
+                    appIconProvider = iconProvider,
+                    iconShape = activeIconShape,
+                    iconCacheVersion = state.iconCacheVersion,
                     shortcuts = state.activePopupShortcuts,
                     shortcutIconProvider = shortcutIconProvider,
                     isHidden = app.packageName in state.settings.hiddenApps,
@@ -1620,14 +1746,12 @@ fun HomeScreen(
             )
         }
 
-        // Desktop Empty Space Long-Press Menu
+        // Realme UI / One UI Home Overview Edit Mode (triggered by 2-finger pinch-in or empty long-press)
         if (showDesktopMenu) {
-            DesktopContextMenuDialog(
-                onDismiss = { showDesktopMenu = false },
-                onOpenT9Search = {
-                    showDesktopMenu = false
-                    onSetT9SearchOpen(true)
-                },
+            HomeOverviewEditOverlay(
+                currentPage = pagerState.currentPage,
+                pageCount = pageCount,
+                onDone = { showDesktopMenu = false },
                 onOpenWidgets = {
                     showDesktopMenu = false
                     showWidgetPicker = true
@@ -1645,10 +1769,7 @@ fun HomeScreen(
                     showDesktopMenu = false
                     onSetSettingsOpen(true)
                 },
-                onSetDefaultHome = {
-                    showDesktopMenu = false
-                    onOpenDefaultHomeSettings()
-                }
+                modifier = Modifier.fillMaxSize()
             )
         }
 
@@ -2466,6 +2587,9 @@ private fun PageIndicatorDots(
     modifier: Modifier = Modifier
 ) {
     val safeCount = pageCount.coerceAtLeast(1)
+    val isLightWallpaper = LocalWallpaperIsLight.current
+    val activeDotColor = if (isLightWallpaper) Color(0xDD14161A) else ActivePageDot
+    val inactiveDotColor = if (isLightWallpaper) Color(0x4D14161A) else InactivePageDot
     val latestOnSelect by rememberUpdatedState(onSelectPage)
     val latestOnLongPress by rememberUpdatedState(onLongPress)
 
@@ -2521,7 +2645,7 @@ private fun PageIndicatorDots(
             val topY = (size.height - dotHeight) / 2f
             for (i in 0 until safeCount) {
                 val pillW = widths[i]
-                val color = lerp(InactivePageDot, ActivePageDot, weights[i])
+                val color = lerp(inactiveDotColor, activeDotColor, weights[i])
                 drawRoundRect(
                     color = color,
                     topLeft = Offset(curX, topY),

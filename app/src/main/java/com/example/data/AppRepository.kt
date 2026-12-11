@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
 import com.example.ui.theme.IconShapeGeometry
 import com.example.util.MyBugLog
+import android.graphics.drawable.BitmapDrawable
+import android.util.LruCache
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -46,8 +48,13 @@ data class IconRenderConfig(
  */
 class AppRepository(private val context: Context) {
 
-    // Lock-free O(1) icon cache (~4-6 MB at 96x96 ARGB_8888) so page swipes never lock or jank
-    private val iconCache = ConcurrentHashMap<String, ImageBitmap>(192)
+    // 2-Tier Memory-Optimal Icon Cache:
+    // - Tier 1 (pinnedIconCache): Lock-free O(1) map for visible Home + Dock icons (never evicted during drawer scroll)
+    // - Tier 2 (drawerIconCache): Hard-capped LruCache(96) for drawer/search icons, auto-trimmed on backgrounding
+    private val pinnedIconCache = ConcurrentHashMap<String, ImageBitmap>(96)
+    private val drawerIconCache = object : LruCache<String, ImageBitmap>(MAX_DRAWER_ICON_CACHE) {}
+    @Volatile
+    private var pinnedPackages: Set<String> = emptySet()
     private val shortcutIconCache = ConcurrentHashMap<String, ImageBitmap>(48)
     private val inFlightLoads = ConcurrentHashMap.newKeySet<String>()
     private val componentMap = ConcurrentHashMap<String, String>(192)
@@ -58,13 +65,32 @@ class AppRepository(private val context: Context) {
     @Volatile
     private var activeIconPack: ParsedIconPack? = null
 
-    // 96px max (~36 KB per icon): crisp on 54dp tiles while cutting bitmap + GPU RAM by ~56% vs 144px.
+    // Crisp flagship icon resolution (128-136px on xxhdpi/xxxhdpi displays) while net RAM stays LOWER
+    // thanks to the bounded drawer LruCache and pinned-only desktop retention.
     private val optimalIconPx: Int by lazy {
         val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-        (44f * density).toInt().coerceIn(72, 96)
+        (48f * density).toInt().coerceIn(84, 136)
     }
 
-    fun cachedIconCount(): Int = iconCache.size
+    fun cachedIconCount(): Int = pinnedIconCache.size + drawerIconCache.size()
+
+    fun setPinnedPackages(packages: Set<String>) {
+        pinnedPackages = packages
+        // Promote already-cached drawer icons that are now pinned, and demote unpinned ones
+        for (pkg in packages) {
+            if (!pinnedIconCache.containsKey(pkg)) {
+                val fromDrawer = synchronized(drawerIconCache) { drawerIconCache.remove(pkg) }
+                if (fromDrawer != null) {
+                    pinnedIconCache[pkg] = fromDrawer
+                }
+            }
+        }
+        val toDemote = pinnedIconCache.keys.filterNot { it in packages }
+        for (pkg in toDemote) {
+            val bmp = pinnedIconCache.remove(pkg) ?: continue
+            synchronized(drawerIconCache) { drawerIconCache.put(pkg, bmp) }
+        }
+    }
 
     fun queryInstalledIconPacks(): List<IconPackInfo> = IconPackManager.queryInstalledIconPacks(context)
 
@@ -88,7 +114,8 @@ class AppRepository(private val context: Context) {
                 IconPackManager.loadIconPack(context, packPkg, allowed)
             }
         }
-        iconCache.clear()
+        pinnedIconCache.clear()
+        synchronized(drawerIconCache) { drawerIconCache.evictAll() }
         shortcutIconCache.clear()
         inFlightLoads.clear()
         MyBugLog.d("ICON") {
@@ -151,11 +178,22 @@ class AppRepository(private val context: Context) {
     }
 
     /**
-     * Strict O(1) lock-free memory lookup. NEVER calls PackageManager on the main thread.
+     * Strict O(1) memory lookup. NEVER calls PackageManager on the main thread.
      */
-    fun getCachedIcon(packageName: String): ImageBitmap? = iconCache[packageName]
+    fun getCachedIcon(packageName: String): ImageBitmap? {
+        pinnedIconCache[packageName]?.let { return it }
+        return synchronized(drawerIconCache) { drawerIconCache.get(packageName) }
+    }
 
-    fun getAppIcon(packageName: String): ImageBitmap? = iconCache[packageName]
+    fun getAppIcon(packageName: String): ImageBitmap? = getCachedIcon(packageName)
+
+    private fun putCachedIcon(packageName: String, image: ImageBitmap) {
+        if (packageName in pinnedPackages) {
+            pinnedIconCache[packageName] = image
+        } else {
+            synchronized(drawerIconCache) { drawerIconCache.put(packageName, image) }
+        }
+    }
 
     fun shortcutCacheKey(packageName: String, shortcutId: String): String = "$packageName::$shortcutId"
 
@@ -166,7 +204,7 @@ class AppRepository(private val context: Context) {
         var loaded = 0
         var processed = 0
         for (pkg in packageNames) {
-            if (iconCache.containsKey(pkg)) continue
+            if (getCachedIcon(pkg) != null) continue
             if (!inFlightLoads.add(pkg)) continue
             try {
                 if (decodeAndCacheIcon(pkg)) {
@@ -184,21 +222,50 @@ class AppRepository(private val context: Context) {
     }
 
     private fun decodeAndCacheIcon(packageName: String): Boolean {
-        if (iconCache.containsKey(packageName)) return false
+        if (getCachedIcon(packageName) != null) return false
         val cfg = activeConfig
         val pack = activeIconPack
         return runCatching {
             val comp = componentMap[packageName]
             val packDrawable = pack?.loadDrawable(comp, packageName)
-            val drawable = packDrawable ?: context.packageManager.getApplicationIcon(packageName)
             val isFromPack = packDrawable != null
-            val bitmap = renderMaskedIconBitmap(
-                drawable = drawable,
-                px = optimalIconPx,
-                shape = cfg.iconShape,
-                useThemedMonochrome = cfg.themedIconsEnabled && !isFromPack
-            )
-            iconCache[packageName] = bitmap.asImageBitmap()
+            val bitmap: Bitmap = if (packDrawable != null) {
+                renderMaskedIconBitmap(
+                    drawable = packDrawable,
+                    px = optimalIconPx,
+                    shape = cfg.iconShape,
+                    useThemedMonochrome = false
+                )
+            } else {
+                val systemDrawable = context.packageManager.getApplicationIcon(packageName)
+                val compositedPackFallback = if (pack != null && pack.maskSpec.hasMasking) {
+                    pack.compositeFallbackIcon(systemDrawable, packageName, optimalIconPx)
+                } else {
+                    null
+                }
+                if (compositedPackFallback != null) {
+                    if (cfg.iconShape == IconShape.SYSTEM_DEFAULT) {
+                        compositedPackFallback
+                    } else {
+                        val masked = renderMaskedIconBitmap(
+                            drawable = BitmapDrawable(context.resources, compositedPackFallback),
+                            px = optimalIconPx,
+                            shape = cfg.iconShape,
+                            useThemedMonochrome = false
+                        )
+                        compositedPackFallback.recycle()
+                        masked
+                    }
+                } else {
+                    renderMaskedIconBitmap(
+                        drawable = systemDrawable,
+                        px = optimalIconPx,
+                        shape = cfg.iconShape,
+                        useThemedMonochrome = cfg.themedIconsEnabled
+                    )
+                }
+            }
+            putCachedIcon(packageName, bitmap.asImageBitmap())
             true
         }.getOrDefault(false)
     }
@@ -443,16 +510,25 @@ class AppRepository(private val context: Context) {
         shortcutIconCache[key] = bitmap
     }
 
+    fun trimDrawerIconCache() {
+        val before = drawerIconCache.size()
+        if (before > 0) {
+            synchronized(drawerIconCache) { drawerIconCache.evictAll() }
+            MyBugLog.d("MEM") { "trimDrawerIconCache evicted=$before pinned=${pinnedIconCache.size}" }
+        }
+    }
+
     fun trimIconCache(
         keepPackages: Set<String>,
         keepShortcutKeys: Set<String> = emptySet()
     ) {
-        val before = iconCache.size
+        synchronized(drawerIconCache) { drawerIconCache.evictAll() }
+        val before = pinnedIconCache.size
         var evicted = 0
         if (before > keepPackages.size) {
-            for (pkg in iconCache.keys) {
+            for (pkg in pinnedIconCache.keys) {
                 if (pkg !in keepPackages) {
-                    iconCache.remove(pkg)
+                    pinnedIconCache.remove(pkg)
                     evicted++
                 }
             }
@@ -465,17 +541,23 @@ class AppRepository(private val context: Context) {
             }
         }
         MyBugLog.d("MEM") {
-            "trimIconCache evicted=$evicted remaining=${iconCache.size} evictedShortcuts=$evictedShortcuts"
+            "trimIconCache evicted=$evicted remaining=${pinnedIconCache.size} evictedShortcuts=$evictedShortcuts"
         }
     }
 
     fun invalidateIcon(packageName: String) {
-        iconCache.remove(packageName)
+        pinnedIconCache.remove(packageName)
+        synchronized(drawerIconCache) { drawerIconCache.remove(packageName) }
     }
 
     fun clearIconCache() {
-        iconCache.clear()
+        pinnedIconCache.clear()
+        synchronized(drawerIconCache) { drawerIconCache.evictAll() }
         shortcutIconCache.clear()
+    }
+
+    companion object {
+        private const val MAX_DRAWER_ICON_CACHE = 96
     }
 
     fun launchApp(

@@ -44,6 +44,7 @@ data class LauncherUiState(
     val isLoading: Boolean = true,
     val installedApps: List<AppEntry> = emptyList(),
     val appMap: Map<String, AppEntry> = emptyMap(),
+    val frequentPackages: List<String> = emptyList(),
     val installedIconPacks: List<IconPackInfo> = emptyList(),
     val notificationCounts: Map<String, Int> = emptyMap(),
     val activePopupShortcuts: List<AppShortcutItem> = emptyList(),
@@ -77,6 +78,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var backgroundWarmJob: Job? = null
     private var shortcutLoadJob: Job? = null
     private var rawInstalledApps: List<AppEntry> = emptyList()
+    private val launchCounts = ConcurrentHashMap<String, Int>()
     private val persistMutex = Mutex()
 
     init {
@@ -125,6 +127,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 installedPackages = appMap.keys
             )
 
+            val savedCounts = withContext(Dispatchers.IO) { storage.loadLaunchCounts() }
+            launchCounts.clear()
+            launchCounts.putAll(savedCounts)
+
             val layout = withContext(Dispatchers.IO) {
                 val saved = storage.loadLayout()
                 val reconciled = if (saved == null) {
@@ -146,6 +152,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 reconciled
             }
 
+            // Pin ONLY Desktop + Dock packages in Tier-1 RAM cache; Drawer-only apps use bounded LruCache!
+            val allDesktopPages = (0 until layout.pageCount).toSet()
+            val allDesktopPkgs = collectPackagesForPages(layout.items, layout.dockPackages, allDesktopPages)
+            repository.setPinnedPackages(allDesktopPkgs)
+
             // Pre-warm Page 0 + Dock + Pinned Shortcut icons off the main thread BEFORE first frame
             val priorityPackages = collectPackagesForPages(layout.items, layout.dockPackages, setOf(0))
             repository.preloadIcons(priorityPackages)
@@ -161,6 +172,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             } else {
                 T9AppIndex.EMPTY
             }
+            val topFrequent = computeFrequentPackages(appMap.keys, settings.hiddenApps)
 
             MyBugLog.d("VM") {
                 "refreshAll ready in ${SystemClock.elapsedRealtime() - t0}ms apps=${apps.size} packs=${iconPacks.size} items=${layout.items.size} pages=${layout.pageCount}"
@@ -171,6 +183,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     isLoading = false,
                     installedApps = apps,
                     appMap = appMap,
+                    frequentPackages = topFrequent,
                     installedIconPacks = iconPacks,
                     t9Index = updatedIndex,
                     items = layout.items,
@@ -182,26 +195,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 )
             }
 
-            scheduleBackgroundIconWarmup(layout, visibleApps, priorityPackages, settings.hiddenApps)
+            scheduleBackgroundIconWarmup(layout, priorityPackages, settings.hiddenApps)
         }
     }
 
     private fun scheduleBackgroundIconWarmup(
         layout: PersistedLayout,
-        visibleApps: List<AppEntry>,
         priorityPackages: Set<String>,
         hiddenApps: Set<String>
     ) {
         backgroundWarmJob?.cancel()
         backgroundWarmJob = viewModelScope.launch(Dispatchers.Default) {
+            // Only pre-warm remaining Home Desktop pages — NEVER eagerly decode all drawer-only apps
+            // into RAM at startup! Drawer icons load lazily on-demand into the bounded LruCache(96).
             val remainingDesktopPages = (1 until layout.pageCount).toSet()
-            val remainingDesktopPkgs = collectPackagesForPages(layout.items, emptyList(), remainingDesktopPages)
+            val queue = collectPackagesForPages(layout.items, emptyList(), remainingDesktopPages)
                 .filterNot { it in priorityPackages || it in hiddenApps || repository.getCachedIcon(it) != null }
-            val drawerOnlyPkgs = visibleApps.asSequence()
-                .map { it.packageName }
-                .filterNot { it in priorityPackages || it in remainingDesktopPkgs || repository.getCachedIcon(it) != null }
-                .toList()
-            val queue = remainingDesktopPkgs + drawerOnlyPkgs
             if (queue.isEmpty()) return@launch
 
             queue.chunked(18).forEach { chunk ->
@@ -237,8 +246,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
             _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
 
-            val visibleApps = state.installedApps.filterNot { it.packageName in newSettings.hiddenApps }
-            scheduleBackgroundIconWarmup(layout, visibleApps, priorityPackages, newSettings.hiddenApps)
+            scheduleBackgroundIconWarmup(layout, priorityPackages, newSettings.hiddenApps)
         }
     }
 
@@ -280,6 +288,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onTrimMemory(level: Int) {
+        if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level == ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        ) {
+            // Evict non-pinned drawer/search bitmaps when leaving Home while keeping Home + Dock hot!
+            repository.trimDrawerIconCache()
+            return
+        }
         if (level != ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL &&
             level < ComponentCallbacks2.TRIM_MEMORY_COMPLETE
         ) {
@@ -292,6 +307,33 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             .map { repository.shortcutCacheKey(it.packageName, it.shortcutId) }
             .toSet()
         repository.trimIconCache(keep, keepShortcuts)
+    }
+
+    private fun computeFrequentPackages(
+        installedPackages: Set<String>,
+        hiddenApps: Set<String>
+    ): List<String> {
+        return launchCounts.entries
+            .asSequence()
+            .filter { it.value > 0 && it.key in installedPackages && it.key !in hiddenApps }
+            .sortedByDescending { it.value }
+            .take(5)
+            .map { it.key }
+            .toList()
+    }
+
+    private fun recordAppLaunch(packageName: String) {
+        val next = (launchCounts[packageName] ?: 0) + 1
+        launchCounts[packageName] = next
+        val state = _uiState.value
+        val updatedFrequent = computeFrequentPackages(state.appMap.keys, state.settings.hiddenApps)
+        if (updatedFrequent != state.frequentPackages) {
+            _uiState.update { it.copy(frequentPackages = updatedFrequent) }
+        }
+        val snapshot = HashMap(launchCounts)
+        viewModelScope.launch(Dispatchers.IO) {
+            storage.saveLaunchCounts(snapshot)
+        }
     }
 
     fun lockScreenOnDoubleTap() {
@@ -485,7 +527,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen || _uiState.value.isT9SearchOpen) {
             _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false, isT9SearchOpen = false) }
         }
-        repository.launchApp(packageName, sourceBounds, anchorView)
+        if (repository.launchApp(packageName, sourceBounds, anchorView)) {
+            recordAppLaunch(packageName)
+        }
     }
 
     fun launchAppFloating(packageName: String) {
@@ -787,6 +831,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val updated = state.items.map { item ->
             if (item is DesktopItem.FolderItem && item.id == folderId) {
                 item.copy(name = cleaned)
+            } else {
+                item
+            }
+        }
+        persistAndEmit(updated, state.dockPackages, null)
+    }
+
+    fun reorderAppInFolder(folderId: String, packageName: String, delta: Int) {
+        val state = _uiState.value
+        val folder = state.items.filterIsInstance<DesktopItem.FolderItem>()
+            .firstOrNull { it.id == folderId } ?: return
+        val fromIdx = folder.appPackages.indexOf(packageName)
+        if (fromIdx < 0) return
+        val toIdx = (fromIdx + delta).coerceIn(0, folder.appPackages.lastIndex)
+        if (toIdx == fromIdx) return
+        val reordered = folder.appPackages.toMutableList().apply {
+            val moved = removeAt(fromIdx)
+            add(toIdx, moved)
+        }
+        val updated = state.items.map { item ->
+            if (item is DesktopItem.FolderItem && item.id == folderId) {
+                item.copy(appPackages = reordered)
             } else {
                 item
             }
@@ -1106,15 +1172,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         dockPackages: List<String>,
         toast: String?
     ) {
-        val pageCount = GridPacker.computePageCount(items)
-        val layout = PersistedLayout(items, dockPackages, pageCount)
+        // Auto-dissolve empty folders cleanly (matches Pixel / One UI / Realme UI)
+        val cleanedItems = items.filterNot { it is DesktopItem.FolderItem && it.appPackages.isEmpty() }
+        val pageCount = GridPacker.computePageCount(cleanedItems)
+        val layout = PersistedLayout(cleanedItems, dockPackages, pageCount)
+        val pinned = collectPackagesForPages(cleanedItems, dockPackages, (0 until pageCount).toSet())
+        repository.setPinnedPackages(pinned)
         persistLayoutAsync(layout)
-        _uiState.update {
-            it.copy(
-                items = items,
+        _uiState.update { current ->
+            val stillHasExpanded = current.expandedFolderId != null &&
+                cleanedItems.any { it is DesktopItem.FolderItem && it.id == current.expandedFolderId }
+            current.copy(
+                items = cleanedItems,
                 dockPackages = dockPackages,
                 pageCount = pageCount,
-                statusToast = toast ?: it.statusToast
+                expandedFolderId = if (stillHasExpanded) current.expandedFolderId else null,
+                statusToast = toast ?: current.statusToast
             )
         }
     }
