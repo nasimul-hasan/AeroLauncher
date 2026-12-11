@@ -258,18 +258,6 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `quick math evaluator computes expressions and ignores plain numbers or text`() {
-        assertEquals("4,410", com.example.util.QuickMathEvaluator.evaluateOrNull("245*18"))
-        assertEquals("55", com.example.util.QuickMathEvaluator.evaluateOrNull("(120+45)/3"))
-        assertEquals("30", com.example.util.QuickMathEvaluator.evaluateOrNull("15%*200"))
-        assertEquals("2.5", com.example.util.QuickMathEvaluator.evaluateOrNull("5 ÷ 2"))
-        assertEquals(null, com.example.util.QuickMathEvaluator.evaluateOrNull("10/0"))
-        assertEquals(null, com.example.util.QuickMathEvaluator.evaluateOrNull("2026"))
-        assertEquals(null, com.example.util.QuickMathEvaluator.evaluateOrNull("chrome"))
-        assertEquals(null, com.example.util.QuickMathEvaluator.evaluateOrNull(""))
-    }
-
-    @Test
     fun `icon pack appfilter full parser extracts items, dynamic calendars, and mask layers`() {
         val xml = """
             <resources>

@@ -126,9 +126,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val rawApps = withContext(Dispatchers.IO) { repository.loadInstalledApps() }
             rawInstalledApps = rawApps
             val apps = applyCustomLabels(rawApps, settings.customAppLabels)
-            val iconPacks = withContext(Dispatchers.IO) { repository.queryInstalledIconPacks() }
             val appMap = apps.associateBy { it.packageName }
             val visibleApps = apps.filterNot { it.packageName in settings.hiddenApps }
+            val iconPacks = if (_uiState.value.isSettingsOpen) {
+                withContext(Dispatchers.IO) { repository.queryInstalledIconPacks() }
+            } else {
+                _uiState.value.installedIconPacks
+            }
 
             // Configure unified icon shape / pack / Material You monochrome pipeline off-thread
             repository.configureIconPipeline(
@@ -140,9 +144,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 installedPackages = appMap.keys
             )
 
-            val savedCounts = withContext(Dispatchers.IO) { storage.loadLaunchCounts() }
-            launchCounts.clear()
-            launchCounts.putAll(savedCounts)
+            // Only load & track launch counts when App Drawer is enabled (0 disk I/O in Standard Mode)
+            val topFrequent = if (settings.appDrawerEnabled) {
+                val savedCounts = withContext(Dispatchers.IO) { storage.loadLaunchCounts() }
+                launchCounts.clear()
+                launchCounts.putAll(savedCounts)
+                computeFrequentPackages(appMap.keys, settings.hiddenApps)
+            } else {
+                launchCounts.clear()
+                emptyList()
+            }
 
             val layout = withContext(Dispatchers.IO) {
                 val saved = storage.loadLayout()
@@ -161,7 +172,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         appDrawerEnabled = settings.appDrawerEnabled
                     )
                 }
-                persistMutex.withLock { storage.saveLayout(reconciled) }
+                // Only write layout to disk on startup when first boot or layout actually changed
+                if (saved == null || reconciled != saved) {
+                    persistMutex.withLock { storage.saveLayout(reconciled) }
+                }
                 reconciled
             }
 
@@ -185,7 +199,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             } else {
                 T9AppIndex.EMPTY
             }
-            val topFrequent = computeFrequentPackages(appMap.keys, settings.hiddenApps)
 
             MyBugLog.d("VM") {
                 "refreshAll ready in ${SystemClock.elapsedRealtime() - t0}ms apps=${apps.size} packs=${iconPacks.size} items=${layout.items.size} pages=${layout.pageCount}"
@@ -338,9 +351,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun recordAppLaunch(packageName: String) {
+        val state = _uiState.value
+        if (!state.settings.appDrawerEnabled) return
         val next = (launchCounts[packageName] ?: 0) + 1
         launchCounts[packageName] = next
-        val state = _uiState.value
         val updatedFrequent = computeFrequentPackages(state.appMap.keys, state.settings.hiddenApps)
         if (updatedFrequent != state.frequentPackages) {
             _uiState.update { it.copy(frequentPackages = updatedFrequent) }
@@ -1012,6 +1026,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
         } else {
             _uiState.update { it.copy(settings = newSettings) }
+        }
+
+        if (oldState.settings.appDrawerEnabled != newSettings.appDrawerEnabled) {
+            if (newSettings.appDrawerEnabled) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    val savedCounts = storage.loadLaunchCounts()
+                    launchCounts.clear()
+                    launchCounts.putAll(savedCounts)
+                    val cur = _uiState.value
+                    val freq = computeFrequentPackages(cur.appMap.keys, cur.settings.hiddenApps)
+                    _uiState.update { it.copy(frequentPackages = freq) }
+                }
+            } else {
+                launchCounts.clear()
+                _uiState.update { it.copy(frequentPackages = emptyList()) }
+            }
         }
 
         if (iconVisualChanged) {

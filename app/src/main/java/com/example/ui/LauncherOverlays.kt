@@ -1,10 +1,6 @@
 package com.example.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.view.HapticFeedbackConstants
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -79,7 +75,6 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -99,7 +94,6 @@ import com.example.ui.theme.ObsidianCard
 import com.example.ui.theme.PopupGlassSurface
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.util.QuickMathEvaluator
 import kotlinx.coroutines.launch
 
 /**
@@ -501,7 +495,6 @@ fun AppDrawerOverlay(
     iconShape: IconShape = IconShape.REALME_SQUIRCLE,
     notificationCounts: Map<String, Int> = emptyMap(),
     badgeMode: NotificationBadgeMode = NotificationBadgeMode.DOT_ONLY,
-    interactiveOpenProgress: Float? = null,
     onQueryChange: (String) -> Unit,
     onOpenT9Search: (() -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -511,7 +504,6 @@ fun AppDrawerOverlay(
     val accent = MaterialTheme.colorScheme.primary
     val onAccent = MaterialTheme.colorScheme.onPrimary
     val drawerSurface = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
-    val context = LocalContext.current
     val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val coroutineScope = rememberCoroutineScope()
@@ -527,7 +519,7 @@ fun AppDrawerOverlay(
             }
         }
     }
-    BackHandler(enabled = interactiveOpenProgress == null, onBack = requestDismiss)
+    BackHandler(onBack = requestDismiss)
 
     val filtered = remember(apps, query) {
         if (query.isBlank()) apps
@@ -536,7 +528,6 @@ fun AppDrawerOverlay(
                 it.packageName.contains(query, ignoreCase = true)
         }
     }
-    val mathResult = remember(query) { QuickMathEvaluator.evaluateOrNull(query) }
 
     // Build A-Z section index map (only when browsing full list, zero overhead)
     val alphabetIndex = remember(filtered, query) {
@@ -609,10 +600,10 @@ fun AppDrawerOverlay(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                val p = (interactiveOpenProgress ?: springProgressState.value).coerceIn(0f, 1f)
+                val p = springProgressState.value.coerceIn(0f, 1f)
                 val pullFactor = (1f - pullDownOffsetPx / 620f).coerceIn(0.7f, 1f)
                 alpha = p * pullFactor
-                translationY = (1f - p) * (if (interactiveOpenProgress != null) size.height * 0.38f else 90f) + pullDownOffsetPx
+                translationY = (1f - p) * 90f + pullDownOffsetPx
                 val s = (0.93f + 0.07f * p) * (0.96f + 0.04f * pullFactor)
                 scaleX = s
                 scaleY = s
@@ -747,47 +738,7 @@ fun AppDrawerOverlay(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Instant Zero-RAM Quick Math card (Kvaesitso / Raycast style — tap to copy!)
-        if (mathResult != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(accent.copy(alpha = 0.16f))
-                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                    .clickable {
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("Quick Math", mathResult))
-                        Toast.makeText(context, "Copied $mathResult", Toast.LENGTH_SHORT).show()
-                    }
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .testTag("drawer_quick_math_card")
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = query.trim(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TextSecondary
-                    )
-                    Text(
-                        text = "= $mathResult",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = accent
-                    )
-                }
-                Text(
-                    text = "Tap to copy",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary
-                )
-            }
-        }
-
-        // Local Zero-Permission Frequently Used Apps strip (Pixel / KISS / Niagara inspired)
+        // Local Zero-Permission Frequently Used Apps strip (only populated when Drawer is enabled)
         if (query.isBlank() && frequentApps.isNotEmpty()) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -827,7 +778,7 @@ fun AppDrawerOverlay(
             }
         }
 
-        if (filtered.isEmpty() && mathResult == null) {
+        if (filtered.isEmpty()) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.fillMaxSize()
@@ -838,7 +789,7 @@ fun AppDrawerOverlay(
                     color = TextSecondary
                 )
             }
-        } else if (filtered.isNotEmpty()) {
+        } else {
             val showFastScrub = alphabetIndex.size >= 4
             Box(
                 modifier = Modifier
