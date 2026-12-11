@@ -1,0 +1,504 @@
+--------- beginning of system
+12-11 18:29:04.938 I/ActivityTaskManager( 1898): START u0 {act=android.content.pm.action.CONFIRM_PIN_SHORTCUT flg=0x10008000 cmp=com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity (has extras) mCallingUid=1000} from uid 1000
+12-11 18:29:04.942 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:04.944 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:04.945 D/ActivityTaskManager( 1898): onWindowFocusChanged Task{f692f22 #12450 type=home I=com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity U=0 rootTaskId=1 visible=true visibleRequested=false mode=fullscreen translucent=true sz=1} would transfer to compact
+12-11 18:29:04.952 D/TaskFragmentExtImpl( 1898): add ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450} to mActivityRecordSum = Counter{ com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity(2) }
+12-11 18:29:04.952 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:04.952 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:04.955 D/ActivityTaskManager( 1898): getStartingWindowType: newTask=true, taskSwitch=true, processRunning=true, allowTaskSnapshot=true, activityCreated=false, snapshot=null, record:ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:29:04.970 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:04.972 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:04.978 D/OplusKeepAliveManager( 1898): TOP_APP is ProcessRecord{1bbc977 10605:com.aistudio.aerolauncher.qvxkmt/u0a491} uid is 10491
+12-11 18:29:04.995 V/ZoomWindowDecorView(10605): removeZoomView
+12-11 18:29:04.999 D/CoreBackPreview( 1898): Window{7ceb8ca u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: Setting back callback null
+12-11 18:29:05.011 D/OplusAppSwitchListener( 1898): Detect com.aistudio.aerolauncher.qvxkmt switch to foreground
+12-11 18:29:05.011 D/OplusEapManager( 1898): mTargetEnterName :com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:05.012 D/VRR [OPlusFrontAppManager]( 1898): OnAppSwitchObserver: onAppEnter , info.targetName = com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:05.012 D/VRR [OPlusFrontAppManager]( 1898): packageName: com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:05.014 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.014 D/VRR [OPlusRefreshRateService]( 1898): handleFrontAppChange pkgName: com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:05.014 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.014 D/TaskFragmentExtImpl( 1898): remove ActivityRecord{b037074 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t-1 f}} to mActivityRecordSum = Counter{ com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity(1) }
+12-11 18:29:05.014 D/VRR [OPlusExternalRefreshRateManager]( 1898): setFrontPackageName pkgName: com.aistudio.aerolauncher.qvxkmt CurPkgName: null
+12-11 18:29:05.016 I/Quality (10605): Skipped: false 3 cost 55.874023 refreshRate 16283936 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:05.019 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.041 D/OplusBatteryServiceFeature( 1898): setSmartCoolDown: coolDown = 7, normalCoolDown = 7, pkgName = com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:05.042 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.042 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.048 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.058 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.059 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.059 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.059 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.073 W/UsageStatsService( 1898): Unexpected activity event reported! (com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity event : 23 instanceId : 25627384)
+12-11 18:29:05.089 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.093 I/ActivityTaskManager( 1898): START u0 {act=android.intent.action.MAIN cat=[android.intent.category.HOME] flg=0x10000000 cmp=com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity mCallingUid=1000} from uid 10450
+12-11 18:29:05.096 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.100 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.100 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.100 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.118 D/OplusFullScreenDisplayManager( 1898): adjustWindowParamsLw com.aistudio.aerolauncher.qvxkmt, no change cutoutMode: 3
+12-11 18:29:05.119 I/WindowManager( 1898): addWindow: New client android.os.BinderProxy@cb5abef : window=Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}
+12-11 18:29:05.124 I/Quality (10605): Skipped: false 0 cost 12.130154 refreshRate 16666667 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:05.125 D/CoreBackPreview( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@16d3bda, mPriority=-1}
+12-11 18:29:05.160 D/CoreBackPreview( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@85b180b, mPriority=0}
+12-11 18:29:05.162 D/OplusFullScreenDisplayManager( 1898): adjustWindowParamsLw com.aistudio.aerolauncher.qvxkmt, no change cutoutMode: 3
+12-11 18:29:05.162 V/WindowManager( 1898): Relayout Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: viewVisibility=0, oldvis=4, req=1080x2400
+12-11 18:29:05.162 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from NO_SURFACE to DRAW_PENDING; reason: resetDrawState
+12-11 18:29:05.172 V/WindowManager( 1898): Changing focus from null to Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity},diplayid=0
+12-11 18:29:05.181 V/ZoomWindowDecorView(10605): setLastReportedMergedConfiguration mZoomDisplayHeight: 2400 getDecorView.5154170
+12-11 18:29:05.203 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from DRAW_PENDING to COMMIT_DRAW_PENDING; reason: finishDrawingLocked
+12-11 18:29:05.208 I/Quality (10605): Skipped: false 0 cost 9.230462 refreshRate 16287665 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:05.209 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from COMMIT_DRAW_PENDING to READY_TO_SHOW; reason: commitFinishDrawingLocked
+12-11 18:29:05.224 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from READY_TO_SHOW to HAS_DRAWN; reason: performShowLocked
+12-11 18:29:05.240 I/Quality ( 1898): LaunchTime2.0: com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity 2 269
+12-11 18:29:05.247 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.253 D/OplusFullScreenDisplayManager( 1898): adjustWindowParamsLw com.aistudio.aerolauncher.qvxkmt, no change cutoutMode: 3
+12-11 18:29:05.253 V/WindowManager( 1898): Relayout Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: viewVisibility=0, oldvis=0, req=1080x2400
+12-11 18:29:05.259 V/OplusZoomWindowManagerService( 1898): onAnimationFinished:  r = ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:29:05.260 I/OplusAppSwitchManagerService( 1898):  handleAppVisible , r = ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:29:05.264 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.277 V/WindowManager( 1898): Relayout Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=8, oldvis=0, req=215x53
+12-11 18:29:05.277 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from HAS_DRAWN to NO_SURFACE; reason: destroySurface
+12-11 18:29:05.285 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.307 I/Quality (10605): Skipped: true 5 cost 85.903915 refreshRate 16337013 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:05.321 D/InputMethodManagerService( 1898): isSecurity: attribute.packageName=com.aistudio.aerolauncher.qvxkmt mCurMethodId=com.wasimaster.wmkeyboard/.ime.WMKeyboardService
+12-11 18:29:05.346 I/Quality (10605): Skipped: true 1 cost 26.914968 refreshRate 16358441 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:05.370 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:05.453 I/Quality (10605): Skipped: true 3 cost 52.04006 refreshRate 16340316 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:06.171 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:06.580 I/Quality (10605): Skipped: false 20 cost 333.39014 refreshRate 16295087 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:06.786 I/Quality (10605): Skipped: false 3 cost 50.92652 refreshRate 16287548 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:06.834 I/Quality (10605): Skipped: false 1 cost 16.845669 refreshRate 16286785 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:09.406 I/Quality (10605): Skipped: true 1 cost 32.240913 refreshRate 16284360 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:09.444 I/Quality (10605): Skipped: true 1 cost 20.968325 refreshRate 16283388 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:09.473 I/Quality (10605): Skipped: false 1 cost 17.650797 refreshRate 16281922 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:11.807 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:12.024 V/WindowManager( 1898): Changing focus from Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} to null,diplayid=0
+12-11 18:29:12.052 D/OplusAppSwitchListener( 1898): Detect com.aistudio.aerolauncher.qvxkmt switch to background
+12-11 18:29:12.052 D/OplusEapManager( 1898): mTargetExitName :com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:12.052 D/VRR [OPlusFrontAppManager]( 1898): OnAppSwitchObserver: onAppExit , info.targetName = com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:12.052 D/VRR [OPlusExternalRefreshRateManager]( 1898): setFrontPackageName pkgName: null CurPkgName: com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:12.055 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:12.060 D/VRR [OPlusRefreshRateService]( 1898):  setFrameRateTargetControl [ 0.0 , com.aistudio.aerolauncher.qvxkmt , false , com.oplus.battery ]
+12-11 18:29:12.060 D/VRR [OPlusExternalRefreshRateManager]( 1898):  [FRTC] FrameRate : 0 com.aistudio.aerolauncher.qvxkmt false com.oplus.battery 0 1000
+12-11 18:29:12.064 D/VRR [OPlusSurfaceFlingerController]( 1898):  add frtc FrameRate : 0 com.aistudio.aerolauncher.qvxkmt false com.oplus.battery
+12-11 18:29:12.064 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:12.128 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:12.137 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:12.276 V/OplusZoomWindowManagerService( 1898): onAnimationFinished:  r = ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:29:12.296 V/WindowManager( 1898): Relayout Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: viewVisibility=8, oldvis=0, req=1080x2400
+12-11 18:29:12.302 D/CoreBackPreview( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@bd3072f, mPriority=-1}
+12-11 18:29:12.308 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from HAS_DRAWN to NO_SURFACE; reason: destroySurface
+12-11 18:29:13.302 V/WindowManager( 1898): Relayout Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=0, oldvis=8, req=215x53
+12-11 18:29:13.302 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from NO_SURFACE to DRAW_PENDING; reason: resetDrawState
+12-11 18:29:13.322 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from DRAW_PENDING to COMMIT_DRAW_PENDING; reason: finishDrawingLocked
+12-11 18:29:13.324 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from COMMIT_DRAW_PENDING to READY_TO_SHOW; reason: commitFinishDrawingLocked
+12-11 18:29:13.324 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from READY_TO_SHOW to HAS_DRAWN; reason: performShowLocked
+12-11 18:29:13.889 V/WindowManager( 1898): Relayout Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=8, oldvis=0, req=215x53
+12-11 18:29:13.890 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from HAS_DRAWN to NO_SURFACE; reason: destroySurface
+12-11 18:29:15.073 V/WindowManager( 1898): Relayout Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=0, oldvis=8, req=215x53
+12-11 18:29:15.073 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from NO_SURFACE to DRAW_PENDING; reason: resetDrawState
+12-11 18:29:15.112 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from DRAW_PENDING to COMMIT_DRAW_PENDING; reason: finishDrawingLocked
+12-11 18:29:15.118 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from COMMIT_DRAW_PENDING to READY_TO_SHOW; reason: commitFinishDrawingLocked
+12-11 18:29:15.118 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from READY_TO_SHOW to HAS_DRAWN; reason: performShowLocked
+12-11 18:29:15.149 D/TrimMemoryHandler( 1898): Unable do gfx trim on fg process: ProcessRecord{1bbc977 10605:com.aistudio.aerolauncher.qvxkmt/u0a491}, state=5
+12-11 18:29:15.617 V/WindowManager( 1898): Relayout Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=8, oldvis=0, req=215x53
+12-11 18:29:15.618 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from HAS_DRAWN to NO_SURFACE; reason: destroySurface
+12-11 18:29:17.066 V/WindowManager( 1898): Relayout Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=0, oldvis=8, req=215x53
+12-11 18:29:17.066 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from NO_SURFACE to DRAW_PENDING; reason: resetDrawState
+12-11 18:29:17.099 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from DRAW_PENDING to COMMIT_DRAW_PENDING; reason: finishDrawingLocked
+12-11 18:29:17.111 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from COMMIT_DRAW_PENDING to READY_TO_SHOW; reason: commitFinishDrawingLocked
+12-11 18:29:17.111 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from READY_TO_SHOW to HAS_DRAWN; reason: performShowLocked
+12-11 18:29:17.542 V/WindowManager( 1898): Relayout Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=8, oldvis=0, req=215x53
+12-11 18:29:17.543 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from HAS_DRAWN to NO_SURFACE; reason: destroySurface
+12-11 18:29:17.604 I/NotificationService( 1898): Cannot find enqueued record for key: 0|android|0|com.android.server.wm.AlertWindowNotification - com.aistudio.aerolauncher.qvxkmt|1000
+12-11 18:29:18.547 I/ActivityTaskManager( 1898): START u0 {act=android.intent.action.MAIN cat=[android.intent.category.HOME] flg=0x10000000 cmp=com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity mCallingUid=10190} from uid 10190
+12-11 18:29:18.549 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:18.550 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:18.551 D/ActivityTaskManager( 1898): onWindowFocusChanged Task{f692f22 #12450 type=home I=com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity U=0 rootTaskId=1 visible=true visibleRequested=false mode=fullscreen translucent=true sz=1} would transfer to compact
+12-11 18:29:18.554 D/ActivityTaskManager( 1898): getStartingWindowType: newTask=false, taskSwitch=true, processRunning=true, allowTaskSnapshot=false, activityCreated=true, snapshot=null, record:ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:29:18.556 D/OplusSecurePayManager( 1898): resume secure pay app : com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:18.558 D/OplusSecurePayManager( 1898): startSecurePayIntent,pkgName:com.aistudio.aerolauncher.qvxkmt UserHandle.CURRENT=UserHandle{-2}, mCurrentUserId=0
+12-11 18:29:18.559 D/TaskFragmentExtImpl( 1898): addColorModeOnResume resume=true pkg = com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:18.562 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:18.563 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:18.569 D/OplusAppSwitchListener( 1898): Detect com.aistudio.aerolauncher.qvxkmt switch to foreground
+12-11 18:29:18.569 D/OplusEapManager( 1898): mTargetEnterName :com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:18.569 D/VRR [OPlusFrontAppManager]( 1898): OnAppSwitchObserver: onAppEnter , info.targetName = com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:18.569 D/VRR [OPlusFrontAppManager]( 1898): packageName: com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:18.569 D/VRR [OPlusRefreshRateService]( 1898): handleFrontAppChange pkgName: com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:18.569 D/VRR [OPlusExternalRefreshRateManager]( 1898): setFrontPackageName pkgName: com.aistudio.aerolauncher.qvxkmt CurPkgName: null
+12-11 18:29:18.574 D/OplusKeepAliveManager( 1898): TOP_APP is ProcessRecord{1bbc977 10605:com.aistudio.aerolauncher.qvxkmt/u0a491} uid is 10491
+12-11 18:29:18.577 D/CoreBackPreview( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@477b531, mPriority=0}
+12-11 18:29:18.588 D/OplusFullScreenDisplayManager( 1898): adjustWindowParamsLw com.aistudio.aerolauncher.qvxkmt, no change cutoutMode: 3
+12-11 18:29:18.589 V/WindowManager( 1898): Relayout Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: viewVisibility=0, oldvis=8, req=1080x2400
+12-11 18:29:18.589 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from NO_SURFACE to DRAW_PENDING; reason: resetDrawState
+12-11 18:29:18.593 V/WindowManager( 1898): Changing focus from null to Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity},diplayid=0
+12-11 18:29:18.597 D/OplusBatteryServiceFeature( 1898): setSmartCoolDown: coolDown = 7, normalCoolDown = 7, pkgName = com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:18.644 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from DRAW_PENDING to COMMIT_DRAW_PENDING; reason: finishDrawingLocked
+12-11 18:29:18.644 I/Quality (10605): Skipped: true 3 cost 50.400455 refreshRate 16299636 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:18.649 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from COMMIT_DRAW_PENDING to READY_TO_SHOW; reason: commitFinishDrawingLocked
+12-11 18:29:18.659 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from READY_TO_SHOW to HAS_DRAWN; reason: performShowLocked
+12-11 18:29:18.660 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:18.666 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:18.673 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:18.683 D/InputMethodManagerService( 1898): isSecurity: attribute.packageName=com.aistudio.aerolauncher.qvxkmt mCurMethodId=com.wasimaster.wmkeyboard/.ime.WMKeyboardService
+12-11 18:29:18.687 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:18.710 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:18.711 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:18.715 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:18.757 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:18.811 V/OplusZoomWindowManagerService( 1898): onAnimationFinished:  r = ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:29:18.812 I/OplusAppSwitchManagerService( 1898):  handleAppVisible , r = ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:29:18.825 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:19.812 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:25.742 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:27.174 I/Quality (10605): Skipped: true 1 cost 19.5147 refreshRate 16536625 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:27.364 I/Quality (10605): Skipped: true 10 cost 177.02055 refreshRate 16536865 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:27.423 I/Quality (10605): Skipped: false 3 cost 53.403458 refreshRate 16575711 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:27.460 I/Quality (10605): Skipped: true 1 cost 24.210875 refreshRate 16565797 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:27.530 I/Quality (10605): Skipped: false 3 cost 60.984596 refreshRate 16554133 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:27.588 I/Quality (10605): Skipped: false 1 cost 19.851652 refreshRate 16538258 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:27.625 I/Quality (10605): Skipped: true 1 cost 24.593493 refreshRate 16534350 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:27.668 I/Quality (10605): Skipped: false 1 cost 17.948423 refreshRate 16521420 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:27.755 I/Quality (10605): Skipped: false 3 cost 55.701973 refreshRate 16517696 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:27.785 I/Quality (10605): Skipped: false 1 cost 18.957687 refreshRate 16501828 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:27.853 I/Quality (10605): Skipped: false 3 cost 53.81497 refreshRate 16534819 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:27.904 I/Quality (10605): Skipped: false 2 cost 38.307076 refreshRate 16544790 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:27.984 I/Quality (10605): Skipped: false 3 cost 52.15236 refreshRate 16544104 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:28.048 I/Quality (10605): Skipped: true 3 cost 50.775715 refreshRate 16542850 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:28.131 I/Quality (10605): Skipped: false 1 cost 17.470491 refreshRate 16534840 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:28.651 I/Quality (10605): Skipped: true 1 cost 25.430876 refreshRate 16535455 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:28.738 I/Quality (10605): Skipped: false 4 cost 78.749405 refreshRate 16538927 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:28.827 I/Quality (10605): Skipped: false 1 cost 19.37092 refreshRate 16541525 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:28.911 I/Quality (10605): Skipped: false 3 cost 53.597984 refreshRate 16538036 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:28.963 I/Quality (10605): Skipped: false 2 cost 39.20808 refreshRate 16536349 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.036 I/Quality (10605): Skipped: false 2 cost 46.31016 refreshRate 16536410 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.088 I/Quality (10605): Skipped: false 2 cost 48.14806 refreshRate 16535330 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.113 I/Quality (10605): Skipped: false 1 cost 23.657345 refreshRate 16535773 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.139 I/Quality (10605): Skipped: true 1 cost 16.991728 refreshRate 16537162 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.232 I/Quality (10605): Skipped: false 1 cost 27.01684 refreshRate 16537908 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.271 I/Quality (10605): Skipped: false 2 cost 33.326836 refreshRate 16536643 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.329 I/Quality (10605): Skipped: false 1 cost 25.173552 refreshRate 16542453 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.360 I/Quality (10605): Skipped: true 1 cost 22.382812 refreshRate 16543180 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.413 I/Quality (10605): Skipped: false 2 cost 42.702663 refreshRate 16541728 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.467 I/Quality (10605): Skipped: false 2 cost 47.034782 refreshRate 16540051 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.495 I/Quality (10605): Skipped: false 1 cost 25.55014 refreshRate 16535313 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.543 I/Quality (10605): Skipped: false 2 cost 40.076218 refreshRate 16536725 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.590 I/Quality (10605): Skipped: false 2 cost 38.27088 refreshRate 16535900 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.668 I/Quality (10605): Skipped: false 3 cost 50.000378 refreshRate 16532624 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.721 I/Quality (10605): Skipped: true 2 cost 36.230927 refreshRate 16534872 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.887 I/Quality (10605): Skipped: false 4 cost 69.961395 refreshRate 16542176 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:29.970 I/Quality (10605): Skipped: false 1 cost 20.718172 refreshRate 16539364 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:30.000 I/Quality (10605): Skipped: true 1 cost 17.553448 refreshRate 16539998 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:30.053 I/Quality (10605): Skipped: false 2 cost 38.218727 refreshRate 16538974 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:30.117 I/Quality (10605): Skipped: false 3 cost 51.7265 refreshRate 16538408 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:30.223 I/Quality (10605): Skipped: true 3 cost 59.1056 refreshRate 16537048 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:30.252 I/Quality (10605): Skipped: false 1 cost 21.68459 refreshRate 16538221 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:30.305 I/Quality (10605): Skipped: false 2 cost 41.696846 refreshRate 16537210 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:30.361 I/Quality (10605): Skipped: true 2 cost 48.11784 refreshRate 16536239 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:30.396 I/Quality (10605): Skipped: false 1 cost 32.999207 refreshRate 16535727 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:30.491 I/Quality (10605): Skipped: false 2 cost 46.168697 refreshRate 16534432 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:30.551 I/Quality (10605): Skipped: false 1 cost 23.385223 refreshRate 16543979 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:31.351 I/Quality (10605): Skipped: false 4 cost 78.44818 refreshRate 16541331 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:31.415 I/Quality (10605): Skipped: false 3 cost 59.96029 refreshRate 16537876 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:31.444 I/Quality (10605): Skipped: true 1 cost 22.922674 refreshRate 16534521 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:31.555 I/Quality (10605): Skipped: false 3 cost 50.958683 refreshRate 16536031 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:31.606 I/Quality (10605): Skipped: false 2 cost 36.18399 refreshRate 16538307 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:31.678 I/Quality (10605): Skipped: false 2 cost 42.103977 refreshRate 16537121 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:31.731 I/Quality (10605): Skipped: false 2 cost 45.76817 refreshRate 16538334 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:31.756 I/Quality (10605): Skipped: false 1 cost 20.685707 refreshRate 16539911 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:32.642 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:32.813 V/WindowManager( 1898): Changing focus from Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} to null,diplayid=0
+12-11 18:29:32.849 D/OplusAppSwitchListener( 1898): Detect com.aistudio.aerolauncher.qvxkmt switch to background
+12-11 18:29:32.850 D/OplusEapManager( 1898): mTargetExitName :com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:32.850 D/VRR [OPlusFrontAppManager]( 1898): OnAppSwitchObserver: onAppExit , info.targetName = com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:32.850 D/VRR [OPlusExternalRefreshRateManager]( 1898): setFrontPackageName pkgName: null CurPkgName: com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:32.855 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:32.855 D/VRR [OPlusRefreshRateService]( 1898):  setFrameRateTargetControl [ 0.0 , com.aistudio.aerolauncher.qvxkmt , false , com.oplus.battery ]
+12-11 18:29:32.855 D/VRR [OPlusExternalRefreshRateManager]( 1898):  [FRTC] FrameRate : 0 com.aistudio.aerolauncher.qvxkmt false com.oplus.battery 0 1000
+12-11 18:29:32.855 D/VRR [OPlusSurfaceFlingerController]( 1898):  add frtc FrameRate : 0 com.aistudio.aerolauncher.qvxkmt false com.oplus.battery
+12-11 18:29:32.864 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:32.935 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:32.940 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:33.078 V/OplusZoomWindowManagerService( 1898): onAnimationFinished:  r = ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:29:33.097 V/WindowManager( 1898): Relayout Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: viewVisibility=8, oldvis=0, req=1080x2400
+12-11 18:29:33.111 D/CoreBackPreview( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@5f70e1d, mPriority=-1}
+12-11 18:29:33.115 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from HAS_DRAWN to NO_SURFACE; reason: destroySurface
+12-11 18:29:37.956 V/WindowManager( 1898): Relayout Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=0, oldvis=8, req=215x53
+12-11 18:29:37.956 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from NO_SURFACE to DRAW_PENDING; reason: resetDrawState
+12-11 18:29:38.004 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from DRAW_PENDING to COMMIT_DRAW_PENDING; reason: finishDrawingLocked
+12-11 18:29:38.006 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from COMMIT_DRAW_PENDING to READY_TO_SHOW; reason: commitFinishDrawingLocked
+12-11 18:29:38.006 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from READY_TO_SHOW to HAS_DRAWN; reason: performShowLocked
+12-11 18:29:42.197 I/ActivityTaskManager( 1898): START u0 {act=android.intent.action.MAIN cat=[android.intent.category.HOME] flg=0x10000000 cmp=com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity (has extras) mCallingUid=10190} from uid 10190
+12-11 18:29:42.201 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:42.202 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:42.202 D/ActivityTaskManager( 1898): onWindowFocusChanged Task{f692f22 #12450 type=home I=com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity U=0 rootTaskId=1 visible=true visibleRequested=false mode=fullscreen translucent=true sz=1} would transfer to compact
+12-11 18:29:42.208 D/ActivityTaskManager( 1898): getStartingWindowType: newTask=false, taskSwitch=true, processRunning=true, allowTaskSnapshot=false, activityCreated=true, snapshot=null, record:ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:29:42.211 D/OplusSecurePayManager( 1898): resume secure pay app : com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:42.212 D/OplusSecurePayManager( 1898): startSecurePayIntent,pkgName:com.aistudio.aerolauncher.qvxkmt UserHandle.CURRENT=UserHandle{-2}, mCurrentUserId=0
+12-11 18:29:42.221 D/TaskFragmentExtImpl( 1898): addColorModeOnResume resume=true pkg = com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:42.231 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:42.231 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:42.234 D/CoreBackPreview( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@ebe096, mPriority=0}
+12-11 18:29:42.235 D/OplusFullScreenDisplayManager( 1898): adjustWindowParamsLw com.aistudio.aerolauncher.qvxkmt, no change cutoutMode: 3
+12-11 18:29:42.235 V/WindowManager( 1898): Relayout Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: viewVisibility=0, oldvis=8, req=1080x2400
+12-11 18:29:42.235 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from NO_SURFACE to DRAW_PENDING; reason: resetDrawState
+12-11 18:29:42.248 V/WindowManager( 1898): Changing focus from null to Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity},diplayid=0
+12-11 18:29:42.255 D/OplusAppSwitchListener( 1898): Detect com.aistudio.aerolauncher.qvxkmt switch to foreground
+12-11 18:29:42.255 D/OplusEapManager( 1898): mTargetEnterName :com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:42.256 D/VRR [OPlusFrontAppManager]( 1898): OnAppSwitchObserver: onAppEnter , info.targetName = com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:42.256 D/VRR [OPlusFrontAppManager]( 1898): packageName: com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:42.260 D/VRR [OPlusRefreshRateService]( 1898): handleFrontAppChange pkgName: com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:42.260 D/VRR [OPlusExternalRefreshRateManager]( 1898): setFrontPackageName pkgName: com.aistudio.aerolauncher.qvxkmt CurPkgName: null
+12-11 18:29:42.275 D/OplusKeepAliveManager( 1898): TOP_APP is ProcessRecord{1bbc977 10605:com.aistudio.aerolauncher.qvxkmt/u0a491} uid is 10491
+12-11 18:29:42.294 D/OplusBatteryServiceFeature( 1898): setSmartCoolDown: coolDown = 7, normalCoolDown = 7, pkgName = com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:42.315 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:42.373 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from DRAW_PENDING to COMMIT_DRAW_PENDING; reason: finishDrawingLocked
+12-11 18:29:42.374 I/Quality (10605): Skipped: false 8 cost 132.58388 refreshRate 16287628 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:42.377 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from COMMIT_DRAW_PENDING to READY_TO_SHOW; reason: commitFinishDrawingLocked
+12-11 18:29:42.380 V/OplusZoomWindowManagerService( 1898): onAnimationFinished:  r = ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:29:42.380 I/OplusAppSwitchManagerService( 1898):  handleAppVisible , r = ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:29:42.381 I/OplusAppSwitchManagerService( 1898):  handleAppVisible , r = ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:29:42.381 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from READY_TO_SHOW to HAS_DRAWN; reason: performShowLocked
+12-11 18:29:42.388 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:42.389 V/WindowManager( 1898): Relayout Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=8, oldvis=0, req=215x53
+12-11 18:29:42.389 I/WindowManager( 1898): Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt} state from HAS_DRAWN to NO_SURFACE; reason: destroySurface
+12-11 18:29:42.394 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:42.400 D/InputMethodManagerService( 1898): isSecurity: attribute.packageName=com.aistudio.aerolauncher.qvxkmt mCurMethodId=com.wasimaster.wmkeyboard/.ime.WMKeyboardService
+12-11 18:29:43.043 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:43.044 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:43.086 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:29:44.110 I/Quality (10605): Skipped: true 2 cost 44.07518 refreshRate 16289367 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:44.141 I/Quality (10605): Skipped: false 1 cost 26.25242 refreshRate 16290749 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:44.194 I/Quality (10605): Skipped: false 2 cost 47.00067 refreshRate 16286563 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:44.224 I/Quality (10605): Skipped: true 1 cost 27.8614 refreshRate 16281597 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:44.251 I/Quality (10605): Skipped: false 1 cost 22.636051 refreshRate 16281597 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:44.282 I/Quality (10605): Skipped: false 1 cost 21.000801 refreshRate 16277532 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:44.332 I/Quality (10605): Skipped: false 2 cost 38.815186 refreshRate 16275871 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:44.380 I/Quality (10605): Skipped: false 2 cost 37.93673 refreshRate 16274000 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:44.429 I/Quality (10605): Skipped: false 1 cost 21.254059 refreshRate 16286734 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:44.475 I/Quality (10605): Skipped: false 2 cost 34.620663 refreshRate 16286040 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:44.522 I/Quality (10605): Skipped: false 1 cost 32.369995 refreshRate 16289674 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:44.593 I/Quality (10605): Skipped: true 1 cost 22.493044 refreshRate 16289127 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:45.236 I/Quality (10605): Skipped: true 1 cost 29.530916 refreshRate 16298208 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:45.322 I/Quality (10605): Skipped: false 1 cost 17.673836 refreshRate 16284953 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:47.454 I/Quality (10605): Skipped: true 1 cost 16.659416 refreshRate 16289356 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:47.536 I/Quality (10605): Skipped: false 3 cost 64.73367 refreshRate 16311993 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:47.644 I/Quality (10605): Skipped: true 1 cost 27.281645 refreshRate 16318040 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:47.700 I/Quality (10605): Skipped: false 3 cost 51.223408 refreshRate 16318040 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:47.753 I/Quality (10605): Skipped: false 2 cost 38.740726 refreshRate 16306731 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:47.783 I/Quality (10605): Skipped: false 1 cost 19.854788 refreshRate 16304649 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:47.829 I/Quality (10605): Skipped: false 2 cost 33.613426 refreshRate 16302285 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:47.877 I/Quality (10605): Skipped: false 1 cost 31.953558 refreshRate 16297945 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:47.901 I/Quality (10605): Skipped: false 1 cost 23.986357 refreshRate 16296885 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:47.927 I/Quality (10605): Skipped: false 1 cost 17.308195 refreshRate 16296311 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:47.980 I/Quality (10605): Skipped: true 1 cost 21.326876 refreshRate 16294205 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:50.637 I/Quality (10605): Skipped: true 1 cost 23.532694 refreshRate 16289157 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:50.672 I/Quality (10605): Skipped: true 1 cost 25.351688 refreshRate 16283834 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:50.707 I/Quality (10605): Skipped: false 1 cost 28.412373 refreshRate 16279338 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:50.768 I/Quality (10605): Skipped: false 1 cost 24.36788 refreshRate 16279763 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:50.797 I/Quality (10605): Skipped: true 1 cost 20.250992 refreshRate 16278895 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:50.827 I/Quality (10605): Skipped: false 1 cost 17.608324 refreshRate 16276185 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:50.876 I/Quality (10605): Skipped: false 2 cost 34.877827 refreshRate 16274267 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:50.928 I/Quality (10605): Skipped: false 2 cost 37.195797 refreshRate 16279727 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:50.999 I/Quality (10605): Skipped: false 2 cost 43.79647 refreshRate 16282897 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:51.046 I/Quality (10605): Skipped: false 2 cost 41.90251 refreshRate 16283816 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:51.074 I/Quality (10605): Skipped: false 1 cost 20.586996 refreshRate 16283464 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:51.145 I/Quality (10605): Skipped: false 2 cost 43.17509 refreshRate 16286391 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:51.195 I/Quality (10605): Skipped: true 2 cost 44.35712 refreshRate 16285343 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:53.925 I/Quality (10605): Skipped: true 1 cost 20.330816 refreshRate 16289920 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:54.021 I/Quality (10605): Skipped: false 1 cost 18.64894 refreshRate 16287852 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:56.952 I/Quality (10605): Skipped: true 1 cost 17.945114 refreshRate 16288521 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:57.034 I/Quality (10605): Skipped: false 4 cost 67.379135 refreshRate 16288219 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:57.116 I/Quality (10605): Skipped: false 1 cost 19.703615 refreshRate 16283706 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:57.146 I/Quality (10605): Skipped: true 1 cost 16.66828 refreshRate 16287250 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:57.201 I/Quality (10605): Skipped: false 2 cost 39.33192 refreshRate 16286371 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:57.251 I/Quality (10605): Skipped: false 2 cost 40.62585 refreshRate 16289133 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:57.401 I/Quality (10605): Skipped: false 2 cost 43.91549 refreshRate 16285916 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:29:57.426 I/Quality (10605): Skipped: false 1 cost 19.88922 refreshRate 16286060 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:01.680 I/Quality (10605): Skipped: true 1 cost 22.777151 refreshRate 16291277 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:01.716 I/Quality (10605): Skipped: true 1 cost 26.152752 refreshRate 16290143 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:01.745 I/Quality (10605): Skipped: false 1 cost 22.432468 refreshRate 16290143 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:01.798 I/Quality (10605): Skipped: false 2 cost 42.6323 refreshRate 16287083 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:01.828 I/Quality (10605): Skipped: true 1 cost 23.83662 refreshRate 16283622 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:01.857 I/Quality (10605): Skipped: false 1 cost 20.858936 refreshRate 16282285 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:01.890 I/Quality (10605): Skipped: false 1 cost 20.862043 refreshRate 16280830 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:01.942 I/Quality (10605): Skipped: false 2 cost 40.800797 refreshRate 16278528 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:01.991 I/Quality (10605): Skipped: false 2 cost 41.12104 refreshRate 16276786 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:02.016 I/Quality (10605): Skipped: false 1 cost 16.533123 refreshRate 16280235 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:02.089 I/Quality (10605): Skipped: false 2 cost 40.647133 refreshRate 16279743 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:02.136 I/Quality (10605): Skipped: false 2 cost 39.197052 refreshRate 16281716 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:02.232 I/Quality (10605): Skipped: true 2 cost 37.461678 refreshRate 16291926 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:02.493 I/Quality (10605): Skipped: false 1 cost 21.80728 refreshRate 16290209 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:02.538 I/Quality (10605): Skipped: false 2 cost 34.164593 refreshRate 16289349 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:03.871 I/Quality (10605): Skipped: false 5 cost 95.86574 refreshRate 16293825 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:03.923 I/Quality (10605): Skipped: false 1 cost 18.090292 refreshRate 16292430 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.005 I/Quality (10605): Skipped: false 3 cost 51.39594 refreshRate 16291017 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.095 I/Quality (10605): Skipped: false 3 cost 59.471905 refreshRate 16286733 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.127 I/Quality (10605): Skipped: false 1 cost 26.344212 refreshRate 16286134 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.158 I/Quality (10605): Skipped: false 1 cost 24.464859 refreshRate 16282772 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.191 I/Quality (10605): Skipped: true 1 cost 25.635376 refreshRate 16280664 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.226 I/Quality (10605): Skipped: true 1 cost 28.093248 refreshRate 16279796 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.254 I/Quality (10605): Skipped: false 1 cost 23.177027 refreshRate 16284314 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.283 I/Quality (10605): Skipped: true 1 cost 19.453936 refreshRate 16284314 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.332 I/Quality (10605): Skipped: false 2 cost 36.326733 refreshRate 16290266 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.383 I/Quality (10605): Skipped: false 2 cost 38.30238 refreshRate 16289746 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.417 I/Quality (10605): Skipped: false 1 cost 22.878033 refreshRate 16295305 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.464 I/Quality (10605): Skipped: false 2 cost 37.66073 refreshRate 16295305 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.517 I/Quality (10605): Skipped: false 2 cost 41.541252 refreshRate 16297422 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.587 I/Quality (10605): Skipped: false 1 cost 30.364641 refreshRate 16287205 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.644 I/Quality (10605): Skipped: false 1 cost 22.766924 refreshRate 16285413 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.674 I/Quality (10605): Skipped: true 1 cost 19.447851 refreshRate 16291376 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.732 I/Quality (10605): Skipped: false 2 cost 44.909863 refreshRate 16287897 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.782 I/Quality (10605): Skipped: false 2 cost 46.307198 refreshRate 16287471 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.815 I/Quality (10605): Skipped: false 1 cost 30.347208 refreshRate 16284779 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.844 I/Quality (10605): Skipped: false 1 cost 26.554996 refreshRate 16279660 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.903 I/Quality (10605): Skipped: true 3 cost 53.83814 refreshRate 16278344 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.936 I/Quality (10605): Skipped: false 1 cost 21.323383 refreshRate 16285620 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:04.964 I/Quality (10605): Skipped: true 1 cost 16.963934 refreshRate 16283715 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:05.016 I/Quality (10605): Skipped: false 2 cost 35.598934 refreshRate 16288631 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:05.096 I/Quality (10605): Skipped: false 3 cost 51.278057 refreshRate 16283966 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:05.146 I/Quality (10605): Skipped: false 2 cost 36.143837 refreshRate 16283090 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:05.219 I/Quality (10605): Skipped: false 1 cost 26.959003 refreshRate 16289761 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:05.268 I/Quality (10605): Skipped: false 2 cost 43.34756 refreshRate 16288234 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:05.293 I/Quality (10605): Skipped: false 1 cost 20.116508 refreshRate 16287816 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:05.341 I/Quality (10605): Skipped: true 1 cost 19.266975 refreshRate 16286609 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:05.395 I/Quality (10605): Skipped: true 2 cost 40.179688 refreshRate 16286551 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:05.764 I/Quality (10605): Skipped: true 1 cost 17.86322 refreshRate 16291090 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:05.817 V/WindowManager( 1898): Changing focus from Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} to null,diplayid=0
+12-11 18:30:05.861 I/Quality (10605): Skipped: true 4 cost 66.07703 refreshRate 16289274 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:05.892 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:05.911 D/OplusAppSwitchListener( 1898): Detect com.aistudio.aerolauncher.qvxkmt switch to background
+12-11 18:30:05.911 D/OplusEapManager( 1898): mTargetExitName :com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:05.911 D/VRR [OPlusFrontAppManager]( 1898): OnAppSwitchObserver: onAppExit , info.targetName = com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:05.912 D/VRR [OPlusExternalRefreshRateManager]( 1898): setFrontPackageName pkgName: null CurPkgName: com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:05.926 D/VRR [OPlusRefreshRateService]( 1898):  setFrameRateTargetControl [ 0.0 , com.aistudio.aerolauncher.qvxkmt , false , com.oplus.battery ]
+12-11 18:30:05.926 D/VRR [OPlusExternalRefreshRateManager]( 1898):  [FRTC] FrameRate : 0 com.aistudio.aerolauncher.qvxkmt false com.oplus.battery 0 1000
+12-11 18:30:05.926 D/VRR [OPlusSurfaceFlingerController]( 1898):  add frtc FrameRate : 0 com.aistudio.aerolauncher.qvxkmt false com.oplus.battery
+12-11 18:30:05.928 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:05.937 V/ZoomWindowDecorView(10605): removeZoomView
+12-11 18:30:05.944 I/OplusZoomWindowManagerService( 1898): removeTapExcluedWindow win = Window{6db18b3 u0 com.aistudio.aerolauncher.qvxkmt}
+12-11 18:30:05.980 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:06.003 V/OplusZoomWindowManagerService( 1898): onAnimationFinished:  r = ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:30:06.035 V/WindowManager( 1898): Relayout Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: viewVisibility=8, oldvis=0, req=1080x2400
+12-11 18:30:06.545 D/OplusFullScreenDisplayManager( 1898): adjustWindowParamsLw com.aistudio.aerolauncher.qvxkmt, no change cutoutMode: 0
+12-11 18:30:06.546 I/OplusZoomWindowManagerService( 1898): addTapExcluedWindow win = Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt}
+12-11 18:30:06.547 I/WindowManager( 1898): addWindow: New client android.os.BinderProxy@7626781 : window=Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt}
+12-11 18:30:06.572 D/OplusFullScreenDisplayManager( 1898): adjustWindowParamsLw com.aistudio.aerolauncher.qvxkmt, no change cutoutMode: 0
+12-11 18:30:06.572 V/WindowManager( 1898): Relayout Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=0, oldvis=0, req=215x53
+12-11 18:30:06.572 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from NO_SURFACE to DRAW_PENDING; reason: resetDrawState
+12-11 18:30:06.592 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from DRAW_PENDING to COMMIT_DRAW_PENDING; reason: finishDrawingLocked
+12-11 18:30:06.598 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from COMMIT_DRAW_PENDING to READY_TO_SHOW; reason: commitFinishDrawingLocked
+12-11 18:30:06.598 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from READY_TO_SHOW to HAS_DRAWN; reason: performShowLocked
+12-11 18:30:07.295 D/CoreBackPreview( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@3245718, mPriority=-1}
+12-11 18:30:07.302 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from HAS_DRAWN to NO_SURFACE; reason: destroySurface
+12-11 18:30:10.590 D/TrimMemoryHandler( 1898): Unable do gfx trim on fg process: ProcessRecord{1bbc977 10605:com.aistudio.aerolauncher.qvxkmt/u0a491}, state=5
+12-11 18:30:15.559 V/WindowManager( 1898): Relayout Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=8, oldvis=0, req=215x53
+12-11 18:30:15.560 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from HAS_DRAWN to NO_SURFACE; reason: destroySurface
+12-11 18:30:16.938 V/WindowManager( 1898): Relayout Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=0, oldvis=8, req=215x53
+12-11 18:30:16.938 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from NO_SURFACE to DRAW_PENDING; reason: resetDrawState
+12-11 18:30:16.964 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from DRAW_PENDING to COMMIT_DRAW_PENDING; reason: finishDrawingLocked
+12-11 18:30:16.966 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from COMMIT_DRAW_PENDING to READY_TO_SHOW; reason: commitFinishDrawingLocked
+12-11 18:30:16.966 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from READY_TO_SHOW to HAS_DRAWN; reason: performShowLocked
+12-11 18:30:17.590 V/WindowManager( 1898): Relayout Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=8, oldvis=0, req=215x53
+12-11 18:30:17.590 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from HAS_DRAWN to NO_SURFACE; reason: destroySurface
+12-11 18:30:22.526 I/ActivityTaskManager( 1898): START u0 {act=android.intent.action.MAIN cat=[android.intent.category.HOME] flg=0x10000000 cmp=com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity (has extras) mCallingUid=10190} from uid 10190
+12-11 18:30:22.538 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:22.538 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:22.539 D/ActivityTaskManager( 1898): onWindowFocusChanged Task{f692f22 #12450 type=home I=com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity U=0 rootTaskId=1 visible=true visibleRequested=false mode=fullscreen translucent=true sz=1} would transfer to compact
+12-11 18:30:22.541 D/ActivityTaskManager( 1898): getStartingWindowType: newTask=false, taskSwitch=true, processRunning=true, allowTaskSnapshot=false, activityCreated=true, snapshot=null, record:ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:30:22.545 D/OplusSecurePayManager( 1898): resume secure pay app : com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:22.546 D/OplusSecurePayManager( 1898): startSecurePayIntent,pkgName:com.aistudio.aerolauncher.qvxkmt UserHandle.CURRENT=UserHandle{-2}, mCurrentUserId=0
+12-11 18:30:22.549 D/TaskFragmentExtImpl( 1898): addColorModeOnResume resume=true pkg = com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:22.554 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:22.555 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:22.558 D/OplusAppSwitchListener( 1898): Detect com.aistudio.aerolauncher.qvxkmt switch to foreground
+12-11 18:30:22.559 D/OplusEapManager( 1898): mTargetEnterName :com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:22.559 D/VRR [OPlusFrontAppManager]( 1898): OnAppSwitchObserver: onAppEnter , info.targetName = com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:22.559 D/VRR [OPlusFrontAppManager]( 1898): packageName: com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:22.560 D/VRR [OPlusRefreshRateService]( 1898): handleFrontAppChange pkgName: com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:22.560 D/VRR [OPlusExternalRefreshRateManager]( 1898): setFrontPackageName pkgName: com.aistudio.aerolauncher.qvxkmt CurPkgName: null
+12-11 18:30:22.586 D/OplusBatteryServiceFeature( 1898): setSmartCoolDown: coolDown = 7, normalCoolDown = 7, pkgName = com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:22.589 D/OplusKeepAliveManager( 1898): TOP_APP is ProcessRecord{1bbc977 10605:com.aistudio.aerolauncher.qvxkmt/u0a491} uid is 10491
+12-11 18:30:22.589 D/CoreBackPreview( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@6797fd3, mPriority=0}
+12-11 18:30:22.589 D/OplusFullScreenDisplayManager( 1898): adjustWindowParamsLw com.aistudio.aerolauncher.qvxkmt, no change cutoutMode: 3
+12-11 18:30:22.589 V/WindowManager( 1898): Relayout Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: viewVisibility=0, oldvis=8, req=1080x2400
+12-11 18:30:22.589 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from NO_SURFACE to DRAW_PENDING; reason: resetDrawState
+12-11 18:30:22.614 V/WindowManager( 1898): Changing focus from null to Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity},diplayid=0
+12-11 18:30:22.650 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:22.674 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from DRAW_PENDING to COMMIT_DRAW_PENDING; reason: finishDrawingLocked
+12-11 18:30:22.674 I/Quality (10605): Skipped: true 5 cost 86.390015 refreshRate 16283470 bit true processName com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:22.678 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from COMMIT_DRAW_PENDING to READY_TO_SHOW; reason: commitFinishDrawingLocked
+12-11 18:30:22.681 V/OplusZoomWindowManagerService( 1898): onAnimationFinished:  r = ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:30:22.682 I/OplusAppSwitchManagerService( 1898):  handleAppVisible , r = ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:30:22.682 I/OplusAppSwitchManagerService( 1898):  handleAppVisible , r = ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:30:22.682 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from READY_TO_SHOW to HAS_DRAWN; reason: performShowLocked
+12-11 18:30:22.686 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:22.689 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:22.694 D/InputMethodManagerService( 1898): isSecurity: attribute.packageName=com.aistudio.aerolauncher.qvxkmt mCurMethodId=com.wasimaster.wmkeyboard/.ime.WMKeyboardService
+12-11 18:30:23.004 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:23.014 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:23.053 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:23.242 I/ActivityTaskManager( 1898): START u0 {act=android.intent.action.MAIN cat=[android.intent.category.HOME] flg=0x10000000 cmp=com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity mCallingUid=10190} from uid 10190
+12-11 18:30:23.244 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:23.249 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:23.249 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:23.257 D/OplusFullScreenDisplayManager( 1898): adjustWindowParamsLw com.aistudio.aerolauncher.qvxkmt, no change cutoutMode: 3
+12-11 18:30:23.257 V/WindowManager( 1898): Relayout Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: viewVisibility=0, oldvis=0, req=1080x2400
+12-11 18:30:23.763 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:24.007 V/WindowManager( 1898): Changing focus from Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} to null,diplayid=0
+12-11 18:30:24.031 D/OplusAppSwitchListener( 1898): Detect com.aistudio.aerolauncher.qvxkmt switch to background
+12-11 18:30:24.031 D/OplusEapManager( 1898): mTargetExitName :com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:24.032 D/VRR [OPlusFrontAppManager]( 1898): OnAppSwitchObserver: onAppExit , info.targetName = com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:24.032 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:24.033 D/VRR [OPlusExternalRefreshRateManager]( 1898): setFrontPackageName pkgName: null CurPkgName: com.aistudio.aerolauncher.qvxkmt
+12-11 18:30:24.036 D/VRR [OPlusRefreshRateService]( 1898):  setFrameRateTargetControl [ 0.0 , com.aistudio.aerolauncher.qvxkmt , false , com.oplus.battery ]
+12-11 18:30:24.036 D/VRR [OPlusExternalRefreshRateManager]( 1898):  [FRTC] FrameRate : 0 com.aistudio.aerolauncher.qvxkmt false com.oplus.battery 0 1000
+12-11 18:30:24.040 D/VRR [OPlusSurfaceFlingerController]( 1898):  add frtc FrameRate : 0 com.aistudio.aerolauncher.qvxkmt false com.oplus.battery
+12-11 18:30:24.053 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:24.108 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:24.118 D/OplusSplitScreenManagerService( 1898): com.aistudio.aerolauncher.qvxkmt supportsSplitScreen by forceResizable activity return:false
+12-11 18:30:24.285 V/OplusZoomWindowManagerService( 1898): onAnimationFinished:  r = ActivityRecord{b56b228 u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} t12450}
+12-11 18:30:24.305 V/WindowManager( 1898): Relayout Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: viewVisibility=8, oldvis=0, req=1080x2400
+12-11 18:30:24.318 D/CoreBackPreview( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@a465a71, mPriority=-1}
+12-11 18:30:24.333 I/WindowManager( 1898): Window{d9736fc u0 com.aistudio.aerolauncher.qvxkmt/com.example.MainActivity} state from HAS_DRAWN to NO_SURFACE; reason: destroySurface
+--------- beginning of main
+12-11 18:30:26.817 D/MY_BUG  (10605): [A11Y_FLOAT] Foreground -> APP (com.alphainventor.filemanager class=com.alphainventor.filemanager.activity.MainActivity)
+12-11 18:30:26.826 V/WindowManager( 1898): Relayout Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=0, oldvis=8, req=215x53
+12-11 18:30:26.827 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from NO_SURFACE to DRAW_PENDING; reason: resetDrawState
+12-11 18:30:26.842 D/BufferQueueConsumer(10605): [](id:296d0000005d,api:0,p:-1,c:10605) connect: controlledByApp=false
+12-11 18:30:26.843 E/IPCThreadState(10605): attemptIncStrongHandle(335): Not supported
+12-11 18:30:26.845 D/VRI[]   (10605): registerCallbacksForSync syncBuffer=false
+12-11 18:30:26.852 D/BLASTBufferQueue(10605): [VRI[][]#93](f:0,a:1) acquireNextBufferLocked size=215x53 mFrameNumber=1 applyTransaction=true mTimestamp=206244019025138(auto) mPendingTransactions.size=0 graphicBufferId=45548128174453 transform=0
+12-11 18:30:26.852 D/VRI[]   (10605): Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+12-11 18:30:26.853 D/VRI[]   (10605): draw finished.
+12-11 18:30:26.853 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from DRAW_PENDING to COMMIT_DRAW_PENDING; reason: finishDrawingLocked
+12-11 18:30:26.857 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from COMMIT_DRAW_PENDING to READY_TO_SHOW; reason: commitFinishDrawingLocked
+12-11 18:30:26.858 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from READY_TO_SHOW to HAS_DRAWN; reason: performShowLocked
+12-11 18:30:26.860 D/OplusLayer( 1146): (124087,#124087,com.aistudio.aerolauncher.qvxkmt) setBuffer
+12-11 18:30:27.170 D/TrimMemoryHandler( 1898): Unable do gfx trim on fg process: ProcessRecord{1bbc977 10605:com.aistudio.aerolauncher.qvxkmt/u0a491}, state=5
+12-11 18:30:27.231 D/InterruptionStateProvider( 2466): No heads up: unimportant notification: 0|android|0|com.android.server.wm.AlertWindowNotification - com.aistudio.aerolauncher.qvxkmt|1000
+12-11 18:30:27.433 D/MY_BUG  (10605): [A11Y_FLOAT] Foreground -> HOME/RECENTS (com.android.launcher) from com.alphainventor.filemanager
+12-11 18:30:27.442 D/OpenGLRenderer(10605): RenderProxy::destroy: this=0xb40000745e08ae00, mContext=0xb400007515ae16c0
+12-11 18:30:27.442 D/OpenGLRenderer(10605): SkiaOpenGLPipeline::setSurface: this=0xb400007483959200, surface=NULL
+12-11 18:30:27.443 V/WindowManager( 1898): Relayout Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=8, oldvis=0, req=215x53
+12-11 18:30:27.443 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from HAS_DRAWN to NO_SURFACE; reason: destroySurface
+12-11 18:30:27.450 D/BLASTBufferQueue(10605): [VRI[][]#93](f:0,a:1) destructor()
+12-11 18:30:27.450 D/BufferQueueConsumer(10605): [VRI[][]#93(BLAST Consumer)93](id:296d0000005d,api:0,p:-1,c:10605) disconnect
+12-11 18:30:39.407 D/MY_BUG  (10605): [A11Y_FLOAT] Foreground -> APP (app.remote.adb class=app.remote.adb.views.MainActivity)
+12-11 18:30:39.416 V/WindowManager( 1898): Relayout Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt}: viewVisibility=0, oldvis=8, req=215x53
+12-11 18:30:39.416 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from NO_SURFACE to DRAW_PENDING; reason: resetDrawState
+12-11 18:30:39.424 D/BufferQueueConsumer(10605): [](id:296d0000005e,api:0,p:-1,c:10605) connect: controlledByApp=false
+12-11 18:30:39.424 E/IPCThreadState(10605): attemptIncStrongHandle(52): Not supported
+12-11 18:30:39.425 D/VRI[]   (10605): registerCallbacksForSync syncBuffer=false
+12-11 18:30:39.431 D/BLASTBufferQueue(10605): [VRI[][]#94](f:0,a:1) acquireNextBufferLocked size=215x53 mFrameNumber=1 applyTransaction=true mTimestamp=206256599358985(auto) mPendingTransactions.size=0 graphicBufferId=45548128174458 transform=0
+12-11 18:30:39.432 D/VRI[]   (10605): Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+12-11 18:30:39.432 D/VRI[]   (10605): draw finished.
+12-11 18:30:39.433 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from DRAW_PENDING to COMMIT_DRAW_PENDING; reason: finishDrawingLocked
+12-11 18:30:39.435 D/OplusLayer( 1146): (124109,#124109,com.aistudio.aerolauncher.qvxkmt) setBuffer
+12-11 18:30:39.436 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from COMMIT_DRAW_PENDING to READY_TO_SHOW; reason: commitFinishDrawingLocked
+12-11 18:30:39.436 I/WindowManager( 1898): Window{f359026 u0 com.aistudio.aerolauncher.qvxkmt} state from READY_TO_SHOW to HAS_DRAWN; reason: performShowLocked
+12-11 18:30:39.825 D/InterruptionStateProvider( 2466): No heads up: unimportant notification: 0|android|0|com.android.server.wm.AlertWindowNotification - com.aistudio.aerolauncher.qvxkmt|1000

@@ -127,9 +127,12 @@ import kotlin.math.abs
 import kotlin.math.absoluteValue
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class AppMenuTarget(
     val packageName: String,
@@ -339,15 +342,18 @@ fun HomeScreen(
             }
     }
 
-    // Lawnchair-style smooth Wallpaper Parallax tied to HorizontalPager via snapshotFlow
-    // (runs completely outside composition -> ZERO HomeScreen recompositions!)
+    // Lawnchair-style smooth Wallpaper Parallax tied to HorizontalPager via snapshotFlow.
+    // Conflated + dispatched to Dispatchers.IO so WallpaperManager Binder IPC NEVER blocks Main thread swipe frames!
     LaunchedEffect(pagerState, pageCount, wallpaperManager, view) {
         val wm = wallpaperManager ?: return@LaunchedEffect
         val maxIdx = (pageCount - 1).coerceAtLeast(1)
         val xStep = if (pageCount > 1) 1f / maxIdx else 0f
-        runCatching { wm.setWallpaperOffsetSteps(xStep, 1f) }
+        withContext(Dispatchers.IO) {
+            runCatching { wm.setWallpaperOffsetSteps(xStep, 1f) }
+        }
         var lastAppliedX = -1f
         snapshotFlow { pagerState.currentPage + pagerState.currentPageOffsetFraction }
+            .conflate()
             .collect { rawPagePos ->
                 val token = view.windowToken ?: return@collect
                 val xOffset = if (pageCount <= 1) {
@@ -355,9 +361,11 @@ fun HomeScreen(
                 } else {
                     (rawPagePos / maxIdx).coerceIn(0f, 1f)
                 }
-                if (abs(xOffset - lastAppliedX) > 0.0005f) {
+                if (abs(xOffset - lastAppliedX) > 0.002f) {
                     lastAppliedX = xOffset
-                    runCatching { wm.setWallpaperOffsets(token, xOffset, 0.5f) }
+                    withContext(Dispatchers.IO) {
+                        runCatching { wm.setWallpaperOffsets(token, xOffset, 0.5f) }
+                    }
                 }
             }
     }
@@ -895,6 +903,7 @@ fun HomeScreen(
     val latestFinishDrag by rememberUpdatedState(::finishDragSession)
 
     val itemsByPage = remember(state.items) { state.items.groupBy { it.page } }
+    val latestItemsByPage by rememberUpdatedState(itemsByPage)
     val gridPadHPx = remember(density) { with(density) { 10.dp.toPx() } }
     val gridPadVPx = remember(density) { with(density) { 4.dp.toPx() } }
 
@@ -981,16 +990,18 @@ fun HomeScreen(
         }
 
         // Android 11+ Hardware Wallpaper Zoom-Out synced to overlays, Overview Mode, & 1:1 swipe
-        // Pure compositor matrix transform — 0 KB RAM, 120Hz smooth.
+        // Conflated + IO-dispatched so Binder IPC never stalls UI animation frames.
         LaunchedEffect(wallpaperManager, view) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wallpaperManager != null) {
                 snapshotFlow {
                     val depth = maxOf(desktopDepthAnim.value, liveSwipeUpProgress, overviewScaleAnim.value)
                     (depth * 0.65f).coerceIn(0f, 1f)
-                }.distinctUntilChanged().collect { zoom ->
+                }.distinctUntilChanged().conflate().collect { zoom ->
                     val token = view.windowToken
                     if (token != null) {
-                        applyWallpaperZoomOut(wallpaperManager, token, zoom)
+                        withContext(Dispatchers.IO) {
+                            applyWallpaperZoomOut(wallpaperManager, token, zoom)
+                        }
                     }
                 }
             }
@@ -1023,7 +1034,6 @@ fun HomeScreen(
                             val s = 1f - 0.055f * d
                             scaleX = s
                             scaleY = s
-                            alpha = 1f - 0.14f * d
                         }
                     }
                     // Stable IgnoringVisibility insets prevent vertical layout jumps when
@@ -1071,7 +1081,7 @@ fun HomeScreen(
                                     .coerceIn(0, GRID_COLUMNS - 1)
                                 val row = (((startPos.y - gridPadVPx) / h) * GRID_ROWS).toInt()
                                     .coerceIn(0, GRID_ROWS - 1)
-                                val currentPageItems = latestState.items.filter { it.page == pagerState.currentPage }
+                                val currentPageItems = latestItemsByPage[pagerState.currentPage].orEmpty()
                                 val touchedWidget = currentPageItems.any { item ->
                                     item is DesktopItem.WidgetItem &&
                                         col >= item.col && col < item.col + item.colSpan &&
@@ -1132,8 +1142,8 @@ fun HomeScreen(
                                         lastDy = dy
                                         val absDx = abs(dx)
                                         val absDy = abs(dy)
-                                        // Yield to HorizontalPager if gesture is horizontal before vertical lock
-                                        if (!trackingSwipeUp && absDx > viewConfiguration.touchSlop * 1.4f && absDx >= absDy) break
+                                        // Yield immediately to HorizontalPager as soon as horizontal motion wins
+                                        if (!trackingSwipeUp && absDx > viewConfiguration.touchSlop * 0.8f && absDx > absDy) break
                                         if (dy < -viewConfiguration.touchSlop && (trackingSwipeUp || absDy > absDx * 1.35f)) {
                                             trackingSwipeUp = true
                                             isLiveSwipingUp = true
@@ -1163,10 +1173,10 @@ fun HomeScreen(
 
                     val pagerFlingBehavior = PagerDefaults.flingBehavior(
                         state = pagerState,
-                        snapPositionalThreshold = 0.35f,
+                        snapPositionalThreshold = 0.28f,
                         snapAnimationSpec = spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = 480f
+                            stiffness = 620f
                         )
                     )
 
@@ -1177,14 +1187,14 @@ fun HomeScreen(
                         userScrollEnabled = !dragState.isPressHeld &&
                             dragState.activeSource == null &&
                             activeResizeWidgetId == null,
-                        beyondViewportPageCount = 1,
+                        // Keep up to 3 offscreen pages warm in composition so crossing page boundaries
+                        // NEVER triggers 120-177ms cold composition spikes mid-swipe!
+                        beyondViewportPageCount = (pageCount - 1).coerceIn(1, 3),
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("home_horizontal_pager")
                     ) { pageIndex ->
                         val pageItems = itemsByPage[pageIndex].orEmpty()
-                        // NEVER read pagerState.currentPage in composition! Reading it ONLY inside
-                        // graphicsLayer below keeps RenderThread at 120Hz with ZERO recompositions!
                         val pageHoverTarget = when (val ht = dragState.hoverTarget) {
                             is DragHoverTarget.GridCell -> if (ht.page == pageIndex) ht else null
                             is DragHoverTarget.AddToExistingFolder -> if (ht.page == pageIndex) ht else null
@@ -1195,24 +1205,9 @@ fun HomeScreen(
                             is DragHoverTarget.GridCell -> if (ht.page == pageIndex) ht else null
                             else -> null
                         }
-                        // Isolate each desktop page in its own hardware RenderNode with whisper-subtle
-                        // Pixel/One UI page depth micro-motion (pure GPU RenderThread, zero recompositions).
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    val pageOffset = ((pagerState.currentPage - pageIndex) +
-                                        pagerState.currentPageOffsetFraction)
-                                        .absoluteValue
-                                        .coerceIn(0f, 1f)
-                                    if (pageOffset > 0.001f) {
-                                        val s = 1f - 0.032f * pageOffset
-                                        scaleX = s
-                                        scaleY = s
-                                        alpha = 1f - 0.09f * pageOffset
-                                    }
-                                }
-                        ) {
+                        // Pure hardware-translated page container: NO per-frame alpha < 1f offscreen
+                        // FBO saveLayer allocations, keeping page swipes locked at 60/120fps!
+                        Box(modifier = Modifier.fillMaxSize()) {
                             DesktopPageGrid(
                                 pageIndex = pageIndex,
                                 cellWidth = cellWidth,

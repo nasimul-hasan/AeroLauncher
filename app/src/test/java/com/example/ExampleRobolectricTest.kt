@@ -301,6 +301,64 @@ class ExampleRobolectricTest {
         assertEquals(0.82f, maskSpec.scaleFactor, 0.001f)
         assertTrue(maskSpec.hasMasking)
     }
+
+    @Test
+    fun `pinning system shortcut preserves existing 5-slot dock and home items without duplicates`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storage = com.example.data.LauncherStorage(context)
+        val dock = listOf("com.phone", "com.messages", "com.chrome", "com.camera", "com.whatsapp")
+        val initialItems = listOf(
+            DesktopItem.AppShortcut("app_1", "com.notes", page = 0, col = 0, row = 2),
+            DesktopItem.FolderItem(
+                id = "folder_1",
+                name = "Social",
+                appPackages = listOf("com.telegram", "com.instagram"),
+                isLarge = true,
+                page = 0,
+                col = 1,
+                row = 2
+            )
+        )
+        storage.saveLayout(
+            com.example.data.PersistedLayout(
+                items = initialItems,
+                dockPackages = dock,
+                pageCount = 1
+            )
+        )
+
+        val afterFirstPin = PinShortcutBridge.persistPinnedShortcutSafely(
+            storage = storage,
+            packageName = "com.android.chrome",
+            shortcutId = "web_1",
+            label = "GitHub"
+        )
+        assertEquals(dock, afterFirstPin.dockPackages)
+        assertEquals(3, afterFirstPin.items.size)
+        val pinned = afterFirstPin.items.filterIsInstance<DesktopItem.PinnedShortcut>()
+        assertEquals(1, pinned.size)
+        assertEquals("GitHub", pinned.first().label)
+
+        // Pinning the same shortcut again deduplicates cleanly while preserving Dock & items
+        val afterRepeatPin = PinShortcutBridge.persistPinnedShortcutSafely(
+            storage = storage,
+            packageName = "com.android.chrome",
+            shortcutId = "web_1",
+            label = "GitHub Home"
+        )
+        assertEquals(dock, afterRepeatPin.dockPackages)
+        assertEquals(3, afterRepeatPin.items.size)
+        assertEquals(
+            "GitHub",
+            afterRepeatPin.items.filterIsInstance<DesktopItem.PinnedShortcut>().first().label
+        )
+
+        // Reloading from disk confirms Dock and all desktop items survived intact
+        val reloaded = storage.loadLayout()
+        assertNotNull(reloaded)
+        assertEquals(dock, reloaded!!.dockPackages)
+        assertEquals(3, reloaded.items.size)
+    }
 }
 
 

@@ -105,14 +105,14 @@ val LocalWallpaperIsLight = compositionLocalOf { false }
 
 private val WALLPAPER_SHADOW_DARK_BG = Shadow(
     color = Color(0xCC000000),
-    offset = Offset(0f, 1.8f),
-    blurRadius = 3.8f
+    offset = Offset(0f, 1.2f),
+    blurRadius = 2.0f
 )
 
 private val WALLPAPER_SHADOW_LIGHT_BG = Shadow(
     color = Color(0xAAFFFFFF),
-    offset = Offset(0f, 1.2f),
-    blurRadius = 3.2f
+    offset = Offset(0f, 1.0f),
+    blurRadius = 1.8f
 )
 
 private val LIGHT_WALLPAPER_INK = Color(0xFF14161A)
@@ -249,19 +249,19 @@ fun AppIconImage(
     modifier: Modifier = Modifier
 ) {
     val bitmap = bitmapOverride ?: remember(packageName, iconCacheVersion) { iconProvider(packageName) }
-    val shape: Shape = iconShape.toComposeShape()
     if (bitmap != null) {
+        // Bitmaps returned by AppRepository are already pre-masked off-thread to active IconShape,
+        // so omitting Modifier.clip(shape) avoids 30 redundant Skia clip-path passes per page!
         val isOriginal = iconShape == IconShape.SYSTEM_DEFAULT
         Image(
             bitmap = bitmap,
             contentDescription = label,
             contentScale = if (isOriginal) ContentScale.Fit else ContentScale.Crop,
             filterQuality = FilterQuality.Low,
-            modifier = modifier
-                .size(size)
-                .then(if (isOriginal) Modifier else Modifier.clip(shape))
+            modifier = modifier.size(size)
         )
     } else {
+        val shape: Shape = iconShape.toComposeShape()
         Box(
             contentAlignment = Alignment.Center,
             modifier = modifier

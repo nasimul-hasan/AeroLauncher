@@ -65,11 +65,11 @@ class AppRepository(private val context: Context) {
     @Volatile
     private var activeIconPack: ParsedIconPack? = null
 
-    // Crisp flagship icon resolution (128-136px on xxhdpi/xxxhdpi displays) while net RAM stays LOWER
-    // thanks to the bounded drawer LruCache and pinned-only desktop retention.
+    // Balanced sharp icon resolution (84-112px on xxhdpi/xxxhdpi displays) for crisp 54dp icons
+    // with ~32% lower texture upload bandwidth on Home return and lower icon RAM footprint.
     private val optimalIconPx: Int by lazy {
         val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-        (48f * density).toInt().coerceIn(84, 136)
+        (44f * density).toInt().coerceIn(84, 112)
     }
 
     fun cachedIconCount(): Int = pinnedIconCache.size + drawerIconCache.size()

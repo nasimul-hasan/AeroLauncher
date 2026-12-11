@@ -25,8 +25,10 @@ import com.example.data.SystemPermissionStatus
 import com.example.data.T9AppIndex
 import com.example.service.AeroNotificationListenerService
 import com.example.service.FreeformLauncher
+import com.example.PinShortcutBridge
 import com.example.util.MyBugLog
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -80,10 +82,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var rawInstalledApps: List<AppEntry> = emptyList()
     private val launchCounts = ConcurrentHashMap<String, Int>()
     private val persistMutex = Mutex()
+    private val initialLoadReady = CompletableDeferred<Unit>()
+    private val pinShortcutHandler: (ShortcutInfo) -> Unit = { info -> pinSystemShortcutInfo(info) }
 
     init {
+        PinShortcutBridge.onLiveShortcutPinned = pinShortcutHandler
         observeNotificationBadges()
         refreshAll()
+    }
+
+    override fun onCleared() {
+        if (PinShortcutBridge.onLiveShortcutPinned === pinShortcutHandler) {
+            PinShortcutBridge.onLiveShortcutPinned = null
+        }
+        super.onCleared()
     }
 
     private fun observeNotificationBadges() {
@@ -194,6 +206,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     permissionStatus = perms
                 )
             }
+            initialLoadReady.complete(Unit)
 
             scheduleBackgroundIconWarmup(layout, priorityPackages, settings.hiddenApps)
         }
@@ -469,6 +482,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val shortcutId = info.id
         val label = (info.shortLabel ?: info.longLabel ?: pkg).toString().trim().ifBlank { "Shortcut" }
         viewModelScope.launch(Dispatchers.IO) {
+            // CRITICAL: Always wait until initial disk layout & Dock have loaded before mutating
+            initialLoadReady.await()
             repository.cacheShortcutIconFromInfo(info)
             val state = _uiState.value
             val updated = GridPacker.placePinnedShortcutAtPage(
@@ -1172,6 +1187,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         dockPackages: List<String>,
         toast: String?
     ) {
+        if (_uiState.value.isLoading) {
+            MyBugLog.w("VM") { "Blocked persistAndEmit while initial layout is still loading" }
+            return
+        }
         // Auto-dissolve empty folders cleanly (matches Pixel / One UI / Realme UI)
         val cleanedItems = items.filterNot { it is DesktopItem.FolderItem && it.appPackages.isEmpty() }
         val pageCount = GridPacker.computePageCount(cleanedItems)

@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var widgetController: WidgetController
     private var lastShowStatusBar: Boolean? = null
     private var lastShowNavigationBar: Boolean? = null
+    private var lastUseDarkBarIcons: Boolean? = null
 
     // MY_BUG_MARKER: Track Home return latency from onStart -> first drawn frame
     private var lastStartElapsedMs: Long = 0L
@@ -167,6 +168,8 @@ class MainActivity : ComponentActivity() {
                 // (reverts to crisp light icons whenever a dark overlay such as Drawer/Search opens).
                 LaunchedEffect(isLightWallpaper, anyDarkOverlayOpen) {
                     val useDarkBarIcons = isLightWallpaper && !anyDarkOverlayOpen
+                    if (lastUseDarkBarIcons == useDarkBarIcons) return@LaunchedEffect
+                    lastUseDarkBarIcons = useDarkBarIcons
                     val controller = WindowCompat.getInsetsController(window, window.decorView)
                     controller.isAppearanceLightStatusBars = useDarkBarIcons
                     controller.isAppearanceLightNavigationBars = useDarkBarIcons
@@ -242,13 +245,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        handlePinShortcutIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (handlePinShortcutIntent(intent)) return
         val alreadyOnHome = isActivityResumed && !wasStopped
         MyBugLog.d("LIFECYCLE") {
             "MainActivity.onNewIntent action=${intent.action} isHome=${intent.hasCategory(Intent.CATEGORY_HOME)} alreadyOnHome=$alreadyOnHome"
@@ -261,28 +262,6 @@ class MainActivity : ComponentActivity() {
                 homeButtonTick.intValue += 1
             }
         }
-    }
-
-    /**
-     * Accepts Android `ACTION_CONFIRM_PIN_SHORTCUT` requests from Chrome, Brave, Firefox,
-     * Gmail, WhatsApp, and PWAs ("Add to Home screen") and places the shortcut on Home Grid.
-     */
-    private fun handlePinShortcutIntent(intent: Intent?): Boolean {
-        if (intent == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
-        if (intent.action != LauncherApps.ACTION_CONFIRM_PIN_SHORTCUT) return false
-        val service = launcherAppsService
-            ?: (getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps)
-            ?: return false
-        val request = runCatching { service.getPinItemRequest(intent) }.getOrNull() ?: return false
-        if (request.requestType == LauncherApps.PinItemRequest.REQUEST_TYPE_SHORTCUT) {
-            val info = request.shortcutInfo ?: return false
-            if (runCatching { request.accept() }.getOrDefault(false)) {
-                MyBugLog.d("SHORTCUT") { "Accepted pinned shortcut pkg=${info.`package`} id=${info.id}" }
-                viewModel.pinSystemShortcutInfo(info)
-                return true
-            }
-        }
-        return false
     }
 
     @Deprecated("Deprecated in Java")
@@ -408,8 +387,12 @@ class MainActivity : ComponentActivity() {
 
     private fun applySystemBarVisibilityIfChanged(showStatusBar: Boolean, showNavigationBar: Boolean) {
         if (lastShowStatusBar == showStatusBar && lastShowNavigationBar == showNavigationBar) return
+        val isInitialDefault = lastShowStatusBar == null && showStatusBar && showNavigationBar
         lastShowStatusBar = showStatusBar
         lastShowNavigationBar = showNavigationBar
+        // Avoid poking ColorOS WindowInsetsController / systemBarsBehavior on startup when
+        // both system bars are already visible by default.
+        if (isInitialDefault) return
 
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =

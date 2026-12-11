@@ -59,6 +59,8 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
     private var cachedImePackages: Set<String> = emptySet()
     private var lastCacheRefreshMs: Long = 0L
     private var handleView: View? = null
+    private var handleLayoutParams: WindowManager.LayoutParams? = null
+    private var isHandleInteractive: Boolean = false
     private var releasePillView: View? = null
     private var releasePillCard: LinearLayout? = null
     private var previewDotView: View? = null
@@ -66,29 +68,35 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
     private var isTouchActive: Boolean = false
     private var isAutomationRunning: Boolean = false
 
+    // Defer View.GONE until after Recents/Home transition settles (~600ms) so WindowManagerService
+    // never runs destroySurface + global relayout in the middle of ColorOS Recents entrance animation.
+    private val deferredGoneRunnable = Runnable {
+        if (!isHandleInteractive && currentForegroundApp == null) {
+            val v = handleView
+            if (v != null && v.visibility != View.GONE) {
+                v.visibility = View.GONE
+            }
+        }
+    }
+
+    // Strict allowlist: ONLY floating-handle keys touch this service. Unrelated writes like
+    // KEY_LAUNCH_COUNTS or KEY_LAYOUT_JSON are ignored completely (zero overlay window churn!).
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
-            LauncherStorage.KEY_LAYOUT_JSON,
-            LauncherStorage.KEY_FLOAT_TARGET_PKG,
-            LauncherStorage.KEY_PREFS_VERSION,
-            LauncherStorage.KEY_APP_DRAWER,
-            LauncherStorage.KEY_CLOCK_HEADER,
-            LauncherStorage.KEY_SHOW_STATUS_BAR,
-            LauncherStorage.KEY_SHOW_NAV_BAR,
-            LauncherStorage.KEY_SHOW_HOME_LABELS,
-            LauncherStorage.KEY_LOCK_DESKTOP,
-            LauncherStorage.KEY_SWIPE_DOWN_NOTIF,
-            LauncherStorage.KEY_DOUBLE_TAP_LOCK,
-            LauncherStorage.KEY_HIDDEN_APPS,
-            LauncherStorage.KEY_CUSTOM_APP_LABELS,
-            LauncherStorage.KEY_ICON_SHAPE,
-            LauncherStorage.KEY_ICON_PACK_PKG,
-            LauncherStorage.KEY_DYNAMIC_COLOR,
-            LauncherStorage.KEY_THEMED_ICONS,
-            LauncherStorage.KEY_NOTIF_BADGES_ENABLED,
-            LauncherStorage.KEY_NOTIF_BADGE_MODE -> {
-                // Layout/desktop/visual-only prefs never affect the in-app floating handle overlay
-                return@OnSharedPreferenceChangeListener
+            LauncherStorage.KEY_FLOATING_HANDLE,
+            LauncherStorage.KEY_INVISIBLE_HANDLE,
+            LauncherStorage.KEY_HANDLE_POSITION,
+            LauncherStorage.KEY_HANDLE_SIZE,
+            LauncherStorage.KEY_HANDLE_OPACITY -> {
+                settings = storage.loadSettings()
+                mainHandler.post { updateHandleVisibility(forceRecreate = true) }
+            }
+            LauncherStorage.KEY_FLOATING_MODE,
+            LauncherStorage.KEY_FAST_DIRECT_RECENTS,
+            LauncherStorage.KEY_RECENTS_DELAY_MS,
+            LauncherStorage.KEY_FALLBACK_TAP_X,
+            LauncherStorage.KEY_FALLBACK_TAP_Y -> {
+                settings = storage.loadSettings()
             }
             LauncherStorage.KEY_PREVIEW_TAP_TRIGGER -> {
                 settings = storage.loadSettings()
@@ -109,10 +117,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
                     }
                 }
             }
-            else -> {
-                settings = storage.loadSettings()
-                mainHandler.post { updateHandleVisibility(forceRecreate = true) }
-            }
+            else -> Unit
         }
     }
 
@@ -282,26 +287,61 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
 
         val shouldBeInteractive = currentForegroundApp != null && !isAutomationRunning && !isHomeActivityVisible
         if (shouldBeInteractive) {
-            if (handleView == null) {
-                attachHandleView()
-            } else if (handleView?.visibility != View.VISIBLE) {
-                handleView?.visibility = View.VISIBLE
-            }
+            setHandleInteractive(true)
         } else {
             removeReleasePillView()
-            // Keep the window surface attached and simply toggle visibility to GONE so
-            // WindowManagerService never rebuilds the window stack mid-app-close animation!
-            if (handleView != null && handleView?.visibility != View.GONE) {
-                handleView?.visibility = View.GONE
+            setHandleInteractive(false)
+        }
+    }
+
+    /**
+     * Switches the handle between active (touchable) and passive (FLAG_NOT_TOUCHABLE + alpha 0)
+     * without destroying its surface during App -> Recents swipe animations, eliminating ColorOS
+     * Recents "Close all" button jumps. Once settled (>600ms idle), cleanly hides via View.GONE.
+     */
+    private fun setHandleInteractive(active: Boolean) {
+        if (active) {
+            mainHandler.removeCallbacks(deferredGoneRunnable)
+            val view = handleView
+            val params = handleLayoutParams
+            if (view == null || params == null) {
+                attachHandleView()
+                return
             }
+            if (view.visibility != View.VISIBLE) {
+                view.visibility = View.VISIBLE
+            }
+            if (!isHandleInteractive) {
+                isHandleInteractive = true
+                params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                params.alpha = 1f
+                view.alpha = 1f
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && view.width > 0 && view.height > 0) {
+                    view.systemGestureExclusionRects = listOf(Rect(0, 0, view.width, view.height))
+                }
+                runCatching { windowManager.updateViewLayout(view, params) }
+            }
+        } else {
+            val view = handleView ?: return
+            val params = handleLayoutParams
+            if (isHandleInteractive && params != null) {
+                isHandleInteractive = false
+                params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                params.alpha = 0f
+                view.alpha = 0f
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    view.systemGestureExclusionRects = emptyList()
+                }
+                runCatching { windowManager.updateViewLayout(view, params) }
+            }
+            mainHandler.removeCallbacks(deferredGoneRunnable)
+            mainHandler.postDelayed(deferredGoneRunnable, 600L)
         }
     }
 
     private fun hideOverlays() {
         removeReleasePillView()
-        if (handleView != null && handleView?.visibility != View.GONE) {
-            handleView?.visibility = View.GONE
-        }
+        setHandleInteractive(false)
     }
 
     private fun hideOverlaysImmediately() {
@@ -311,10 +351,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
         }
         releasePillView = null
         releasePillCard = null
-
-        if (handleView != null && handleView?.visibility != View.GONE) {
-            handleView?.visibility = View.GONE
-        }
+        setHandleInteractive(false)
     }
 
     private fun hideAllOverlays() {
@@ -381,11 +418,13 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
             container.addView(pill, pillLp)
         }
 
-        // Exclude this tiny gesture strip from Android 10+ System Back/Edge Gestures
+        // Exclude this tiny gesture strip from Android 10+ System Back/Edge Gestures ONLY when active
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             container.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                if (v.width > 0 && v.height > 0) {
+                if (isHandleInteractive && v.width > 0 && v.height > 0) {
                     v.systemGestureExclusionRects = listOf(Rect(0, 0, v.width, v.height))
+                } else {
+                    v.systemGestureExclusionRects = emptyList()
                 }
             }
         }
@@ -399,6 +438,12 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
+            // Decouple completely from status/navigation bar inset layout frames on Android 11+
+            // so ColorOS/Realme UI Recents bottom bar never relayouts or jumps around this overlay!
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+                isFitInsetsIgnoringVisibility = true
+            }
             gravity = when (pos) {
                 HandlePosition.BOTTOM_RIGHT -> Gravity.BOTTOM or Gravity.END
                 HandlePosition.BOTTOM_LEFT -> Gravity.BOTTOM or Gravity.START
@@ -473,6 +518,8 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
         runCatching {
             windowManager.addView(container, params)
             handleView = container
+            handleLayoutParams = params
+            isHandleInteractive = true
         }
     }
 
@@ -926,10 +973,13 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
     }
 
     private fun removeHandleView() {
+        mainHandler.removeCallbacks(deferredGoneRunnable)
         handleView?.let { view ->
             runCatching { windowManager.removeView(view) }
         }
         handleView = null
+        handleLayoutParams = null
+        isHandleInteractive = false
     }
 
     private fun removeReleasePillView() {
