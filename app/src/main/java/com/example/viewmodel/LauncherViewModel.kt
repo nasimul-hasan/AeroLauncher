@@ -93,6 +93,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // Coalesced off-thread loader for any uncached icon requested by Compose
     private val pendingIconPackages = ConcurrentHashMap.newKeySet<String>()
+    @Volatile
+    private var isDrawerScrolling: Boolean = false
     private var iconBatchJob: Job? = null
     private var backgroundWarmJob: Job? = null
     private var drawerWarmJob: Job? = null
@@ -461,25 +463,42 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun schedulePendingIconBatch() {
+    fun setDrawerScrolling(scrolling: Boolean) {
+        if (isDrawerScrolling == scrolling) return
+        isDrawerScrolling = scrolling
+        if (!scrolling && pendingIconPackages.isNotEmpty()) {
+            schedulePendingIconBatch(immediate = true)
+        }
+    }
+
+    private fun schedulePendingIconBatch(immediate: Boolean = false) {
+        if (isDrawerScrolling) return
         if (iconBatchJob?.isActive == true) return
         iconBatchJob = viewModelScope.launch(Dispatchers.Default) {
-            delay(65L)
+            delay(if (immediate) 16L else 60L)
+            if (isDrawerScrolling) return@launch
             val batch = pendingIconPackages.toList()
             pendingIconPackages.removeAll(batch.toSet())
             if (batch.isNotEmpty()) {
-                batch.chunked(10).forEach { chunk ->
-                    val loaded = repository.preloadIcons(chunk)
+                val chunks = batch.chunked(6)
+                for (chunkIdx in chunks.indices) {
+                    if (isDrawerScrolling) {
+                        for (rem in chunkIdx until chunks.size) {
+                            pendingIconPackages.addAll(chunks[rem])
+                        }
+                        break
+                    }
+                    val loaded = repository.preloadIcons(chunks[chunkIdx])
                     if (loaded > 0) {
                         bumpIconLoadTick()
                     }
-                    if (batch.size > 10) {
+                    if (chunkIdx < chunks.lastIndex) {
                         delay(20L)
                     }
                 }
             }
-            if (pendingIconPackages.isNotEmpty()) {
-                schedulePendingIconBatch()
+            if (!isDrawerScrolling && pendingIconPackages.isNotEmpty()) {
+                schedulePendingIconBatch(immediate = false)
             }
         }
     }
@@ -700,6 +719,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setDrawerOpen(open: Boolean) {
         if (_uiState.value.isDrawerOpen != open) {
             drawerWarmJob?.cancel()
+            if (!open) {
+                isDrawerScrolling = false
+            }
             _uiState.update {
                 it.copy(
                     isDrawerOpen = open,
@@ -721,12 +743,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     drawerWarmJob = viewModelScope.launch(Dispatchers.Default) {
                         // Let the drawer open spring animate cleanly before hitting PackageManager
                         delay(120L)
-                        initialVisible.chunked(10).forEach { chunk ->
-                            val loaded = repository.preloadIcons(chunk)
+                        val chunks = initialVisible.chunked(6)
+                        for (chunkIdx in chunks.indices) {
+                            if (isDrawerScrolling) {
+                                for (rem in chunkIdx until chunks.size) {
+                                    pendingIconPackages.addAll(chunks[rem])
+                                }
+                                break
+                            }
+                            val loaded = repository.preloadIcons(chunks[chunkIdx])
                             if (loaded > 0) {
                                 bumpIconLoadTick()
                             }
-                            delay(24L)
+                            if (chunkIdx < chunks.lastIndex) {
+                                delay(20L)
+                            }
                         }
                     }
                 }

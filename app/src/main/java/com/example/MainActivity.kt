@@ -246,6 +246,7 @@ class MainActivity : ComponentActivity() {
                         onSetDrawerOpen = viewModel::setDrawerOpen,
                         onSetT9SearchOpen = viewModel::setT9SearchOpen,
                         onUpdateDrawerQuery = viewModel::updateDrawerQuery,
+                        onDrawerScrollingChanged = viewModel::setDrawerScrolling,
                         onSetSettingsOpen = viewModel::setSettingsOpen,
                         onUpdateSettings = viewModel::updateSettings,
                         onResetLayout = viewModel::resetLayoutToDefault,

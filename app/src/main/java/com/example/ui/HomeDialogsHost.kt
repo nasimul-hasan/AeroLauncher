@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -114,6 +115,7 @@ internal data class HomeOverlayCallbacks(
     val onReorderAppInFolder: (String, String, Int) -> Unit,
     val onToggleFolderSize: (String) -> Unit,
     val onUpdateDrawerQuery: (String) -> Unit,
+    val onDrawerScrollingChanged: (Boolean) -> Unit,
     val onSetDrawerOpen: (Boolean) -> Unit,
     val onSetT9SearchOpen: (Boolean) -> Unit,
     val onSetSettingsOpen: (Boolean) -> Unit,
@@ -331,6 +333,26 @@ private fun DrawerAndSearchOverlaysHost(
                 .filterNot { it in state.settings.hiddenApps }
                 .mapNotNull { state.appMap[it] }
         }
+        val onDismissDrawer = remember(callbacks) { { callbacks.onSetDrawerOpen(false) } }
+        val onLaunchDrawerApp = remember(callbacks, view) {
+            { pkg: String, bounds: Rect? -> callbacks.onLaunchApp(pkg, bounds.toAndroidRect(), view) }
+        }
+        val onLongPressDrawerApp = remember(modalState, state.dockPackages) {
+            { app: AppEntry, bounds: Rect? ->
+                modalState.appMenuTarget = AppMenuTarget(
+                    packageName = app.packageName,
+                    itemId = null,
+                    isInDock = app.packageName in state.dockPackages,
+                    anchorBounds = bounds
+                )
+            }
+        }
+        val onOpenT9FromDrawer = remember(callbacks) {
+            {
+                callbacks.onSetDrawerOpen(false)
+                callbacks.onSetT9SearchOpen(true)
+            }
+        }
         AppDrawerOverlay(
             apps = drawerApps,
             frequentApps = frequentApps,
@@ -341,20 +363,11 @@ private fun DrawerAndSearchOverlaysHost(
             notificationCounts = activeNotificationCounts,
             badgeMode = activeBadgeMode,
             onQueryChange = callbacks.onUpdateDrawerQuery,
-            onDismiss = { callbacks.onSetDrawerOpen(false) },
-            onLaunchApp = { pkg, bounds -> callbacks.onLaunchApp(pkg, bounds.toAndroidRect(), view) },
-            onLongPressApp = { app, bounds ->
-                modalState.appMenuTarget = AppMenuTarget(
-                    packageName = app.packageName,
-                    itemId = null,
-                    isInDock = app.packageName in state.dockPackages,
-                    anchorBounds = bounds
-                )
-            },
-            onOpenT9Search = {
-                callbacks.onSetDrawerOpen(false)
-                callbacks.onSetT9SearchOpen(true)
-            }
+            onDrawerScrollingChanged = callbacks.onDrawerScrollingChanged,
+            onDismiss = onDismissDrawer,
+            onLaunchApp = onLaunchDrawerApp,
+            onLongPressApp = onLongPressDrawerApp,
+            onOpenT9Search = onOpenT9FromDrawer
         )
     }
 
@@ -839,6 +852,14 @@ private fun DragTopActionBarHost(
 ) {
     val activeTopBarSource = dragState.activeSource ?: return
     if (!dragState.hasExitedExpandedFolder) return
+    // Defer top bar by 1 frame so Frame 0 of drag-start ONLY lifts the lightweight DragFloatingOverlay
+    // instead of simultaneously unmounting AppContextMenu + mounting DragFloatingOverlay + DragTopActionBar!
+    var barReady by remember(activeTopBarSource) { mutableStateOf(false) }
+    LaunchedEffect(activeTopBarSource) {
+        withFrameNanos { }
+        barReady = true
+    }
+    if (!barReady) return
     val hoveredTopAction by remember {
         derivedStateOf { (dragState.hoverTarget as? DragHoverTarget.TopAction)?.action }
     }

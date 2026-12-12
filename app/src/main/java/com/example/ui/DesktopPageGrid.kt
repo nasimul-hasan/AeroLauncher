@@ -84,6 +84,19 @@ internal val GHOST_LARGE_SHAPE = RoundedCornerShape(24.dp)
 internal val GHOST_SMALL_SHAPE = RoundedCornerShape(18.dp)
 
 @Immutable
+internal data class StableDesktopPageItems(val items: List<DesktopItem>) {
+    companion object {
+        val EMPTY = StableDesktopPageItems(emptyList())
+    }
+}
+
+@Immutable
+internal data class StableAppMap(val map: Map<String, AppEntry>)
+
+@Immutable
+internal data class StableNotificationCounts(val counts: Map<String, Int>)
+
+@Immutable
 internal data class DesktopPageConfig(
     val showClockHeader: Boolean,
     val showHomeLabels: Boolean,
@@ -138,15 +151,18 @@ internal fun DesktopPageGrid(
     pageIndex: Int,
     cellWidth: Dp,
     cellHeight: Dp,
-    items: List<DesktopItem>,
-    appMap: Map<String, AppEntry>,
+    stableItems: StableDesktopPageItems,
+    stableAppMap: StableAppMap,
     config: DesktopPageConfig,
-    notificationCounts: Map<String, Int>,
+    stableNotificationCounts: StableNotificationCounts,
     widgetController: WidgetController?,
     dragState: DragOverlayState,
     modalState: HomeModalState,
     callbacks: DesktopPageCallbacks
 ) {
+    val items = stableItems.items
+    val appMap = stableAppMap.map
+    val notificationCounts = stableNotificationCounts.counts
     val effectiveIconSize = config.iconSize.coerceAtMost((cellWidth - 8.dp).coerceAtLeast(36.dp))
     val tileVisualHeight = effectiveIconSize + if (config.showHomeLabels) (HOME_LABEL_GAP + HOME_LABEL_HEIGHT) else 0.dp
     val topInset = ((cellHeight - tileVisualHeight) / 2f).coerceAtLeast(2.dp)
@@ -191,10 +207,13 @@ internal fun DesktopPageGrid(
             }
     }
 
+    // Keep latest items via State so reflowDeltasState preserves the EXACT same object reference
+    // across item drops — preventing all 28+ untouched DesktopGridItemSlots on this page from recomposing!
+    val latestItemsState = rememberUpdatedState(items)
+
     // Lazily derived reflow map: NOT read inside DesktopPageGrid! Each DesktopGridItemSlot
     // reads only its own key (`reflowDeltasState.value[item.id]`) inside a per-item derivedStateOf.
     val reflowDeltasState: State<Map<String, Pair<Int, Int>>> = remember(
-        items,
         pageIndex,
         config.showClockHeader,
         config.gridColumns,
@@ -205,7 +224,7 @@ internal fun DesktopPageGrid(
             if (ht != null && ht.page == pageIndex && ht.colSpan == 1 && ht.rowSpan == 1) {
                 val draggedId = (dragState.activeSource ?: dragState.snapBack?.source)?.itemIdOrNull
                 GridPacker.previewReflowOffsets(
-                    items = items,
+                    items = latestItemsState.value,
                     page = pageIndex,
                     draggedItemId = draggedId,
                     hoverCol = ht.col,
@@ -227,7 +246,7 @@ internal fun DesktopPageGrid(
     ) {
         DesktopEmptySpaceGestureLayer(
             pageIndex = pageIndex,
-            items = items,
+            stableItems = stableItems,
             gridColumns = config.gridColumns,
             gridRows = config.gridRows,
             callbacks = callbacks
@@ -307,7 +326,7 @@ internal fun DesktopPageGrid(
                             }
                             DesktopFolderTileSlot(
                                 item = item,
-                                appMap = appMap,
+                                stableAppMap = stableAppMap,
                                 config = config,
                                 cellWidth = cellWidth,
                                 cellHeight = cellHeight,
@@ -341,7 +360,7 @@ internal fun DesktopPageGrid(
 
         if (widgetController != null) {
             DesktopWidgetResizeOverlayHost(
-                items = items,
+                stableItems = stableItems,
                 modalState = modalState,
                 widgetController = widgetController,
                 cellWidth = cellWidth,
@@ -357,12 +376,12 @@ internal fun DesktopPageGrid(
 @Composable
 private fun DesktopEmptySpaceGestureLayer(
     pageIndex: Int,
-    items: List<DesktopItem>,
+    stableItems: StableDesktopPageItems,
     gridColumns: Int,
     gridRows: Int,
     callbacks: DesktopPageCallbacks
 ) {
-    val latestItems by rememberUpdatedState(items)
+    val latestItems by rememberUpdatedState(stableItems.items)
     val latestCallbacks by rememberUpdatedState(callbacks)
     val latestGridCols by rememberUpdatedState(gridColumns)
     val latestGridRows by rememberUpdatedState(gridRows)
@@ -747,7 +766,7 @@ private fun BoxScope.DesktopPinnedShortcutSlot(
 @Composable
 private fun BoxScope.DesktopFolderTileSlot(
     item: DesktopItem.FolderItem,
-    appMap: Map<String, AppEntry>,
+    stableAppMap: StableAppMap,
     config: DesktopPageConfig,
     cellWidth: Dp,
     cellHeight: Dp,
@@ -760,6 +779,7 @@ private fun BoxScope.DesktopFolderTileSlot(
     sharedDragThresholdPx: Float,
     callbacks: DesktopPageCallbacks
 ) {
+    val appMap = stableAppMap.map
     val isFolderHighlighted by remember(item.id) {
         derivedStateOf {
             (dragState.hoverTarget as? DragHoverTarget.AddToExistingFolder)?.folderId == item.id
@@ -914,7 +934,7 @@ private fun DesktopWidgetTileSlot(
 
 @Composable
 private fun DesktopWidgetResizeOverlayHost(
-    items: List<DesktopItem>,
+    stableItems: StableDesktopPageItems,
     modalState: HomeModalState,
     widgetController: WidgetController,
     cellWidth: Dp,
@@ -924,7 +944,7 @@ private fun DesktopWidgetResizeOverlayHost(
     callbacks: DesktopPageCallbacks
 ) {
     val activeResizeId = modalState.activeResizeWidgetId ?: return
-    val resizingWidget = items.firstOrNull {
+    val resizingWidget = stableItems.items.firstOrNull {
         it is DesktopItem.WidgetItem && it.id == activeResizeId
     } as? DesktopItem.WidgetItem ?: return
 

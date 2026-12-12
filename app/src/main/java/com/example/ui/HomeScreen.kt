@@ -387,6 +387,7 @@ fun HomeScreen(
     onSetDrawerOpen: (Boolean) -> Unit,
     onSetT9SearchOpen: (Boolean) -> Unit = {},
     onUpdateDrawerQuery: (String) -> Unit,
+    onDrawerScrollingChanged: (Boolean) -> Unit = {},
     onSetSettingsOpen: (Boolean) -> Unit,
     onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onResetLayout: () -> Unit,
@@ -442,6 +443,10 @@ fun HomeScreen(
     val topActionBoundsMap = remember { mutableMapOf<DragTopAction, Rect>() }
     val latestState by rememberUpdatedState(state)
     val itemsByPage = remember(state.items) { state.items.groupBy { it.page } }
+    val stableItemsByPage = remember(itemsByPage) {
+        itemsByPage.mapValues { (_, pageList) -> StableDesktopPageItems(pageList) }
+    }
+    val stableAppMap = remember(state.appMap) { StableAppMap(state.appMap) }
     val latestItemsByPage by rememberUpdatedState(itemsByPage)
 
     // Only notify ViewModel once the pager has SETTLED on a page so mid-swipe flings trigger
@@ -1018,15 +1023,19 @@ fun HomeScreen(
                     val cellWidth = ((maxWidth - 20.dp) / activeGridCols).coerceAtLeast(48.dp)
                     val cellHeight = ((maxHeight - 8.dp) / activeGridRows).coerceAtLeast(56.dp)
 
+                    val stableNotificationCounts = remember(activeNotificationCounts) {
+                        StableNotificationCounts(activeNotificationCounts)
+                    }
+
                     DesktopPagerHost(
                         pagerState = pagerState,
                         pageCount = pageCount,
                         cellWidth = cellWidth,
                         cellHeight = cellHeight,
-                        itemsByPage = itemsByPage,
-                        appMap = state.appMap,
+                        stableItemsByPage = stableItemsByPage,
+                        stableAppMap = stableAppMap,
                         desktopPageConfig = desktopPageConfig,
-                        notificationCounts = activeNotificationCounts,
+                        stableNotificationCounts = stableNotificationCounts,
                         widgetController = widgetController,
                         dragState = dragState,
                         modalState = modalState,
@@ -1107,6 +1116,7 @@ fun HomeScreen(
             onReorderAppInFolder,
             onToggleFolderSize,
             onUpdateDrawerQuery,
+            onDrawerScrollingChanged,
             onSetDrawerOpen,
             onSetT9SearchOpen,
             onSetSettingsOpen,
@@ -1142,6 +1152,7 @@ fun HomeScreen(
                 onReorderAppInFolder = onReorderAppInFolder,
                 onToggleFolderSize = onToggleFolderSize,
                 onUpdateDrawerQuery = onUpdateDrawerQuery,
+                onDrawerScrollingChanged = onDrawerScrollingChanged,
                 onSetDrawerOpen = onSetDrawerOpen,
                 onSetT9SearchOpen = onSetT9SearchOpen,
                 onSetSettingsOpen = onSetSettingsOpen,
@@ -1221,14 +1232,18 @@ fun HomeScreen(
             )
         }
 
+        val rootBoundsProvider = remember { { rootBoundsHolder.rect } }
+        val gridBoundsProvider = remember { { gridBoundsHolder.rect } }
+        val currentPageProvider = remember(pagerState) { { pagerState.currentPage } }
+
         HomeOverlaysHost(
             state = state,
             modalState = modalState,
             dragState = dragState,
-            rootBoundsProvider = { rootBoundsHolder.rect },
-            gridBoundsProvider = { gridBoundsHolder.rect },
+            rootBoundsProvider = rootBoundsProvider,
+            gridBoundsProvider = gridBoundsProvider,
             topActionBoundsMap = topActionBoundsMap,
-            currentPageProvider = { pagerState.currentPage },
+            currentPageProvider = currentPageProvider,
             pageCount = pageCount,
             activeIconShape = activeIconShape,
             activeBadgeMode = activeBadgeMode,
@@ -1246,8 +1261,8 @@ fun HomeScreen(
             state = state,
             popupShortcutsFlow = popupShortcutsFlow,
             modalState = modalState,
-            rootBoundsProvider = { rootBoundsHolder.rect },
-            currentPageProvider = { pagerState.currentPage },
+            rootBoundsProvider = rootBoundsProvider,
+            currentPageProvider = currentPageProvider,
             activeIconShape = activeIconShape,
             view = view,
             coroutineScope = coroutineScope,
@@ -1353,10 +1368,10 @@ private fun DesktopPagerHost(
     pageCount: Int,
     cellWidth: Dp,
     cellHeight: Dp,
-    itemsByPage: Map<Int, List<DesktopItem>>,
-    appMap: Map<String, com.example.data.AppEntry>,
+    stableItemsByPage: Map<Int, StableDesktopPageItems>,
+    stableAppMap: StableAppMap,
     desktopPageConfig: DesktopPageConfig,
-    notificationCounts: Map<String, Int>,
+    stableNotificationCounts: StableNotificationCounts,
     widgetController: WidgetController?,
     dragState: DragOverlayState,
     modalState: HomeModalState,
@@ -1409,16 +1424,16 @@ private fun DesktopPagerHost(
             .fillMaxSize()
             .testTag("home_horizontal_pager")
     ) { pageIndex ->
-        val pageItems = itemsByPage[pageIndex].orEmpty()
+        val pageItems = stableItemsByPage[pageIndex] ?: StableDesktopPageItems.EMPTY
         Box(modifier = Modifier.fillMaxSize().graphicsLayer {}) {
             DesktopPageGrid(
                 pageIndex = pageIndex,
                 cellWidth = cellWidth,
                 cellHeight = cellHeight,
-                items = pageItems,
-                appMap = appMap,
+                stableItems = pageItems,
+                stableAppMap = stableAppMap,
                 config = desktopPageConfig,
-                notificationCounts = notificationCounts,
+                stableNotificationCounts = stableNotificationCounts,
                 widgetController = widgetController,
                 dragState = dragState,
                 modalState = modalState,

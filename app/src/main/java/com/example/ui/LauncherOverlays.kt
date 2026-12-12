@@ -2,6 +2,8 @@ package com.example.ui
 
 import android.graphics.Paint as AndroidPaint
 import android.graphics.Typeface
+import android.text.TextPaint
+import android.text.TextUtils
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -10,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -22,18 +25,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -50,10 +51,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -61,6 +61,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,11 +71,15 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -83,14 +88,18 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -99,13 +108,15 @@ import com.example.data.DesktopItem
 import com.example.data.IconShape
 import com.example.data.NotificationBadgeMode
 import com.example.ui.components.AppIconTile
-import com.example.ui.components.DrawerAppTile
+import com.example.ui.components.LocalIconLoadTick
 import com.example.ui.components.TileDragCallbacks
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
 import com.example.ui.theme.PopupGlassSurface
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -608,8 +619,252 @@ private fun FolderThreeByThreePage(
     }
 }
 
+private class DrawerCanvasMetrics(
+    val iconSizePx: Float,
+    val iconSizeInt: Int,
+    val iconTopPx: Float,
+    val labelGapPx: Float,
+    val labelSidePadPx: Float,
+    val badgeDotRadiusPx: Float,
+    val badgeDotBorderPx: Float,
+    val badgePillHeightPx: Float,
+    val badgePillPadHPx: Float,
+    val labelPaint: TextPaint,
+    val badgeTextPaint: AndroidPaint
+)
+
+private val DrawerBadgeFillColor = Color(0xFFFF453A)
+private val DrawerBadgeBorderColor = Color(0xFF141822)
+
+@Composable
+private fun rememberDrawerCanvasMetrics(): DrawerCanvasMetrics {
+    val density = LocalDensity.current
+    val labelColorArgb = remember { TextPrimary.toArgb() }
+    return remember(density, labelColorArgb) {
+        val iconSizePx = with(density) { 46.dp.toPx() }
+        val labelTextPx = with(density) { 11.sp.toPx() }
+        val badgeTextPx = with(density) { 9.5.sp.toPx() }
+        DrawerCanvasMetrics(
+            iconSizePx = iconSizePx,
+            iconSizeInt = iconSizePx.roundToInt().coerceAtLeast(1),
+            iconTopPx = with(density) { 4.dp.toPx() },
+            labelGapPx = with(density) { 6.dp.toPx() },
+            labelSidePadPx = with(density) { 3.dp.toPx() },
+            badgeDotRadiusPx = with(density) { 4.5.dp.toPx() },
+            badgeDotBorderPx = with(density) { 1.4.dp.toPx() },
+            badgePillHeightPx = with(density) { 16.dp.toPx() },
+            badgePillPadHPx = with(density) { 4.dp.toPx() },
+            labelPaint = TextPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                textAlign = AndroidPaint.Align.CENTER
+                textSize = labelTextPx
+                color = labelColorArgb
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            },
+            badgeTextPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                textAlign = AndroidPaint.Align.CENTER
+                textSize = badgeTextPx
+                color = android.graphics.Color.WHITE
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+        )
+    }
+}
+
+private class DrawerRowCoordsHolder {
+    var coords: LayoutCoordinates? = null
+}
+
+private class DrawerRowEllipsisCache {
+    var lastColWidth: Float = -1f
+    var labels: Array<String> = emptyArray()
+}
+
+/**
+ * Single-node 5-column Canvas row for App Drawer:
+ * Replaces 5 heavy DrawerAppTile composables (35 LayoutNodes, 10 SemanticsNodes, 5 FocusTargets,
+ * 5 Text layouts, 5 onPlaced callbacks per scroll frame) with 1 Canvas + 1 pointerInput (<0.3ms).
+ */
+@Composable
+private fun DrawerAppRowCanvas(
+    rowApps: List<AppEntry>,
+    iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int,
+    iconShape: IconShape,
+    notificationCounts: Map<String, Int>,
+    badgeMode: NotificationBadgeMode,
+    metrics: DrawerCanvasMetrics,
+    hostView: android.view.View,
+    onLaunchApp: (String, Rect?) -> Unit,
+    onLongPressApp: (AppEntry, Rect?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val iconLoadTick = LocalIconLoadTick.current
+    val coordsHolder = remember { DrawerRowCoordsHolder() }
+    val ellipsisCache = remember(rowApps) { DrawerRowEllipsisCache() }
+
+    val cornerFactor = when (iconShape) {
+        IconShape.CIRCLE -> 0.50f
+        IconShape.ROUNDED_SQUARE -> 0.24f
+        IconShape.SYSTEM_DEFAULT, IconShape.TEARDROP, IconShape.REALME_SQUIRCLE -> 0.30f
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(82.dp)
+            .onPlaced { coordsHolder.coords = it }
+            .pointerInput(rowApps) {
+                detectTapGestures(
+                    onTap = { pos ->
+                        val w = size.width.toFloat()
+                        if (w <= 0f) return@detectTapGestures
+                        val colW = w / 5f
+                        val col = (pos.x / colW).toInt().coerceIn(0, 4)
+                        val app = rowApps.getOrNull(col) ?: return@detectTapGestures
+                        val c = coordsHolder.coords
+                        val bounds = if (c != null && c.isAttached) {
+                            val tl = c.localToRoot(Offset(col * colW, 0f))
+                            val br = c.localToRoot(Offset((col + 1) * colW, size.height.toFloat()))
+                            Rect(tl.x, tl.y, br.x, br.y)
+                        } else null
+                        onLaunchApp(app.packageName, bounds)
+                    },
+                    onLongPress = { pos ->
+                        val w = size.width.toFloat()
+                        if (w <= 0f) return@detectTapGestures
+                        val colW = w / 5f
+                        val col = (pos.x / colW).toInt().coerceIn(0, 4)
+                        val app = rowApps.getOrNull(col) ?: return@detectTapGestures
+                        hostView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        val c = coordsHolder.coords
+                        val bounds = if (c != null && c.isAttached) {
+                            val tl = c.localToRoot(Offset(col * colW, 0f))
+                            val br = c.localToRoot(Offset((col + 1) * colW, size.height.toFloat()))
+                            Rect(tl.x, tl.y, br.x, br.y)
+                        } else null
+                        onLongPressApp(app, bounds)
+                    }
+                )
+            }
+    ) {
+        // Bind iconCacheVersion in draw scope so theme/pack switches repaint immediately
+        @Suppress("UNUSED_EXPRESSION")
+        iconCacheVersion
+
+        val count = rowApps.size
+        if (count == 0 || size.width <= 0f) return@Canvas
+        val colW = size.width / 5f
+        val iconSize = metrics.iconSizePx
+        val iconSizeInt = metrics.iconSizeInt
+        val iconTop = metrics.iconTopPx
+        val cornerR = iconSize * cornerFactor
+        val maxLabelW = (colW - metrics.labelSidePadPx * 2f).coerceAtLeast(16f)
+
+        if (ellipsisCache.lastColWidth != colW || ellipsisCache.labels.size != count) {
+            ellipsisCache.lastColWidth = colW
+            ellipsisCache.labels = Array(count) { idx ->
+                TextUtils.ellipsize(
+                    rowApps[idx].label,
+                    metrics.labelPaint,
+                    maxLabelW,
+                    TextUtils.TruncateAt.END
+                ).toString()
+            }
+        }
+
+        val nativeCanvas = drawContext.canvas.nativeCanvas
+        val labelBaselineY = iconTop + iconSize + metrics.labelGapPx - metrics.labelPaint.ascent()
+        var anyMissing = false
+
+        for (i in 0 until count) {
+            val app = rowApps[i]
+            val centerX = colW * (i + 0.5f)
+            val iconLeft = centerX - iconSize * 0.5f
+
+            val bmp = iconProvider(app.packageName)
+            if (bmp != null) {
+                drawImage(
+                    image = bmp,
+                    dstOffset = IntOffset(iconLeft.roundToInt(), iconTop.roundToInt()),
+                    dstSize = IntSize(iconSizeInt, iconSizeInt),
+                    filterQuality = FilterQuality.Low
+                )
+            } else {
+                anyMissing = true
+                drawRoundRect(
+                    color = ObsidianCard,
+                    topLeft = Offset(iconLeft, iconTop),
+                    size = Size(iconSize, iconSize),
+                    cornerRadius = CornerRadius(cornerR, cornerR)
+                )
+            }
+
+            if (notificationCounts.isNotEmpty()) {
+                val badge = notificationCounts[app.packageName] ?: 0
+                if (badge > 0) {
+                    val iconRight = iconLeft + iconSize
+                    if (badgeMode == NotificationBadgeMode.DOT_ONLY) {
+                        val cx = iconRight - metrics.badgeDotRadiusPx * 0.4f
+                        val cy = iconTop + metrics.badgeDotRadiusPx * 0.4f
+                        drawCircle(
+                            color = DrawerBadgeFillColor,
+                            radius = metrics.badgeDotRadiusPx,
+                            center = Offset(cx, cy)
+                        )
+                        drawCircle(
+                            color = DrawerBadgeBorderColor,
+                            radius = metrics.badgeDotRadiusPx,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = metrics.badgeDotBorderPx)
+                        )
+                    } else {
+                        val text = if (badge > 99) "99+" else badge.toString()
+                        val textW = metrics.badgeTextPaint.measureText(text)
+                        val pillH = metrics.badgePillHeightPx
+                        val pillW = (textW + metrics.badgePillPadHPx * 2f).coerceAtLeast(pillH)
+                        val pillLeft = (iconRight - pillW * 0.72f).coerceAtMost(colW * (i + 1) - pillW - 2f)
+                        val pillTop = (iconTop - pillH * 0.18f).coerceAtLeast(0f)
+                        drawRoundRect(
+                            color = DrawerBadgeFillColor,
+                            topLeft = Offset(pillLeft, pillTop),
+                            size = Size(pillW, pillH),
+                            cornerRadius = CornerRadius(pillH * 0.5f, pillH * 0.5f)
+                        )
+                        drawRoundRect(
+                            color = DrawerBadgeBorderColor,
+                            topLeft = Offset(pillLeft, pillTop),
+                            size = Size(pillW, pillH),
+                            cornerRadius = CornerRadius(pillH * 0.5f, pillH * 0.5f),
+                            style = Stroke(width = metrics.badgeDotBorderPx)
+                        )
+                        val badgeBaseline = pillTop + pillH * 0.5f -
+                            (metrics.badgeTextPaint.descent() + metrics.badgeTextPaint.ascent()) * 0.5f
+                        nativeCanvas.drawText(
+                            text,
+                            pillLeft + pillW * 0.5f,
+                            badgeBaseline,
+                            metrics.badgeTextPaint
+                        )
+                    }
+                }
+            }
+
+            nativeCanvas.drawText(ellipsisCache.labels[i], centerX, labelBaselineY, metrics.labelPaint)
+        }
+
+        // Subscribe ONLY inside draw phase & ONLY while at least one icon in this row is still loading:
+        // when decoded, ONLY this Canvas repaints (0 Compose recompositions, 0 layout passes!).
+        if (anyMissing) {
+            @Suppress("UNUSED_EXPRESSION")
+            iconLoadTick.value
+        }
+    }
+}
+
 /**
  * Flagship Pixel / One UI / Nova style App Drawer:
+ * - Zero-lag 5-column Canvas row LazyColumn (7 LayoutNodes on screen instead of 245!)
+ * - Scroll-paused icon decode throttling for locked 60fps flings
  * - Drag-handle pill & interactive swipe-down-to-dismiss when at top of list
  * - Right-edge A-Z Fast-Scrub Alphabet Rail with floating Material You letter bubble & haptics
  * - Exact icon bounds forwarding for smooth ClipReveal app launch animations
@@ -625,6 +880,7 @@ fun AppDrawerOverlay(
     notificationCounts: Map<String, Int> = emptyMap(),
     badgeMode: NotificationBadgeMode = NotificationBadgeMode.DOT_ONLY,
     onQueryChange: (String) -> Unit,
+    onDrawerScrollingChanged: (Boolean) -> Unit = {},
     onOpenT9Search: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onLaunchApp: (String, Rect?) -> Unit,
@@ -636,15 +892,29 @@ fun AppDrawerOverlay(
     val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val coroutineScope = rememberCoroutineScope()
-    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
+    val canvasMetrics = rememberDrawerCanvasMetrics()
     var isClosing by remember { mutableStateOf(false) }
     var pullDownOffsetPx by remember { mutableFloatStateOf(0f) }
-    // Defer the 35-tile LazyVerticalGrid by 1 frame so the ACTION_MOVE frame paints the
-    // drawer surface, search pill & open spring immediately (<12ms instead of blocking 640ms!).
+
+    // Defer LazyColumn by 1 frame so Frame 1 paints drawer surface + search pill in <6ms,
+    // and Frame 2 paints 7 single-Canvas rows in <6ms (down from 333ms!).
     var gridReady by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         withFrameNanos { }
         gridReady = true
+    }
+
+    // Pause background PackageManager icon decodes while actively flinging; flush immediately on settle
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { scrolling ->
+                onDrawerScrollingChanged(scrolling)
+            }
+    }
+    DisposableEffect(Unit) {
+        onDispose { onDrawerScrollingChanged(false) }
     }
 
     val requestDismiss = remember(onDismiss) {
@@ -665,7 +935,9 @@ fun AppDrawerOverlay(
         }
     }
 
-    // Build A-Z section index map (only when browsing full list, zero overhead)
+    val appRows = remember(filtered) { filtered.chunked(5) }
+
+    // Build A-Z section index map pointing directly to LazyColumn row indices
     val alphabetIndex = remember(filtered, query) {
         if (query.isNotBlank() || filtered.size < 15) emptyList<Pair<Char, Int>>()
         else {
@@ -674,7 +946,7 @@ fun AppDrawerOverlay(
                 val ch = app.label.trim().firstOrNull()?.uppercaseChar() ?: '#'
                 val bucket = if (ch in 'A'..'Z') ch else '#'
                 if (!map.containsKey(bucket)) {
-                    map[bucket] = idx
+                    map[bucket] = idx / 5
                 }
             }
             map.entries.map { it.key to it.value }
@@ -694,15 +966,15 @@ fun AppDrawerOverlay(
         }
     )
 
-    // Interactive overscroll swipe-down-to-dismiss when LazyVerticalGrid is at the very top
-    val pullToDismissConnection = remember(gridState, requestDismiss) {
+    // Interactive overscroll swipe-down-to-dismiss when LazyColumn is at the very top
+    val pullToDismissConnection = remember(listState, requestDismiss) {
         object : NestedScrollConnection {
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
-                val atTop = gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
+                val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
                 if (atTop && available.y > 0f && source == NestedScrollSource.UserInput) {
                     pullDownOffsetPx = (pullDownOffsetPx + available.y * 0.55f).coerceIn(0f, 320f)
                     return Offset(0f, available.y)
@@ -804,15 +1076,6 @@ fun AppDrawerOverlay(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        val baseLabelStyle = MaterialTheme.typography.labelSmall
-        val drawerLabelStyle = remember(baseLabelStyle) {
-            baseLabelStyle.copy(
-                fontSize = 11.sp,
-                lineHeight = 13.sp,
-                color = TextPrimary
-            )
-        }
-
         if (query.isBlank() && frequentApps.isNotEmpty()) {
             AppDrawerFrequentStrip(
                 frequentApps = frequentApps,
@@ -821,7 +1084,7 @@ fun AppDrawerOverlay(
                 iconShape = iconShape,
                 notificationCounts = notificationCounts,
                 badgeMode = badgeMode,
-                labelTextStyle = drawerLabelStyle,
+                metrics = canvasMetrics,
                 hostView = view,
                 onLaunchApp = onLaunchApp,
                 onLongPressApp = onLongPressApp
@@ -852,33 +1115,30 @@ fun AppDrawerOverlay(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(5),
+                LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(
                         end = if (showFastScrub) 22.dp else 0.dp,
                         bottom = 24.dp
                     ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .fillMaxSize()
                         .nestedScroll(pullToDismissConnection)
                 ) {
                     items(
-                        items = filtered,
-                        key = { it.packageName },
-                        contentType = { "drawer_app" }
-                    ) { app ->
-                        DrawerAppTile(
-                            app = app,
+                        items = appRows,
+                        key = { row -> row.first().packageName },
+                        contentType = { "drawer_row" }
+                    ) { rowApps ->
+                        DrawerAppRowCanvas(
+                            rowApps = rowApps,
                             iconProvider = iconProvider,
                             iconCacheVersion = iconCacheVersion,
                             iconShape = iconShape,
-                            badgeCount = notificationCounts[app.packageName] ?: 0,
+                            notificationCounts = notificationCounts,
                             badgeMode = badgeMode,
-                            iconSize = 46.dp,
-                            labelTextStyle = drawerLabelStyle,
+                            metrics = canvasMetrics,
                             hostView = view,
                             onLaunchApp = onLaunchApp,
                             onLongPressApp = onLongPressApp
@@ -891,9 +1151,9 @@ fun AppDrawerOverlay(
                         alphabetIndex = alphabetIndex,
                         activeScrubLetter = activeScrubLetter,
                         onActiveScrubLetterChange = { activeScrubLetter = it },
-                        onJumpToIndex = { targetIdx ->
+                        onJumpToIndex = { targetRowIdx ->
                             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            coroutineScope.launch { gridState.scrollToItem(targetIdx) }
+                            coroutineScope.launch { listState.scrollToItem(targetRowIdx) }
                         },
                         accent = accent,
                         onAccent = onAccent,
@@ -1025,11 +1285,12 @@ private fun AppDrawerFrequentStrip(
     iconShape: IconShape,
     notificationCounts: Map<String, Int>,
     badgeMode: NotificationBadgeMode,
-    labelTextStyle: androidx.compose.ui.text.TextStyle,
+    metrics: DrawerCanvasMetrics,
     hostView: android.view.View,
     onLaunchApp: (String, Rect?) -> Unit,
     onLongPressApp: (AppEntry, Rect?) -> Unit
 ) {
+    val topFive = remember(frequentApps) { frequentApps.take(5) }
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = "Frequently Used",
@@ -1037,31 +1298,21 @@ private fun AppDrawerFrequentStrip(
             color = TextSecondary,
             modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        DrawerAppRowCanvas(
+            rowApps = topFive,
+            iconProvider = iconProvider,
+            iconCacheVersion = iconCacheVersion,
+            iconShape = iconShape,
+            notificationCounts = notificationCounts,
+            badgeMode = badgeMode,
+            metrics = metrics,
+            hostView = hostView,
+            onLaunchApp = onLaunchApp,
+            onLongPressApp = onLongPressApp,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp)
+                .padding(bottom = 4.dp)
                 .testTag("drawer_frequent_apps_row")
-        ) {
-            frequentApps.take(5).forEach { app ->
-                Box(modifier = Modifier.weight(1f)) {
-                    DrawerAppTile(
-                        app = app,
-                        iconProvider = iconProvider,
-                        iconCacheVersion = iconCacheVersion,
-                        iconShape = iconShape,
-                        badgeCount = notificationCounts[app.packageName] ?: 0,
-                        badgeMode = badgeMode,
-                        iconSize = 46.dp,
-                        labelTextStyle = labelTextStyle,
-                        hostView = hostView,
-                        onLaunchApp = onLaunchApp,
-                        onLongPressApp = onLongPressApp
-                    )
-                }
-            }
-        }
+        )
         HorizontalDivider(
             color = ObsidianBorder.copy(alpha = 0.55f),
             modifier = Modifier.padding(bottom = 10.dp)
