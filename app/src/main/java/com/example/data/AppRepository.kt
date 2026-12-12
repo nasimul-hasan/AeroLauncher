@@ -23,6 +23,7 @@ import android.os.Process
 import android.provider.Settings
 import android.view.View
 import android.widget.Toast
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
@@ -35,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 
+@Immutable
 data class IconRenderConfig(
     val iconShape: IconShape = IconShape.REALME_SQUIRCLE,
     val iconPackPackage: String? = null,
@@ -42,20 +44,33 @@ data class IconRenderConfig(
 )
 
 /**
- * Queries installed user apps & Android app shortcuts, manages a lock-free
- * ConcurrentHashMap<String, ImageBitmap> icon cache with unified adaptive shape masking,
- * third-party icon pack (`appfilter.xml`) support, and Android 13+ Material You Themed Icons.
+ * Queries installed user apps & Android app shortcuts, manages a thread-safe byte-budgeted
+ * `LruCache<String, ImageBitmap>` (12% of app max heap, capped 6-24 MB) with unified adaptive
+ * shape masking, third-party icon pack (`appfilter.xml`) support, and Android 13+ Themed Icons.
  */
 class AppRepository(private val context: Context) {
 
-    // 2-Tier Memory-Optimal Icon Cache:
-    // - Tier 1 (pinnedIconCache): Lock-free O(1) map for visible Home + Dock icons (never evicted during drawer scroll)
-    // - Tier 2 (drawerIconCache): Hard-capped LruCache(96) for drawer/search icons, auto-trimmed on backgrounding
-    private val pinnedIconCache = ConcurrentHashMap<String, ImageBitmap>(96)
-    private val drawerIconCache = object : LruCache<String, ImageBitmap>(MAX_DRAWER_ICON_CACHE) {}
+    // Dynamic heap-aware icon memory budget: ~12% of max JVM heap (clamped to 6 MB - 24 MB in KB)
+    private val maxIconCacheKb: Int = run {
+        val maxHeapKb = (Runtime.getRuntime().maxMemory() / 1024L).coerceAtLeast(32_768L)
+        ((maxHeapKb * ICON_CACHE_HEAP_PERCENT) / 100L).toInt().coerceIn(MIN_ICON_CACHE_KB, MAX_ICON_CACHE_KB)
+    }
+
+    private val iconCacheLock = Any()
+    private val shortcutCacheLock = Any()
+    private val shortcutsListLock = Any()
+
+    private val iconCache = object : LruCache<String, ImageBitmap>(maxIconCacheKb) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int = bitmapSizeKb(value)
+    }
+
+    private val shortcutIconCache = object : LruCache<String, ImageBitmap>(MAX_SHORTCUT_ICON_CACHE_KB) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int = bitmapSizeKb(value)
+    }
+
     @Volatile
     private var pinnedPackages: Set<String> = emptySet()
-    private val shortcutIconCache = ConcurrentHashMap<String, ImageBitmap>(48)
+
     private val appShortcutsCache = object : LruCache<String, List<AppShortcutItem>>(MAX_SHORTCUT_LIST_CACHE) {}
     private val inFlightLoads = ConcurrentHashMap.newKeySet<String>()
     private val componentMap = ConcurrentHashMap<String, String>(192)
@@ -67,30 +82,20 @@ class AppRepository(private val context: Context) {
     private var activeIconPack: ParsedIconPack? = null
 
     // High-sharpness density-aware icon resolution (112-144px on xxhdpi/xxxhdpi displays)
-    // eliminates upscale softness on 54-64dp icons while keeping texture RAM minimal.
+    // eliminates upscale softness on 54-64dp icons while keeping texture RAM strictly bounded.
     private val optimalIconPx: Int by lazy {
         val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
         (52f * density).toInt().coerceIn(112, 144)
     }
 
-    fun cachedIconCount(): Int = pinnedIconCache.size + drawerIconCache.size()
+    fun cachedIconCount(): Int = synchronized(iconCacheLock) { iconCache.snapshot().size }
+
+    fun cachedIconSizeKb(): Int = synchronized(iconCacheLock) { iconCache.size() }
+
+    fun maxIconCacheBudgetKb(): Int = maxIconCacheKb
 
     fun setPinnedPackages(packages: Set<String>) {
         pinnedPackages = packages
-        // Promote already-cached drawer icons that are now pinned, and demote unpinned ones
-        for (pkg in packages) {
-            if (!pinnedIconCache.containsKey(pkg)) {
-                val fromDrawer = synchronized(drawerIconCache) { drawerIconCache.remove(pkg) }
-                if (fromDrawer != null) {
-                    pinnedIconCache[pkg] = fromDrawer
-                }
-            }
-        }
-        val toDemote = pinnedIconCache.keys.filterNot { it in packages }
-        for (pkg in toDemote) {
-            val bmp = pinnedIconCache.remove(pkg) ?: continue
-            synchronized(drawerIconCache) { drawerIconCache.put(pkg, bmp) }
-        }
     }
 
     fun queryInstalledIconPacks(): List<IconPackInfo> = IconPackManager.queryInstalledIconPacks(context)
@@ -115,12 +120,11 @@ class AppRepository(private val context: Context) {
                 IconPackManager.loadIconPack(context, packPkg, allowed)
             }
         }
-        pinnedIconCache.clear()
-        synchronized(drawerIconCache) { drawerIconCache.evictAll() }
-        shortcutIconCache.clear()
+        synchronized(iconCacheLock) { iconCache.evictAll() }
+        synchronized(shortcutCacheLock) { shortcutIconCache.evictAll() }
         inFlightLoads.clear()
         MyBugLog.d("ICON") {
-            "configureIconPipeline shape=${config.iconShape} pack=${config.iconPackPackage} themed=${config.themedIconsEnabled}"
+            "configureIconPipeline shape=${config.iconShape} pack=${config.iconPackPackage} themed=${config.themedIconsEnabled} budgetKb=$maxIconCacheKb"
         }
         true
     }
@@ -179,27 +183,21 @@ class AppRepository(private val context: Context) {
     }
 
     /**
-     * Strict O(1) memory lookup. NEVER calls PackageManager on the main thread.
+     * Thread-safe O(1) memory lookup from bounded LruCache. NEVER calls PackageManager on Main thread.
      */
-    fun getCachedIcon(packageName: String): ImageBitmap? {
-        pinnedIconCache[packageName]?.let { return it }
-        return synchronized(drawerIconCache) { drawerIconCache.get(packageName) }
-    }
+    fun getCachedIcon(packageName: String): ImageBitmap? =
+        synchronized(iconCacheLock) { iconCache.get(packageName) }
 
     fun getAppIcon(packageName: String): ImageBitmap? = getCachedIcon(packageName)
 
     private fun putCachedIcon(packageName: String, image: ImageBitmap) {
-        if (packageName in pinnedPackages) {
-            pinnedIconCache[packageName] = image
-        } else {
-            synchronized(drawerIconCache) { drawerIconCache.put(packageName, image) }
-        }
+        synchronized(iconCacheLock) { iconCache.put(packageName, image) }
     }
 
     fun shortcutCacheKey(packageName: String, shortcutId: String): String = "$packageName::$shortcutId"
 
     fun getCachedShortcutIcon(packageName: String, shortcutId: String): ImageBitmap? =
-        shortcutIconCache[shortcutCacheKey(packageName, shortcutId)]
+        synchronized(shortcutCacheLock) { shortcutIconCache.get(shortcutCacheKey(packageName, shortcutId)) }
 
     suspend fun preloadIcons(packageNames: Collection<String>): Int = withContext(Dispatchers.Default) {
         var loaded = 0
@@ -361,11 +359,11 @@ class AppRepository(private val context: Context) {
      * gracefully returns an empty list if SecurityException occurs when not default home.
      */
     fun getCachedAppShortcuts(packageName: String): List<AppShortcutItem>? =
-        synchronized(appShortcutsCache) { appShortcutsCache.get(packageName) }
+        synchronized(shortcutsListLock) { appShortcutsCache.get(packageName) }
 
-    suspend fun loadAppShortcuts(packageName: String): List<AppShortcutItem> = withContext(Dispatchers.IO) {
+    suspend fun loadAppShortcuts(packageName: String): List<AppShortcutItem> = withContext(Dispatchers.Default) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return@withContext emptyList()
-        synchronized(appShortcutsCache) { appShortcutsCache.get(packageName) }?.let { cached ->
+        synchronized(shortcutsListLock) { appShortcutsCache.get(packageName) }?.let { cached ->
             return@withContext cached
         }
         val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
@@ -395,7 +393,8 @@ class AppRepository(private val context: Context) {
             chosen.map { info ->
                 val label = (info.shortLabel ?: info.longLabel ?: info.id).toString().trim()
                 val key = shortcutCacheKey(packageName, info.id)
-                if (!shortcutIconCache.containsKey(key)) {
+                val hasCached = synchronized(shortcutCacheLock) { shortcutIconCache.get(key) != null }
+                if (!hasCached) {
                     runCatching {
                         val iconDrawable = launcherApps.getShortcutIconDrawable(info, densityDpi)
                         if (iconDrawable != null) {
@@ -417,7 +416,7 @@ class AppRepository(private val context: Context) {
             }
         }.getOrNull() ?: return@withContext emptyList()
 
-        synchronized(appShortcutsCache) {
+        synchronized(shortcutsListLock) {
             appShortcutsCache.put(packageName, loaded)
         }
         loaded
@@ -428,7 +427,7 @@ class AppRepository(private val context: Context) {
      * off the main thread so Home Grid tiles display their crisp real shortcut artwork.
      */
     suspend fun preloadPinnedShortcutIcons(shortcuts: Collection<DesktopItem.PinnedShortcut>): Int =
-        withContext(Dispatchers.IO) {
+        withContext(Dispatchers.Default) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1 || shortcuts.isEmpty()) {
                 return@withContext 0
             }
@@ -439,7 +438,10 @@ class AppRepository(private val context: Context) {
             val byPackage = shortcuts.groupBy { it.packageName }
             for ((pkg, list) in byPackage) {
                 val missingIds = list.map { it.shortcutId }
-                    .filterNot { shortcutIconCache.containsKey(shortcutCacheKey(pkg, it)) }
+                    .filterNot { id ->
+                        val k = shortcutCacheKey(pkg, id)
+                        synchronized(shortcutCacheLock) { shortcutIconCache.get(k) != null }
+                    }
                 if (missingIds.isEmpty()) continue
                 runCatching {
                     val query = LauncherApps.ShortcutQuery().apply {
@@ -460,7 +462,7 @@ class AppRepository(private val context: Context) {
                             shape = activeConfig.iconShape,
                             useThemedMonochrome = false
                         )
-                        shortcutIconCache[shortcutCacheKey(pkg, info.id)] = bmp.asImageBitmap()
+                        putBoundedShortcutIcon(shortcutCacheKey(pkg, info.id), bmp.asImageBitmap())
                         loaded++
                     }
                 }
@@ -480,7 +482,7 @@ class AppRepository(private val context: Context) {
                 shape = activeConfig.iconShape,
                 useThemedMonochrome = false
             )
-            shortcutIconCache[shortcutCacheKey(info.`package`, info.id)] = bmp.asImageBitmap()
+            putBoundedShortcutIcon(shortcutCacheKey(info.`package`, info.id), bmp.asImageBitmap())
         }
     }
 
@@ -516,64 +518,96 @@ class AppRepository(private val context: Context) {
     }
 
     private fun putBoundedShortcutIcon(key: String, bitmap: ImageBitmap) {
-        if (shortcutIconCache.size >= 48 && !shortcutIconCache.containsKey(key)) {
-            val evictKey = shortcutIconCache.keys.firstOrNull()
-            if (evictKey != null) shortcutIconCache.remove(evictKey)
-        }
-        shortcutIconCache[key] = bitmap
+        synchronized(shortcutCacheLock) { shortcutIconCache.put(key, bitmap) }
     }
 
+    /**
+     * Evicts all unpinned drawer/search icons from the LruCache while keeping pinned Home + Dock
+     * icons warm for instant return.
+     */
     fun trimDrawerIconCache() {
-        val before = drawerIconCache.size()
-        if (before > 0) {
-            synchronized(drawerIconCache) { drawerIconCache.evictAll() }
-            MyBugLog.d("MEM") { "trimDrawerIconCache evicted=$before pinned=${pinnedIconCache.size}" }
+        val keep = pinnedPackages
+        var evicted = 0
+        synchronized(iconCacheLock) {
+            val keys = iconCache.snapshot().keys
+            for (pkg in keys) {
+                if (pkg !in keep) {
+                    if (iconCache.remove(pkg) != null) evicted++
+                }
+            }
+        }
+        synchronized(shortcutsListLock) { appShortcutsCache.evictAll() }
+        if (evicted > 0) {
+            MyBugLog.d("MEM") {
+                "trimDrawerIconCache evicted=$evicted remainingKb=${cachedIconSizeKb()}/$maxIconCacheKb"
+            }
         }
     }
 
+    /**
+     * Aggressively trims icon & shortcut caches down to [keepPackages] / [keepShortcutKeys]
+     * during TRIM_MEMORY_RUNNING_LOW / CRITICAL / COMPLETE.
+     */
     fun trimIconCache(
         keepPackages: Set<String>,
         keepShortcutKeys: Set<String> = emptySet()
     ) {
-        synchronized(drawerIconCache) { drawerIconCache.evictAll() }
-        val before = pinnedIconCache.size
         var evicted = 0
-        if (before > keepPackages.size) {
-            for (pkg in pinnedIconCache.keys) {
-                if (pkg !in keepPackages) {
-                    pinnedIconCache.remove(pkg)
-                    evicted++
+        synchronized(iconCacheLock) {
+            if (keepPackages.isEmpty()) {
+                evicted = iconCache.snapshot().size
+                iconCache.evictAll()
+            } else {
+                val keys = iconCache.snapshot().keys
+                for (pkg in keys) {
+                    if (pkg !in keepPackages && iconCache.remove(pkg) != null) {
+                        evicted++
+                    }
                 }
             }
         }
         var evictedShortcuts = 0
-        for (scKey in shortcutIconCache.keys) {
-            if (scKey !in keepShortcutKeys) {
-                shortcutIconCache.remove(scKey)
-                evictedShortcuts++
+        synchronized(shortcutCacheLock) {
+            if (keepShortcutKeys.isEmpty()) {
+                evictedShortcuts = shortcutIconCache.snapshot().size
+                shortcutIconCache.evictAll()
+            } else {
+                val scKeys = shortcutIconCache.snapshot().keys
+                for (scKey in scKeys) {
+                    if (scKey !in keepShortcutKeys && shortcutIconCache.remove(scKey) != null) {
+                        evictedShortcuts++
+                    }
+                }
             }
         }
+        synchronized(shortcutsListLock) { appShortcutsCache.evictAll() }
         MyBugLog.d("MEM") {
-            "trimIconCache evicted=$evicted remaining=${pinnedIconCache.size} evictedShortcuts=$evictedShortcuts"
+            "trimIconCache evicted=$evicted remainingKb=${cachedIconSizeKb()}/$maxIconCacheKb evictedShortcuts=$evictedShortcuts"
         }
     }
 
     fun invalidateIcon(packageName: String) {
-        pinnedIconCache.remove(packageName)
-        synchronized(drawerIconCache) { drawerIconCache.remove(packageName) }
-        synchronized(appShortcutsCache) { appShortcutsCache.remove(packageName) }
+        synchronized(iconCacheLock) { iconCache.remove(packageName) }
+        synchronized(shortcutsListLock) { appShortcutsCache.remove(packageName) }
     }
 
     fun clearIconCache() {
-        pinnedIconCache.clear()
-        synchronized(drawerIconCache) { drawerIconCache.evictAll() }
-        synchronized(appShortcutsCache) { appShortcutsCache.evictAll() }
-        shortcutIconCache.clear()
+        synchronized(iconCacheLock) { iconCache.evictAll() }
+        synchronized(shortcutsListLock) { appShortcutsCache.evictAll() }
+        synchronized(shortcutCacheLock) { shortcutIconCache.evictAll() }
     }
 
     companion object {
-        private const val MAX_DRAWER_ICON_CACHE = 96
+        private const val ICON_CACHE_HEAP_PERCENT = 12L
+        private const val MIN_ICON_CACHE_KB = 6 * 1024 // 6 MB floor
+        private const val MAX_ICON_CACHE_KB = 24 * 1024 // 24 MB ceiling
+        private const val MAX_SHORTCUT_ICON_CACHE_KB = 2 * 1024 // 2 MB ceiling for shortcut bitmaps
         private const val MAX_SHORTCUT_LIST_CACHE = 24
+
+        private fun bitmapSizeKb(bitmap: ImageBitmap): Int {
+            val bytes = bitmap.width.toLong() * bitmap.height.toLong() * 4L
+            return ((bytes + 1023L) / 1024L).toInt().coerceAtLeast(1)
+        }
     }
 
     fun launchApp(

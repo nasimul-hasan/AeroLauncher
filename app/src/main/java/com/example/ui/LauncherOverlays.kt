@@ -542,7 +542,7 @@ private fun FolderThreeByThreePage(
                                 onLongClick = { bounds -> if (!isReorderMode) onLongPressApp(app.packageName, bounds) },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .alpha(if (isBeingDragged) 0.25f else 1f)
+                                    .graphicsLayer { alpha = if (isBeingDragged) 0.25f else 1f }
                             )
                             if (isReorderMode && onReorderApp != null) {
                                 Row(

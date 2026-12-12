@@ -93,10 +93,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     override fun onCleared() {
+        storage.flushPendingSaves()
         if (PinShortcutBridge.onLiveShortcutPinned === pinShortcutHandler) {
             PinShortcutBridge.onLiveShortcutPinned = null
         }
         super.onCleared()
+    }
+
+    fun flushPendingWrites() {
+        storage.flushPendingSaves()
     }
 
     private fun observeNotificationBadges() {
@@ -321,24 +326,26 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onTrimMemory(level: Int) {
         if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
-            level == ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+            level == ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
         ) {
             // Evict non-pinned drawer/search bitmaps when leaving Home while keeping Home + Dock hot!
             repository.trimDrawerIconCache()
             return
         }
-        if (level != ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL &&
-            level < ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+        if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
         ) {
-            return
+            val state = _uiState.value
+            val keep = collectPackagesForPages(state.items, state.dockPackages, setOf(0))
+            val keepShortcuts = state.items
+                .filterIsInstance<DesktopItem.PinnedShortcut>()
+                .map { repository.shortcutCacheKey(it.packageName, it.shortcutId) }
+                .toSet()
+            repository.trimIconCache(keep, keepShortcuts)
         }
-        val state = _uiState.value
-        val keep = collectPackagesForPages(state.items, state.dockPackages, setOf(0))
-        val keepShortcuts = state.items
-            .filterIsInstance<DesktopItem.PinnedShortcut>()
-            .map { repository.shortcutCacheKey(it.packageName, it.shortcutId) }
-            .toSet()
-        repository.trimIconCache(keep, keepShortcuts)
     }
 
     private fun computeFrequentPackages(
@@ -1381,15 +1388,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun persistLayoutAsync(layout: PersistedLayout) {
-        viewModelScope.launch(Dispatchers.IO) {
-            persistMutex.withLock { storage.saveLayout(layout) }
-        }
+        storage.saveLayoutDebounced(layout)
     }
 
     private fun persistSettingsAsync(settings: LauncherSettings) {
-        viewModelScope.launch(Dispatchers.IO) {
-            persistMutex.withLock { storage.saveSettings(settings) }
-        }
+        storage.saveSettingsDebounced(settings)
     }
 
     private fun persistAndEmit(

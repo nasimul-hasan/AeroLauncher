@@ -2,18 +2,33 @@ package com.example.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * Lightweight local JSON persistence over SharedPreferences.
- * Stores home pages, 2x2 large folders, AppWidgets, dock apps, bar visibility,
- * hidden apps, and floating gesture settings across reboots.
+ * Supports 300ms debounced async writes on Dispatchers.IO to avoid blocking the Main thread
+ * during rapid drag-and-drop or slider adjustments while keeping flushPendingSaves() lossless.
  */
 class LauncherStorage(context: Context) {
 
     val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val saveLock = Any()
+    private var layoutSaveJob: Job? = null
+    private var settingsSaveJob: Job? = null
+    @Volatile
+    private var pendingLayout: PersistedLayout? = null
+    @Volatile
+    private var pendingSettings: LauncherSettings? = null
 
     init {
         migrateIfNeeded()
@@ -211,10 +226,40 @@ class LauncherStorage(context: Context) {
     }
 
     fun saveLayout(layout: PersistedLayout) {
+        synchronized(saveLock) {
+            layoutSaveJob?.cancel()
+            layoutSaveJob = null
+            pendingLayout = null
+        }
         prefs.edit().putString(KEY_LAYOUT_JSON, serializeLayoutJson(layout)).apply()
     }
 
+    /**
+     * Coalesces rapid layout edits with a 300ms debounce and serializes off the Main thread
+     * on Dispatchers.IO.
+     */
+    fun saveLayoutDebounced(layout: PersistedLayout, debounceMs: Long = SAVE_DEBOUNCE_MS) {
+        synchronized(saveLock) {
+            pendingLayout = layout
+            layoutSaveJob?.cancel()
+            layoutSaveJob = ioScope.launch {
+                delay(debounceMs)
+                val toWrite = synchronized(saveLock) {
+                    val snapshot = pendingLayout
+                    pendingLayout = null
+                    snapshot
+                } ?: return@launch
+                prefs.edit().putString(KEY_LAYOUT_JSON, serializeLayoutJson(toWrite)).apply()
+            }
+        }
+    }
+
     fun clearLayout() {
+        synchronized(saveLock) {
+            layoutSaveJob?.cancel()
+            layoutSaveJob = null
+            pendingLayout = null
+        }
         prefs.edit().remove(KEY_LAYOUT_JSON).apply()
     }
 
@@ -270,6 +315,60 @@ class LauncherStorage(context: Context) {
     }
 
     fun saveSettings(settings: LauncherSettings) {
+        synchronized(saveLock) {
+            settingsSaveJob?.cancel()
+            settingsSaveJob = null
+            pendingSettings = null
+        }
+        writeSettingsNow(settings)
+    }
+
+    /**
+     * Coalesces rapid settings slider/toggle changes with a 300ms debounce on Dispatchers.IO.
+     */
+    fun saveSettingsDebounced(settings: LauncherSettings, debounceMs: Long = SAVE_DEBOUNCE_MS) {
+        synchronized(saveLock) {
+            pendingSettings = settings
+            settingsSaveJob?.cancel()
+            settingsSaveJob = ioScope.launch {
+                delay(debounceMs)
+                val toWrite = synchronized(saveLock) {
+                    val snapshot = pendingSettings
+                    pendingSettings = null
+                    snapshot
+                } ?: return@launch
+                writeSettingsNow(toWrite)
+            }
+        }
+    }
+
+    /**
+     * Immediately flushes any pending debounced layout or settings write asynchronously on IO
+     * (called on Activity onStop / ViewModel onCleared so no edit is ever lost).
+     */
+    fun flushPendingSaves() {
+        val layoutSnapshot: PersistedLayout?
+        val settingsSnapshot: LauncherSettings?
+        synchronized(saveLock) {
+            layoutSaveJob?.cancel()
+            layoutSaveJob = null
+            settingsSaveJob?.cancel()
+            settingsSaveJob = null
+            layoutSnapshot = pendingLayout
+            pendingLayout = null
+            settingsSnapshot = pendingSettings
+            pendingSettings = null
+        }
+        if (layoutSnapshot == null && settingsSnapshot == null) return
+        ioScope.launch {
+            layoutSnapshot?.let {
+                prefs.edit().putString(KEY_LAYOUT_JSON, serializeLayoutJson(it)).apply()
+            }
+            settingsSnapshot?.let { writeSettingsNow(it) }
+        }
+    }
+
+    private fun writeSettingsNow(settings: LauncherSettings) {
         prefs.edit()
             .putBoolean(KEY_APP_DRAWER, settings.appDrawerEnabled)
             .putBoolean(KEY_CLOCK_HEADER, settings.showClockHeader)
@@ -505,6 +604,7 @@ class LauncherStorage(context: Context) {
     }
 
     companion object {
+        const val SAVE_DEBOUNCE_MS = 300L
         const val MAX_BACKUP_BYTES = 1_048_576 // 1 MiB safe ceiling for external JSON backups
         const val MAX_IMPORT_PAGES = 25
         const val MAX_IMPORT_ITEMS = 500

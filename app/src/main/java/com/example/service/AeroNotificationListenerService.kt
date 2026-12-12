@@ -27,33 +27,38 @@ class AeroNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (shouldIgnoreNotification(sbn)) return
         recountActiveNotifications()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        if (shouldIgnoreNotification(sbn)) return
         recountActiveNotifications()
+    }
+
+    private fun shouldIgnoreNotification(sbn: StatusBarNotification?): Boolean {
+        if (sbn == null) return true
+        val pkg = sbn.packageName ?: return true
+        if (pkg == packageName) return true
+        val notif = sbn.notification ?: return true
+        val flags = notif.flags
+        return sbn.isOngoing ||
+            (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
+            (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0 ||
+            (flags and Notification.FLAG_GROUP_SUMMARY) != 0
     }
 
     private fun recountActiveNotifications() {
         val active = runCatching { activeNotifications }.getOrNull() ?: return
         val counts = HashMap<String, Int>()
         for (sbn in active) {
+            if (shouldIgnoreNotification(sbn)) continue
             val pkg = sbn.packageName ?: continue
-            if (pkg == packageName) continue
-            val notif = sbn.notification ?: continue
-            // Skip ongoing notifications (e.g., music players, VPN, foreground services)
-            // and group summary wrappers so badge counts stay crisp and accurate.
-            val flags = notif.flags
-            if (sbn.isOngoing ||
-                (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
-                (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0 ||
-                (flags and Notification.FLAG_GROUP_SUMMARY) != 0
-            ) {
-                continue
-            }
             counts[pkg] = (counts[pkg] ?: 0) + 1
         }
-        _badgeCounts.value = counts
+        if (_badgeCounts.value != counts) {
+            _badgeCounts.value = counts
+        }
     }
 
     companion object {

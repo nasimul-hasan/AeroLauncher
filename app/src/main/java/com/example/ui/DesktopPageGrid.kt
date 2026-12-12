@@ -34,12 +34,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -342,7 +342,11 @@ internal fun DesktopPageGrid(
                             )
                         }
                     }
-                    Modifier.offset { reflowAnim.value }
+                    Modifier.graphicsLayer {
+                        val o = reflowAnim.value
+                        translationX = o.x.toFloat()
+                        translationY = o.y.toFloat()
+                    }
                 } else {
                     Modifier
                 }
@@ -352,7 +356,7 @@ internal fun DesktopPageGrid(
                         .offset(x = xOffset, y = yOffset)
                         .then(reflowOffsetModifier)
                         .size(width = itemW, height = itemH)
-                        .then(if (isBeingDragged) Modifier.alpha(0.18f) else Modifier)
+                        .then(if (isBeingDragged) Modifier.graphicsLayer { alpha = 0.18f } else Modifier)
                 ) {
                     when (item) {
                         is DesktopItem.AppShortcut -> {

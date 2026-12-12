@@ -141,11 +141,11 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || isAutomationRunning || isTouchActive) return
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val eventPkg = event.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
-            val eventClass = event.className?.toString().orEmpty()
-            onForegroundPackageEvent(eventPkg, eventClass)
-        }
+        if (!settings.floatingHandleEnabled) return
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val eventPkg = event.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
+        val eventClass = event.className?.toString().orEmpty()
+        onForegroundPackageEvent(eventPkg, eventClass)
     }
 
     override fun onInterrupt() {

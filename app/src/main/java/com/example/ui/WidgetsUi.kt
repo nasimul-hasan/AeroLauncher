@@ -122,7 +122,7 @@ fun WidgetView(
     val currentOnDrag by rememberUpdatedState(onDrag)
     val currentOnEndDrag by rememberUpdatedState(onEndDrag)
 
-    val animatedScale by animateFloatAsState(
+    val animatedScaleState = animateFloatAsState(
         targetValue = if (isBeingDragged) 1.03f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMedium),
         label = "widgetScale",
@@ -134,8 +134,9 @@ fun WidgetView(
                 if (it.isAttached) boundsInRoot = it.boundsInRoot()
             }
             .graphicsLayer {
-                scaleX = animatedScale
-                scaleY = animatedScale
+                val s = animatedScaleState.value
+                scaleX = s
+                scaleY = s
                 alpha = if (isBeingDragged) 0.25f else 1f
             }
             .clip(WidgetFrameShape),
@@ -523,13 +524,13 @@ private fun ResizeHandlePill(
     isActive: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val alpha by animateFloatAsState(if (isActive) 1f else 0.25f, label = "handleAlpha")
+    val alphaState = animateFloatAsState(if (isActive) 1f else 0.25f, label = "handleAlpha")
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.primary,
         shadowElevation = 4.dp,
         modifier = modifier
-            .graphicsLayer { this.alpha = alpha }
+            .graphicsLayer { alpha = alphaState.value }
             .border(2.dp, PopupGlassSurface, CircleShape)
             .let {
                 if (isVertical) it.width(10.dp).height(34.dp)

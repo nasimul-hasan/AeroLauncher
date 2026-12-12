@@ -504,7 +504,7 @@ internal fun PersistentDockBar(
                             onClick = { onLaunchApp(app.packageName, slotIndex) },
                             onPreLongPressHint = { onPreLongPressApp(app.packageName) },
                             onLongClick = { bounds -> onLongPressApp(app.packageName, bounds) },
-                            modifier = if (isBeingDraggedFromDock) Modifier.alpha(0.18f) else Modifier,
+                            modifier = if (isBeingDraggedFromDock) Modifier.graphicsLayer { alpha = 0.18f } else Modifier,
                             dragThresholdPxOverride = sharedDragThresholdPx
                         )
                     } else {

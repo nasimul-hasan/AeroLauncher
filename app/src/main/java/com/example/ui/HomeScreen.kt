@@ -140,6 +140,7 @@ private fun launchWallpaperPicker(context: Context) {
 fun HomeScreen(
     state: LauncherUiState,
     homeButtonTick: Int = 0,
+    isHomeStarted: Boolean = true,
     iconProvider: (String) -> ImageBitmap?,
     shortcutIconProvider: (String, String) -> ImageBitmap? = { _, _ -> null },
     widgetController: WidgetController? = null,
@@ -260,6 +261,17 @@ fun HomeScreen(
     // Zero-Recomposition Root-Tracked Drag-and-Drop State (60/120fps)
     // -------------------------------------------------------------------------
     val dragState = remember { DragOverlayState() }
+
+    // Pause/settle transient Home gestures & animations when MainActivity enters onStop()
+    LaunchedEffect(isHomeStarted) {
+        if (!isHomeStarted) {
+            if (dragState.activeSource != null || dragState.isPressHeld) {
+                dragState.reset()
+            }
+            activeResizeWidgetId = null
+            extraDragPages = 0
+        }
+    }
 
     // Non-state geometry refs updated via onGloballyPositioned without triggering recomposition
     val rootBoundsHolder = remember { object { var rect: Rect? = null } }
@@ -1216,9 +1228,8 @@ fun HomeScreen(
                         userScrollEnabled = !dragState.isPressHeld &&
                             dragState.activeSource == null &&
                             activeResizeWidgetId == null,
-                        // Keep up to 4 desktop pages permanently composed so swiping 0<->1<->2 NEVER
-                        // disposes/cold-recomposes far pages mid-swipe!
-                        beyondViewportPageCount = (pageCount - 1).coerceIn(1, 3),
+                        // Keep adjacent left/right pages warm for 60/120fps swipes while capping off-screen RAM
+                        beyondViewportPageCount = 1,
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("home_horizontal_pager")
@@ -1409,16 +1420,19 @@ fun HomeScreen(
 
         // Expanded Folder Overlay (origin-anchored zoom morph; stays mounted invisibly
         // if user drags an app outside its boundary while root Box tracks pointer until drop!)
-        val expandedFolder = state.items
-            .filterIsInstance<DesktopItem.FolderItem>()
-            .firstOrNull { it.id == state.expandedFolderId }
+        val expandedFolder = remember(state.items, state.expandedFolderId) {
+            val targetId = state.expandedFolderId ?: return@remember null
+            state.items.firstOrNull { it is DesktopItem.FolderItem && it.id == targetId } as? DesktopItem.FolderItem
+        }
         if (expandedFolder != null) {
-            val isDraggingOutsideFolder = dragState.activeSource is DragSourceItem.ExpandedFolderApp &&
-                dragState.hasExitedExpandedFolder
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(if (isDraggingOutsideFolder) 0f else 1f)
+                    .graphicsLayer {
+                        val draggingOutside = dragState.activeSource is DragSourceItem.ExpandedFolderApp &&
+                            dragState.hasExitedExpandedFolder
+                        alpha = if (draggingOutside) 0f else 1f
+                    }
             ) {
                 ExpandedFolderOverlay(
                     folder = expandedFolder,
