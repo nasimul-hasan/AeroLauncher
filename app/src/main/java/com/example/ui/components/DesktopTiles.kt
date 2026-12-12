@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -158,6 +159,23 @@ private fun Modifier.pressScaleLayerIfActive(scaleState: State<Float>): Modifier
             }
         }
     }
+
+@Composable
+private fun PressScaleBox(
+    pressedProvider: () -> Boolean,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val pressScaleState = rememberZeroIdlePressScale(pressedProvider())
+    Box(
+        contentAlignment = contentAlignment,
+        modifier = Modifier
+            .pressScaleLayerIfActive(pressScaleState)
+            .then(modifier),
+        content = content
+    )
+}
 
 @Immutable
 data class TileDragCallbacks(
@@ -341,9 +359,9 @@ fun AppIconTile(
     callbacks.onLongClick = onLongClick
     callbacks.dragCallbacks = dragCallbacks
 
-    // Zero-idle-coroutine press-bounce: 0 Animatables/coroutines at rest, crisp spring on touch!
-    var pointerPressed by remember { mutableStateOf(false) }
-    val pressScaleState = rememberZeroIdlePressScale(pointerPressed)
+    // Zero-idle-coroutine press-bounce: 0 Animatables/coroutines at rest, and state read stays
+    // isolated inside PressScaleBox so parent tile, text label, and gestures never recompose!
+    val pointerPressedState = remember { mutableStateOf(false) }
 
     val fireClick = {
         val cb = callbacks.onClickWithBounds
@@ -363,7 +381,7 @@ fun AppIconTile(
                     dragThresholdPx = dragThresholdPx,
                     getLayoutCoords = { coordsHolder.coords },
                     onTap = { fireClick() },
-                    onPressedChange = { pointerPressed = it },
+                    onPressedChange = { pointerPressedState.value = it },
                     onPreLongPressHint = { callbacks.onPreLongPressHint?.invoke() },
                     onPressHoldChange = { held ->
                         callbacks.dragCallbacks?.onPressHoldChange?.invoke(held)
@@ -416,9 +434,9 @@ fun AppIconTile(
         if (showLabel && topInset > 0.dp) {
             Spacer(modifier = Modifier.height(topInset))
         }
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.pressScaleLayerIfActive(pressScaleState)
+        PressScaleBox(
+            pressedProvider = { pointerPressedState.value },
+            contentAlignment = Alignment.Center
         ) {
             if (showFolderMergeRing) {
                 val accent = MaterialTheme.colorScheme.primary
@@ -590,8 +608,7 @@ fun PinnedShortcutTile(
     callbacks.onLongClick = onLongClick
     callbacks.dragCallbacks = dragCallbacks
 
-    var pointerPressed by remember { mutableStateOf(false) }
-    val pressScaleState = rememberZeroIdlePressScale(pointerPressed)
+    val pointerPressedState = remember { mutableStateOf(false) }
 
     val gestureModifier = if (dragCallbacks != null) {
         Modifier
@@ -601,7 +618,7 @@ fun PinnedShortcutTile(
                     dragThresholdPx = dragThresholdPx,
                     getLayoutCoords = { coordsHolder.coords },
                     onTap = { callbacks.onClick() },
-                    onPressedChange = { pointerPressed = it },
+                    onPressedChange = { pointerPressedState.value = it },
                     onPressHoldChange = { held ->
                         callbacks.dragCallbacks?.onPressHoldChange?.invoke(held)
                     },
@@ -657,9 +674,9 @@ fun PinnedShortcutTile(
         if (showLabel && topInset > 0.dp) {
             Spacer(modifier = Modifier.height(topInset))
         }
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.pressScaleLayerIfActive(pressScaleState)
+        PressScaleBox(
+            pressedProvider = { pointerPressedState.value },
+            contentAlignment = Alignment.Center
         ) {
             AppIconImage(
                 packageName = shortcut.packageName,
@@ -763,8 +780,7 @@ fun CompactFolderTile(
     callbacks.onLongClick = onLongClick
     callbacks.dragCallbacks = dragCallbacks
 
-    var pointerPressed by remember { mutableStateOf(false) }
-    val pressScaleState = rememberZeroIdlePressScale(pointerPressed)
+    val pointerPressedState = remember { mutableStateOf(false) }
 
     val fireOpenFolder = {
         val cb = callbacks.onOpenFolderWithBounds
@@ -784,7 +800,7 @@ fun CompactFolderTile(
                     dragThresholdPx = dragThresholdPx,
                     getLayoutCoords = { coordsHolder.coords },
                     onTap = { fireOpenFolder() },
-                    onPressedChange = { pointerPressed = it },
+                    onPressedChange = { pointerPressedState.value = it },
                     onPressHoldChange = { held ->
                         callbacks.dragCallbacks?.onPressHoldChange?.invoke(held)
                     },
@@ -836,7 +852,10 @@ fun CompactFolderTile(
         if (topInset > 0.dp) {
             Spacer(modifier = Modifier.height(topInset))
         }
-        Box(modifier = Modifier.pressScaleLayerIfActive(pressScaleState)) {
+        PressScaleBox(
+            pressedProvider = { pointerPressedState.value },
+            contentAlignment = Alignment.TopStart
+        ) {
             CompactFolderPreviewGrid(
                 folder = folder,
                 appMap = appMap,
@@ -1045,8 +1064,7 @@ fun LargeFolderCard(
     callbacks.onLaunchAppWithBounds = onLaunchAppWithBounds
     callbacks.dragCallbacks = dragCallbacks
 
-    var isCardPressed by remember { mutableStateOf(false) }
-    val pressScaleState = rememberZeroIdlePressScale(isCardPressed)
+    val isCardPressedState = remember { mutableStateOf(false) }
 
     val horizontalInset = ((cellWidth - iconSize) / 2f).coerceIn(4.dp, 12.dp)
     val maxAllowedCardHeight = (cellHeight * 2 - topInset - HOME_LABEL_GAP - HOME_LABEL_HEIGHT)
@@ -1068,7 +1086,7 @@ fun LargeFolderCard(
                     onTap = { localPos ->
                         resolveLargeFolderSlotTap(localPos, boxHolder, cardHolder, callbacks, cardPaddingPx)
                     },
-                    onPressedChange = { isCardPressed = it },
+                    onPressedChange = { isCardPressedState.value = it },
                     onPressHoldChange = { held ->
                         callbacks.dragCallbacks?.onPressHoldChange?.invoke(held)
                     },
@@ -1101,7 +1119,7 @@ fun LargeFolderCard(
                     onTap = { localPos ->
                         resolveLargeFolderSlotTap(localPos, boxHolder, cardHolder, callbacks, cardPaddingPx)
                     },
-                    onPressedChange = { isCardPressed = it },
+                    onPressedChange = { isCardPressedState.value = it },
                     onLongPressMenu = { bounds ->
                         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         callbacks.onLongClickFolder(bounds)
@@ -1132,10 +1150,11 @@ fun LargeFolderCard(
                 .height(alignedCardHeight)
                 .then(cardGestureModifier)
         ) {
-            Box(
+            PressScaleBox(
+                pressedProvider = { isCardPressedState.value },
+                contentAlignment = Alignment.TopStart,
                 modifier = Modifier
                     .fillMaxSize()
-                    .pressScaleLayerIfActive(pressScaleState)
                     .clip(LARGE_FOLDER_SHAPE)
                     .background(FolderGlassSurface)
                     .then(
