@@ -51,14 +51,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -119,7 +115,6 @@ fun LauncherSettingsOverlay(
     installedIconPacks: List<IconPackInfo> = emptyList(),
     iconProvider: ((String) -> ImageBitmap?)? = null,
     onDismiss: () -> Unit,
-    onSettledOpaqueChange: (Boolean) -> Unit = {},
     onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onToggleHideApp: (String) -> Unit = {},
     onOpenWidgets: () -> Unit = {},
@@ -140,14 +135,10 @@ fun LauncherSettingsOverlay(
     val context = LocalContext.current
     var activeCategory by remember { mutableStateOf<SettingsCategory?>(null) }
     var isClosing by remember { mutableStateOf(false) }
-    val latestOnSettledOpaqueChange by rememberUpdatedState(onSettledOpaqueChange)
 
     val requestDismiss = remember(onDismiss) {
         {
-            if (!isClosing) {
-                latestOnSettledOpaqueChange(false)
-                isClosing = true
-            }
+            if (!isClosing) isClosing = true
         }
     }
 
@@ -169,16 +160,6 @@ fun LauncherSettingsOverlay(
             }
         }
     )
-
-    val isSettledOpaque by remember {
-        derivedStateOf { !isClosing && springProgressState.value >= 0.99f }
-    }
-    LaunchedEffect(isSettledOpaque) {
-        latestOnSettledOpaqueChange(isSettledOpaque)
-    }
-    DisposableEffect(Unit) {
-        onDispose { latestOnSettledOpaqueChange(false) }
-    }
 
     var showFreeformDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
