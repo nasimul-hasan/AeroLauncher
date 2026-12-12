@@ -35,6 +35,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.HomeScreen
+import com.example.ui.components.LocalIconLoadTick
 import com.example.ui.components.LocalWallpaperIsLight
 import com.example.ui.theme.AeroLauncherTheme
 import com.example.util.MyBugLog
@@ -192,7 +193,10 @@ class MainActivity : ComponentActivity() {
                     // Stay on Home desktop
                 }
 
-                CompositionLocalProvider(LocalWallpaperIsLight provides isLightWallpaper) {
+                CompositionLocalProvider(
+                    LocalWallpaperIsLight provides isLightWallpaper,
+                    LocalIconLoadTick provides viewModel.iconLoadTick
+                ) {
                     HomeScreen(
                         state = state,
                         popupShortcutsFlow = viewModel.popupShortcutsState,

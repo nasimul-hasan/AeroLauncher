@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,6 +101,19 @@ private val BADGE_DOT_COLOR = Color(0xFFFF453A)
  * crisp dark ink with a soft white halo — matching Pixel Launcher, One UI, and Lawnchair.
  */
 val LocalWallpaperIsLight = compositionLocalOf { false }
+
+private val STATIC_INT_ZERO: State<Int> = object : State<Int> {
+    override val value: Int = 0
+}
+
+/**
+ * Isolated icon-load tick read ONLY inside [AppIconImage] when a tile's bitmap is still null
+ * (awaiting off-thread decode). Already-cached icons on Home, Dock, and Drawer never read this
+ * state, preventing global recomposition storms during App Drawer scrolling or background warmup.
+ */
+val LocalIconLoadTick = staticCompositionLocalOf<State<Int>> { STATIC_INT_ZERO }
+
+private class IconBitmapHolder(var bitmap: ImageBitmap?)
 
 private val LIGHT_WALLPAPER_INK = Color(0xFF14161A)
 
@@ -234,7 +248,26 @@ fun AppIconImage(
     bitmapOverride: ImageBitmap? = null,
     modifier: Modifier = Modifier
 ) {
-    val bitmap = bitmapOverride ?: remember(packageName, iconCacheVersion) { iconProvider(packageName) }
+    val bitmap = if (bitmapOverride != null) {
+        bitmapOverride
+    } else {
+        val holder = remember(packageName, iconCacheVersion) {
+            IconBitmapHolder(iconProvider(packageName))
+        }
+        val current = holder.bitmap
+        if (current != null) {
+            current
+        } else {
+            val tick = LocalIconLoadTick.current.value
+            val refreshed = remember(packageName, iconCacheVersion, tick) {
+                iconProvider(packageName)
+            }
+            if (refreshed != null) {
+                holder.bitmap = refreshed
+            }
+            refreshed
+        }
+    }
     if (bitmap != null) {
         // Bitmaps returned by AppRepository are already pre-masked off-thread to active IconShape,
         // so omitting Modifier.clip(shape) avoids 30 redundant Skia clip-path passes per page!
@@ -448,6 +481,86 @@ fun AppIconTile(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+        }
+    }
+}
+
+/**
+ * Ultra-lightweight App Drawer tile stripped of desktop drag/press-scale/density/theme-lookup
+ * overhead so opening App Drawer and fast-flinging 100+ apps stays locked at 60fps.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun DrawerAppTile(
+    app: AppEntry,
+    iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int = 0,
+    iconShape: IconShape = IconShape.REALME_SQUIRCLE,
+    badgeCount: Int = 0,
+    badgeMode: NotificationBadgeMode = NotificationBadgeMode.DOT_ONLY,
+    iconSize: Dp = 46.dp,
+    labelTextStyle: TextStyle,
+    hostView: android.view.View,
+    onLaunchApp: (String, Rect?) -> Unit,
+    onLongPressApp: (AppEntry, Rect?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val coordsHolder = remember { TileCoordsHolder() }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Top,
+        modifier = modifier
+            .onPlaced { coordsHolder.coords = it }
+            .combinedClickable(
+                interactionSource = null,
+                indication = null,
+                onClick = {
+                    val c = coordsHolder.coords
+                    onLaunchApp(app.packageName, if (c != null && c.isAttached) c.boundsInRoot() else null)
+                },
+                onLongClick = {
+                    hostView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    val c = coordsHolder.coords
+                    onLongPressApp(app, if (c != null && c.isAttached) c.boundsInRoot() else null)
+                }
+            )
+            .padding(horizontal = 2.dp)
+            .testTag("app_tile_${app.packageName}")
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            AppIconImage(
+                packageName = app.packageName,
+                label = app.label,
+                iconProvider = iconProvider,
+                size = iconSize,
+                iconShape = iconShape,
+                iconCacheVersion = iconCacheVersion
+            )
+            if (badgeCount > 0) {
+                NotificationBadgePill(
+                    count = badgeCount,
+                    mode = badgeMode,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 3.dp, y = (-3).dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(HOME_LABEL_GAP))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(HOME_LABEL_HEIGHT)
+        ) {
+            Text(
+                text = app.label,
+                style = labelTextStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

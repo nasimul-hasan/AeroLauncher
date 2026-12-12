@@ -30,7 +30,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,186 +71,252 @@ internal fun HomeGridSettingsPage(
     iconProvider: ((String) -> ImageBitmap?)?,
     onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    val scalePercent = (settings.iconScale * 100f).roundToInt()
-    val previewApps = remember(allApps, settings.gridColumns) {
-        allApps.take(settings.gridColumns)
+    // Buffer iconScale locally during Slider drag so live preview runs at 60fps without
+    // recomposing the entire desktop or writing to disk on every drag tick!
+    var draftScale by remember(settings.iconScale) {
+        mutableFloatStateOf(settings.iconScale.coerceIn(0.85f, 1.15f))
     }
 
-    // Live Grid & Icon Scale Preview
     SettingsSectionCard(title = "Live Grid & Icon Preview") {
-        val previewIconSize = (HOME_ICON_SIZE * settings.iconScale).coerceIn(44.dp, 64.dp)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF101521))
-                .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp))
-                .padding(horizontal = 10.dp, vertical = 14.dp)
-                .testTag("settings_live_grid_preview")
+        HomeGridLivePreviewBox(
+            gridColumns = settings.gridColumns,
+            iconShape = settings.iconShape,
+            iconScale = draftScale,
+            showHomeLabels = settings.showHomeLabels,
+            allApps = allApps,
+            iconProvider = iconProvider
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        HomeGridPresetRow(
+            gridColumns = settings.gridColumns,
+            gridRows = settings.gridRows,
+            onSelectPreset = { cols, rows ->
+                onUpdateSettings { it.copy(gridColumns = cols, gridRows = rows) }
+            }
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        HomeIconScaleControl(
+            draftScale = draftScale,
+            onDraftScaleChange = { draftScale = it },
+            onCommitScale = { committed ->
+                if (committed != settings.iconScale) {
+                    onUpdateSettings { it.copy(iconScale = committed) }
+                }
+            }
+        )
+    }
+
+    HomeDesktopBehaviorSection(
+        settings = settings,
+        onUpdateSettings = onUpdateSettings
+    )
+}
+
+@Composable
+private fun HomeGridLivePreviewBox(
+    gridColumns: Int,
+    iconShape: IconShape,
+    iconScale: Float,
+    showHomeLabels: Boolean,
+    allApps: List<AppEntry>,
+    iconProvider: ((String) -> ImageBitmap?)?
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val previewApps = remember(allApps, gridColumns) { allApps.take(gridColumns) }
+    val previewIconSize = (HOME_ICON_SIZE * iconScale).coerceIn(44.dp, 64.dp)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF101521))
+            .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp))
+            .padding(horizontal = 10.dp, vertical = 14.dp)
+            .testTag("settings_live_grid_preview")
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.Top,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.Top,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                for (col in 0 until settings.gridColumns) {
-                    val sampleApp = previewApps.getOrNull(col)
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        if (sampleApp != null && iconProvider != null) {
-                            AppIconImage(
-                                packageName = sampleApp.packageName,
-                                label = sampleApp.label,
-                                iconProvider = iconProvider,
-                                size = previewIconSize,
-                                cornerRadius = 14.dp
-                            )
-                        } else {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(previewIconSize)
-                                    .clip(settings.iconShape.toComposeShape())
-                                    .background(accent.copy(alpha = 0.28f))
-                            ) {
-                                Icon(
-                                    imageVector = AeroIcons.Apps,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(previewIconSize * 0.45f)
-                                )
-                            }
-                        }
-                        if (settings.showHomeLabels) {
-                            Spacer(modifier = Modifier.height(5.dp))
-                            Text(
-                                text = sampleApp?.label ?: "App ${col + 1}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                color = TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 2.dp)
+            for (col in 0 until gridColumns) {
+                val sampleApp = previewApps.getOrNull(col)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (sampleApp != null && iconProvider != null) {
+                        AppIconImage(
+                            packageName = sampleApp.packageName,
+                            label = sampleApp.label,
+                            iconProvider = iconProvider,
+                            size = previewIconSize,
+                            cornerRadius = 14.dp
+                        )
+                    } else {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(previewIconSize)
+                                .clip(iconShape.toComposeShape())
+                                .background(accent.copy(alpha = 0.28f))
+                        ) {
+                            Icon(
+                                imageVector = AeroIcons.Apps,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(previewIconSize * 0.45f)
                             )
                         }
+                    }
+                    if (showHomeLabels) {
+                        Spacer(modifier = Modifier.height(5.dp))
+                        Text(
+                            text = sampleApp?.label ?: "App ${col + 1}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 2.dp)
+                        )
                     }
                 }
             }
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(14.dp))
-        Text(
-            text = "Home Screen Grid",
-            style = MaterialTheme.typography.titleSmall,
-            color = TextPrimary
-        )
-        Text(
-            text = "Changing grid size safely reflows icons without losing apps or folders.",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextSecondary
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            HomeGridPreset.entries.forEach { preset ->
-                val selected = settings.gridColumns == preset.columns && settings.gridRows == preset.rows
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) accent.copy(alpha = 0.18f) else ObsidianCard)
-                        .border(
-                            1.dp,
-                            if (selected) accent else ObsidianBorder,
-                            RoundedCornerShape(14.dp)
-                        )
-                        .clickable {
-                            onUpdateSettings {
-                                it.copy(gridColumns = preset.columns, gridRows = preset.rows)
-                            }
-                        }
-                        .padding(vertical = 11.dp, horizontal = 6.dp)
-                        .testTag("grid_preset_${preset.name.lowercase()}")
-                ) {
-                    Text(
-                        text = "${preset.columns} × ${preset.rows}",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (selected) accent else TextPrimary
+@Composable
+private fun HomeGridPresetRow(
+    gridColumns: Int,
+    gridRows: Int,
+    onSelectPreset: (Int, Int) -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Text(
+        text = "Home Screen Grid",
+        style = MaterialTheme.typography.titleSmall,
+        color = TextPrimary
+    )
+    Text(
+        text = "Changing grid size safely reflows icons without losing apps or folders.",
+        style = MaterialTheme.typography.labelSmall,
+        color = TextSecondary
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        HomeGridPreset.entries.forEach { preset ->
+            val selected = gridColumns == preset.columns && gridRows == preset.rows
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (selected) accent.copy(alpha = 0.18f) else ObsidianCard)
+                    .border(
+                        1.dp,
+                        if (selected) accent else ObsidianBorder,
+                        RoundedCornerShape(14.dp)
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = when (preset) {
-                            HomeGridPreset.COMPACT_4X5 -> "Roomy"
-                            HomeGridPreset.STANDARD_5X6 -> "Balanced"
-                            HomeGridPreset.DENSE_5X7 -> "Dense"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-        Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = "Icon Size Scale",
-                style = MaterialTheme.typography.titleSmall,
-                color = TextPrimary
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .clickable { onSelectPreset(preset.columns, preset.rows) }
+                    .padding(vertical = 11.dp, horizontal = 6.dp)
+                    .testTag("grid_preset_${preset.name.lowercase()}")
             ) {
-                if (scalePercent != 100) {
-                    Text(
-                        text = "Reset",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = accent,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(accent.copy(alpha = 0.14f))
-                            .clickable { onUpdateSettings { it.copy(iconScale = 1.0f) } }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                            .testTag("settings_icon_scale_reset")
-                    )
-                }
                 Text(
-                    text = "$scalePercent%",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = accent
+                    text = "${preset.columns} × ${preset.rows}",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (selected) accent else TextPrimary
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = when (preset) {
+                        HomeGridPreset.COMPACT_4X5 -> "Roomy"
+                        HomeGridPreset.STANDARD_5X6 -> "Balanced"
+                        HomeGridPreset.DENSE_5X7 -> "Dense"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        Slider(
-            value = settings.iconScale.coerceIn(0.85f, 1.15f),
-            onValueChange = { raw ->
-                val snapped = (raw * 20f).roundToInt() / 20f
-                onUpdateSettings { it.copy(iconScale = snapped.coerceIn(0.85f, 1.15f)) }
-            },
-            valueRange = 0.85f..1.15f,
-            steps = 5,
-            colors = SliderDefaults.colors(
-                thumbColor = accent,
-                activeTrackColor = accent
-            ),
-            modifier = Modifier.testTag("settings_icon_scale_slider")
-        )
     }
+}
 
-    // Desktop Behavior
+@Composable
+private fun HomeIconScaleControl(
+    draftScale: Float,
+    onDraftScaleChange: (Float) -> Unit,
+    onCommitScale: (Float) -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val scalePercent = (draftScale * 100f).roundToInt()
+    Row(
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = "Icon Size Scale",
+            style = MaterialTheme.typography.titleSmall,
+            color = TextPrimary
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (scalePercent != 100) {
+                Text(
+                    text = "Reset",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(accent.copy(alpha = 0.14f))
+                        .clickable {
+                            onDraftScaleChange(1.0f)
+                            onCommitScale(1.0f)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .testTag("settings_icon_scale_reset")
+                )
+            }
+            Text(
+                text = "$scalePercent%",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = accent
+            )
+        }
+    }
+    Slider(
+        value = draftScale.coerceIn(0.85f, 1.15f),
+        onValueChange = { raw ->
+            val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.15f)
+            if (snapped != draftScale) {
+                onDraftScaleChange(snapped)
+            }
+        },
+        onValueChangeFinished = { onCommitScale(draftScale) },
+        valueRange = 0.85f..1.15f,
+        steps = 5,
+        colors = SliderDefaults.colors(
+            thumbColor = accent,
+            activeTrackColor = accent
+        ),
+        modifier = Modifier.testTag("settings_icon_scale_slider")
+    )
+}
+
+@Composable
+private fun HomeDesktopBehaviorSection(
+    settings: LauncherSettings,
+    onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit
+) {
     SettingsSectionCard(title = "Desktop & System Bars") {
         SettingsToggleRow(
             title = "Show App Labels on Home Screen",

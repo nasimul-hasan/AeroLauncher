@@ -6,6 +6,8 @@ import android.content.pm.ShortcutInfo
 import android.os.Build
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -84,10 +86,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _popupShortcutsState = MutableStateFlow(PopupShortcutsUiState())
     val popupShortcutsState: StateFlow<PopupShortcutsUiState> = _popupShortcutsState.asStateFlow()
 
+    // Isolated icon-load tick read ONLY by uncached placeholder tiles in AppIconImage,
+    // eliminating full-launcher recompositions while scrolling App Drawer or warming pages.
+    private val _iconLoadTick = mutableIntStateOf(0)
+    val iconLoadTick: State<Int> = _iconLoadTick
+
     // Coalesced off-thread loader for any uncached icon requested by Compose
     private val pendingIconPackages = ConcurrentHashMap.newKeySet<String>()
     private var iconBatchJob: Job? = null
     private var backgroundWarmJob: Job? = null
+    private var drawerWarmJob: Job? = null
     private var shortcutLoadJob: Job? = null
     private var t9BuildJob: Job? = null
     private var activeShortcutPackage: String? = null
@@ -268,7 +276,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 delay(16L)
             }
             if (totalLoaded > 0) {
-                _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
+                bumpIconLoadTick()
             }
         }
     }
@@ -332,7 +340,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.Default) {
             val loaded = repository.preloadIcons(missing)
             if (loaded > 0) {
-                _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
+                bumpIconLoadTick()
             }
         }
     }
@@ -447,16 +455,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return repository.getCachedShortcutIcon(packageName, shortcutId)
     }
 
+    private suspend fun bumpIconLoadTick() {
+        withContext(Dispatchers.Main.immediate) {
+            _iconLoadTick.intValue += 1
+        }
+    }
+
     private fun schedulePendingIconBatch() {
         if (iconBatchJob?.isActive == true) return
         iconBatchJob = viewModelScope.launch(Dispatchers.Default) {
-            delay(45L)
+            delay(40L)
             val batch = pendingIconPackages.toList()
             pendingIconPackages.removeAll(batch.toSet())
             if (batch.isNotEmpty()) {
                 val loaded = repository.preloadIcons(batch)
                 if (loaded > 0) {
-                    _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
+                    bumpIconLoadTick()
                 }
             }
             if (pendingIconPackages.isNotEmpty()) {
@@ -680,12 +694,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setDrawerOpen(open: Boolean) {
         if (_uiState.value.isDrawerOpen != open) {
+            drawerWarmJob?.cancel()
             _uiState.update {
                 it.copy(
                     isDrawerOpen = open,
                     isT9SearchOpen = if (open) false else it.isT9SearchOpen,
                     drawerQuery = if (!open) "" else it.drawerQuery
                 )
+            }
+            if (open) {
+                val cur = _uiState.value
+                val hidden = cur.settings.hiddenApps
+                val initialVisible = cur.installedApps
+                    .asSequence()
+                    .map { it.packageName }
+                    .filterNot { it in hidden }
+                    .take(35)
+                    .filter { repository.getCachedIcon(it) == null }
+                    .toList()
+                if (initialVisible.isNotEmpty()) {
+                    drawerWarmJob = viewModelScope.launch(Dispatchers.Default) {
+                        val loaded = repository.preloadIcons(initialVisible)
+                        if (loaded > 0) {
+                            bumpIconLoadTick()
+                        }
+                    }
+                }
             }
         }
     }

@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -89,6 +92,7 @@ import com.example.data.DesktopItem
 import com.example.data.IconShape
 import com.example.data.NotificationBadgeMode
 import com.example.ui.components.AppIconTile
+import com.example.ui.components.DrawerAppTile
 import com.example.ui.components.TileDragCallbacks
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCard
@@ -786,6 +790,15 @@ fun AppDrawerOverlay(
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        val baseLabelStyle = MaterialTheme.typography.labelSmall
+        val drawerLabelStyle = remember(baseLabelStyle) {
+            baseLabelStyle.copy(
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
+                color = TextPrimary
+            )
+        }
+
         if (query.isBlank() && frequentApps.isNotEmpty()) {
             AppDrawerFrequentStrip(
                 frequentApps = frequentApps,
@@ -794,6 +807,8 @@ fun AppDrawerOverlay(
                 iconShape = iconShape,
                 notificationCounts = notificationCounts,
                 badgeMode = badgeMode,
+                labelTextStyle = drawerLabelStyle,
+                hostView = view,
                 onLaunchApp = onLaunchApp,
                 onLongPressApp = onLongPressApp
             )
@@ -830,8 +845,12 @@ fun AppDrawerOverlay(
                         .fillMaxSize()
                         .nestedScroll(pullToDismissConnection)
                 ) {
-                    items(filtered, key = { it.packageName }) { app ->
-                        AppIconTile(
+                    items(
+                        items = filtered,
+                        key = { it.packageName },
+                        contentType = { "drawer_app" }
+                    ) { app ->
+                        DrawerAppTile(
                             app = app,
                             iconProvider = iconProvider,
                             iconCacheVersion = iconCacheVersion,
@@ -839,9 +858,10 @@ fun AppDrawerOverlay(
                             badgeCount = notificationCounts[app.packageName] ?: 0,
                             badgeMode = badgeMode,
                             iconSize = 46.dp,
-                            onClick = { onLaunchApp(app.packageName, null) },
-                            onClickWithBounds = { bounds -> onLaunchApp(app.packageName, bounds) },
-                            onLongClick = { bounds -> onLongPressApp(app, bounds) }
+                            labelTextStyle = drawerLabelStyle,
+                            hostView = view,
+                            onLaunchApp = onLaunchApp,
+                            onLongPressApp = onLongPressApp
                         )
                     }
                 }
@@ -874,48 +894,72 @@ private fun AppDrawerSearchBar(
     onDismiss: () -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    var isFocused by remember { mutableStateOf(false) }
+    val searchShape = remember { RoundedCornerShape(18.dp) }
+    val textStyle = MaterialTheme.typography.bodyLarge.copy(color = TextPrimary)
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
     ) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = "Search apps",
-                    tint = TextSecondary
-                )
-            },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Clear search",
-                            tint = TextSecondary
-                        )
-                    }
-                }
-            },
-            placeholder = { Text("Search installed apps…", color = TextSecondary) },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { onGoTopMatch() }),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = accent,
-                unfocusedBorderColor = ObsidianBorder,
-                focusedContainerColor = PopupGlassSurface,
-                unfocusedContainerColor = PopupGlassSurface,
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary
-            ),
-            shape = RoundedCornerShape(18.dp),
+        // Lightweight BasicTextField pill avoids M3 OutlinedTextField's ~90ms first-frame stall
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .weight(1f)
-                .testTag("app_drawer_search_input")
-        )
+                .height(48.dp)
+                .clip(searchShape)
+                .background(PopupGlassSurface)
+                .border(1.dp, if (isFocused) accent else ObsidianBorder, searchShape)
+                .padding(horizontal = 14.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = "Search apps",
+                tint = TextSecondary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(
+                contentAlignment = Alignment.CenterStart,
+                modifier = Modifier.weight(1f)
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "Search installed apps…",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = TextSecondary,
+                        maxLines = 1
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = textStyle,
+                    cursorBrush = SolidColor(accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { onGoTopMatch() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { isFocused = it.isFocused }
+                        .testTag("app_drawer_search_input")
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(
+                    onClick = { onQueryChange("") },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Clear search",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
         if (onOpenT9Search != null) {
             Spacer(modifier = Modifier.width(8.dp))
             Box(
@@ -961,6 +1005,8 @@ private fun AppDrawerFrequentStrip(
     iconShape: IconShape,
     notificationCounts: Map<String, Int>,
     badgeMode: NotificationBadgeMode,
+    labelTextStyle: androidx.compose.ui.text.TextStyle,
+    hostView: android.view.View,
     onLaunchApp: (String, Rect?) -> Unit,
     onLongPressApp: (AppEntry, Rect?) -> Unit
 ) {
@@ -980,7 +1026,7 @@ private fun AppDrawerFrequentStrip(
         ) {
             frequentApps.take(5).forEach { app ->
                 Box(modifier = Modifier.weight(1f)) {
-                    AppIconTile(
+                    DrawerAppTile(
                         app = app,
                         iconProvider = iconProvider,
                         iconCacheVersion = iconCacheVersion,
@@ -988,9 +1034,10 @@ private fun AppDrawerFrequentStrip(
                         badgeCount = notificationCounts[app.packageName] ?: 0,
                         badgeMode = badgeMode,
                         iconSize = 46.dp,
-                        onClick = { onLaunchApp(app.packageName, null) },
-                        onClickWithBounds = { bounds -> onLaunchApp(app.packageName, bounds) },
-                        onLongClick = { bounds -> onLongPressApp(app, bounds) }
+                        labelTextStyle = labelTextStyle,
+                        hostView = hostView,
+                        onLaunchApp = onLaunchApp,
+                        onLongPressApp = onLongPressApp
                     )
                 }
             }
@@ -1016,6 +1063,7 @@ private fun AppDrawerAlphabetRail(
         contentAlignment = Alignment.CenterEnd,
         modifier = modifier.fillMaxHeight()
     ) {
+        // Single unified tap+scrub pointer handler avoids 26 separate clickable/InteractionSource nodes
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceEvenly,
@@ -1024,43 +1072,42 @@ private fun AppDrawerAlphabetRail(
                 .width(22.dp)
                 .padding(vertical = 8.dp)
                 .pointerInput(alphabetIndex) {
-                    fun scrubAtY(y: Float) {
-                        if (size.height <= 0 || alphabetIndex.isEmpty()) return
+                    fun scrubAtY(y: Float, lastLetter: Char?): Char? {
+                        if (size.height <= 0 || alphabetIndex.isEmpty()) return lastLetter
                         val fraction = (y / size.height.toFloat()).coerceIn(0f, 0.9999f)
                         val idx = (fraction * alphabetIndex.size).toInt()
                             .coerceIn(0, alphabetIndex.lastIndex)
                         val (letter, targetGridIndex) = alphabetIndex[idx]
-                        if (activeScrubLetter != letter) {
+                        if (lastLetter != letter) {
                             onActiveScrubLetterChange(letter)
                             onJumpToIndex(targetGridIndex)
                         }
+                        return letter
                     }
-                    detectVerticalDragGestures(
-                        onDragStart = { offset -> scrubAtY(offset.y) },
-                        onVerticalDrag = { change, _ ->
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        var lastLetter = scrubAtY(down.position.y, null)
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
                             change.consume()
-                            scrubAtY(change.position.y)
-                        },
-                        onDragEnd = { onActiveScrubLetterChange(null) },
-                        onDragCancel = { onActiveScrubLetterChange(null) }
-                    )
+                            lastLetter = scrubAtY(change.position.y, lastLetter)
+                        }
+                        onActiveScrubLetterChange(null)
+                    }
                 }
                 .testTag("app_drawer_alphabet_rail")
         ) {
-            alphabetIndex.forEach { (letter, targetIdx) ->
+            alphabetIndex.forEach { (letter, _) ->
                 val isSelected = activeScrubLetter == letter
                 Text(
                     text = letter.toString(),
                     fontSize = if (isSelected) 11.sp else 9.5.sp,
                     lineHeight = 11.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSelected) accent else TextSecondary.copy(alpha = 0.78f),
-                    modifier = Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        onJumpToIndex(targetIdx)
-                    }
+                    color = if (isSelected) accent else TextSecondary.copy(alpha = 0.78f)
                 )
             }
         }
