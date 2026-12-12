@@ -234,30 +234,38 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
-        onPressedChange(true)
         val downLocalPos = down.position
         val scrollSlopPx = viewConfiguration.touchSlop
         val tapSlopPx = maxOf(scrollSlopPx * 1.6f, 20.dp.toPx())
         var lastKnownPos = downLocalPos
         var releasedAsTap = false
         var abortedForScroll = false
+        var pressFeedbackActive = false
         var longPressChange: PointerInputChange? = null
 
         val totalLongPressMs = viewConfiguration.longPressTimeoutMillis.coerceAtLeast(250L)
-        val preHintMs = 150L.coerceAtMost(totalLongPressMs / 2L)
-        val remainingLongPressMs = (totalLongPressMs - preHintMs).coerceAtLeast(100L)
+        // Phase 0 (60ms): horizontal page swipes cross touchSlop within ~25-50ms and exit cleanly
+        // with ZERO Compose state writes, ZERO tile recomposition, and ZERO page RenderNode invalidation!
+        // Phase 1 (next ~100ms): deliberate press/hold engages tactile 0.93f scale bounce.
+        // Phase 2 (remaining ms): prefetches app shortcuts off-thread ~240ms before popup opens.
+        val pressConfirmMs = 60L
+        val preHintMs = 100L.coerceAtMost((totalLongPressMs - pressConfirmMs) / 2L).coerceAtLeast(40L)
+        val remainingLongPressMs = (totalLongPressMs - pressConfirmMs - preHintMs).coerceAtLeast(100L)
 
         var completedBeforeLongPress = false
         try {
-            // Phase 0 (~150ms): normal quick taps and horizontal swipes exit cleanly here without
-            // triggering shortcut prefetch. If finger stays stationary past 150ms, prefetch
-            // shortcuts off-thread ~250ms BEFORE the long-press popup opens (Frame-0 display!).
-            // Phase 1 (remaining ~250ms): wait for full long-press confirmation.
-            for (phase in 0..1) {
+            for (phase in 0..2) {
                 if (phase == 1) {
+                    pressFeedbackActive = true
+                    onPressedChange(true)
+                } else if (phase == 2) {
                     onPreLongPressHint()
                 }
-                val phaseTimeoutMs = if (phase == 0) preHintMs else remainingLongPressMs
+                val phaseTimeoutMs = when (phase) {
+                    0 -> pressConfirmMs
+                    1 -> preHintMs
+                    else -> remainingLongPressMs
+                }
                 val endedInPhase = withTimeoutOrNull(phaseTimeoutMs) {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Main)
@@ -301,7 +309,9 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
                 }
             }
         } finally {
-            onPressedChange(false)
+            if (pressFeedbackActive) {
+                onPressedChange(false)
+            }
         }
 
         if (releasedAsTap) {

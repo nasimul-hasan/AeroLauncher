@@ -364,17 +364,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun recordAppLaunch(packageName: String) {
-        val state = _uiState.value
-        if (!state.settings.appDrawerEnabled) return
-        val next = (launchCounts[packageName] ?: 0) + 1
-        launchCounts[packageName] = next
-        val updatedFrequent = computeFrequentPackages(state.appMap.keys, state.settings.hiddenApps)
-        if (updatedFrequent != state.frequentPackages) {
-            _uiState.update { it.copy(frequentPackages = updatedFrequent) }
-        }
-        val snapshot = HashMap(launchCounts)
-        viewModelScope.launch(Dispatchers.IO) {
-            storage.saveLaunchCounts(snapshot)
+        if (!_uiState.value.settings.appDrawerEnabled) return
+        viewModelScope.launch(Dispatchers.Default) {
+            delay(450L)
+            val state = _uiState.value
+            if (!state.settings.appDrawerEnabled) return@launch
+            val next = (launchCounts[packageName] ?: 0) + 1
+            launchCounts[packageName] = next
+            val updatedFrequent = computeFrequentPackages(state.appMap.keys, state.settings.hiddenApps)
+            if (updatedFrequent != state.frequentPackages) {
+                _uiState.update { it.copy(frequentPackages = updatedFrequent) }
+            }
+            val snapshot = HashMap(launchCounts)
+            withContext(Dispatchers.IO) {
+                storage.saveLaunchCounts(snapshot)
+            }
         }
     }
 

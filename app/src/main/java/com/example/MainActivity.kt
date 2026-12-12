@@ -54,7 +54,6 @@ class MainActivity : ComponentActivity() {
     private var lastStartElapsedMs: Long = 0L
     private var wasStopped: Boolean = false
     private var isActivityResumed: Boolean = false
-    private val isHomeStartedState = mutableStateOf(true)
     private val homeButtonTick = mutableIntStateOf(0)
     private val isLightWallpaperState = mutableStateOf(false)
     private var wallpaperManagerRef: WallpaperManager? = null
@@ -197,7 +196,6 @@ class MainActivity : ComponentActivity() {
                     HomeScreen(
                         state = state,
                         homeButtonTick = homeButtonTick.intValue,
-                        isHomeStarted = isHomeStartedState.value,
                         iconProvider = viewModel::getAppIcon,
                         shortcutIconProvider = viewModel::getShortcutIcon,
                         widgetController = widgetController,
@@ -313,7 +311,6 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         wasStopped = false
-        isHomeStartedState.value = true
         if (BuildConfig.DEBUG) {
             lastStartElapsedMs = SystemClock.elapsedRealtime()
             MyBugLog.d("LIFECYCLE") { "MainActivity.onStart ${animScaleSummary()} ${memorySummary()}" }
@@ -355,7 +352,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         isActivityResumed = false
-        isHomeStartedState.value = false
         wasStopped = true
         viewModel.flushPendingWrites()
         if (::widgetController.isInitialized && widgetHostListening) {

@@ -203,22 +203,13 @@ internal fun BoxScope.HomeOverlaysHost(
         }
     }
 
-    // Pixel / Realme UI / Nova style Top Drag-to-Action Pill Bar (mounted ONLY during drag)
-    val activeTopBarSource = dragState.activeSource
-    if (activeTopBarSource != null && dragState.hasExitedExpandedFolder) {
-        val hoveredTopAction by remember {
-            derivedStateOf { (dragState.hoverTarget as? DragHoverTarget.TopAction)?.action }
-        }
-        DragTopActionBar(
-            source = activeTopBarSource,
-            appDrawerEnabled = state.settings.appDrawerEnabled,
-            hoveredAction = hoveredTopAction,
-            onActionBoundsChanged = { action, bounds ->
-                topActionBoundsMap[action] = bounds
-            },
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
-    }
+    // Pixel / Realme UI / Nova style Top Drag-to-Action Pill Bar (isolated so drag start never recomposes HomeOverlaysHost)
+    DragTopActionBarHost(
+        dragState = dragState,
+        appDrawerEnabled = state.settings.appDrawerEnabled,
+        topActionBoundsMap = topActionBoundsMap,
+        modifier = Modifier.align(Alignment.TopCenter)
+    )
 
     // Top-Level 60/120fps Zero-Recomposition Drag Overlay Layer (graphicsLayer translation only!)
     DragFloatingOverlay(
@@ -672,4 +663,27 @@ internal fun HomeDialogsHost(
             }
         )
     }
+}
+
+@Composable
+private fun DragTopActionBarHost(
+    dragState: DragOverlayState,
+    appDrawerEnabled: Boolean,
+    topActionBoundsMap: MutableMap<DragTopAction, Rect>,
+    modifier: Modifier = Modifier
+) {
+    val activeTopBarSource = dragState.activeSource ?: return
+    if (!dragState.hasExitedExpandedFolder) return
+    val hoveredTopAction by remember {
+        derivedStateOf { (dragState.hoverTarget as? DragHoverTarget.TopAction)?.action }
+    }
+    DragTopActionBar(
+        source = activeTopBarSource,
+        appDrawerEnabled = appDrawerEnabled,
+        hoveredAction = hoveredTopAction,
+        onActionBoundsChanged = { action, bounds ->
+            topActionBoundsMap[action] = bounds
+        },
+        modifier = modifier
+    )
 }
