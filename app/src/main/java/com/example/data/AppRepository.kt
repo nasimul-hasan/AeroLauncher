@@ -66,11 +66,11 @@ class AppRepository(private val context: Context) {
     @Volatile
     private var activeIconPack: ParsedIconPack? = null
 
-    // Balanced sharp icon resolution (84-112px on xxhdpi/xxxhdpi displays) for crisp 54dp icons
-    // with ~32% lower texture upload bandwidth on Home return and lower icon RAM footprint.
+    // High-sharpness density-aware icon resolution (112-144px on xxhdpi/xxxhdpi displays)
+    // eliminates upscale softness on 54-64dp icons while keeping texture RAM minimal.
     private val optimalIconPx: Int by lazy {
         val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-        (44f * density).toInt().coerceIn(84, 112)
+        (52f * density).toInt().coerceIn(112, 144)
     }
 
     fun cachedIconCount(): Int = pinnedIconCache.size + drawerIconCache.size()

@@ -79,6 +79,9 @@ fun resolveTopDragActions(
     is DragSourceItem.GridPinnedShortcut -> listOf(
         TopActionPillSpec(DragTopAction.REMOVE_SHORTCUT, "Remove", Icons.Default.Close, true)
     )
+    is DragSourceItem.PopupShortcut -> listOf(
+        TopActionPillSpec(DragTopAction.REMOVE_SHORTCUT, "Cancel", Icons.Default.Close, false)
+    )
     is DragSourceItem.GridFolder -> listOf(
         TopActionPillSpec(DragTopAction.REMOVE_FOLDER, "Remove Folder", Icons.Default.Delete, true)
     )

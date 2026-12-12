@@ -7,10 +7,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +20,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,9 +53,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.data.AppEntry
+import com.example.data.DesktopItem
 import com.example.data.GRID_COLUMNS
 import com.example.data.GRID_ROWS
 import com.example.data.IconShape
@@ -79,7 +91,10 @@ internal fun DragFloatingOverlay(
     iconShape: IconShape,
     iconProvider: (String) -> ImageBitmap?,
     shortcutIconProvider: (String, String) -> ImageBitmap?,
-    showHomeLabels: Boolean
+    showHomeLabels: Boolean,
+    gridCols: Int = GRID_COLUMNS,
+    gridRows: Int = GRID_ROWS,
+    iconSize: Dp = HOME_ICON_SIZE
 ) {
     val activeSource = dragState.activeSource
     val snapBack = dragState.snapBack
@@ -127,12 +142,12 @@ internal fun DragFloatingOverlay(
     val widthDp = with(density) { activeW.toDp() }
     val heightDp = with(density) { activeH.toDp() }
     val cellWidthDp = if (gridBounds != null && gridBounds.width > 0f) {
-        with(density) { (gridBounds.width / GRID_COLUMNS).toDp() }
+        with(density) { (gridBounds.width / gridCols.coerceAtLeast(1)).toDp() }
     } else {
         72.dp
     }
     val cellHeightDp = if (gridBounds != null && gridBounds.height > 0f) {
-        with(density) { (gridBounds.height / GRID_ROWS).toDp() }
+        with(density) { (gridBounds.height / gridRows.coerceAtLeast(1)).toDp() }
     } else {
         104.dp
     }
@@ -173,7 +188,7 @@ internal fun DragFloatingOverlay(
                         iconCacheVersion = iconCacheVersion,
                         iconShape = iconShape,
                         showLabel = showHomeLabels,
-                        iconSize = HOME_ICON_SIZE,
+                        iconSize = iconSize,
                         topInset = topInsetDp,
                         onClick = {},
                         onLongClick = { _ -> },
@@ -189,8 +204,34 @@ internal fun DragFloatingOverlay(
                     iconCacheVersion = iconCacheVersion,
                     iconShape = iconShape,
                     showLabel = showHomeLabels,
-                    iconSize = HOME_ICON_SIZE,
+                    iconSize = iconSize,
                     topInset = topInsetDp,
+                    onClick = {},
+                    onLongClick = { _ -> },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            is DragSourceItem.PopupShortcut -> {
+                val previewShortcut = remember(dragSource.shortcut) {
+                    DesktopItem.PinnedShortcut(
+                        id = "preview_${dragSource.shortcut.shortcutId}",
+                        packageName = dragSource.shortcut.packageName,
+                        shortcutId = dragSource.shortcut.shortcutId,
+                        label = dragSource.shortcut.label,
+                        page = 0,
+                        col = 0,
+                        row = 0
+                    )
+                }
+                PinnedShortcutTile(
+                    shortcut = previewShortcut,
+                    shortcutIconProvider = shortcutIconProvider,
+                    appIconProvider = iconProvider,
+                    iconCacheVersion = iconCacheVersion,
+                    iconShape = iconShape,
+                    showLabel = showHomeLabels,
+                    iconSize = iconSize,
+                    topInset = 2.dp,
                     onClick = {},
                     onLongClick = { _ -> },
                     modifier = Modifier.fillMaxSize()
@@ -205,7 +246,7 @@ internal fun DragFloatingOverlay(
                         iconCacheVersion = iconCacheVersion,
                         iconShape = iconShape,
                         showLabel = false,
-                        iconSize = HOME_ICON_SIZE,
+                        iconSize = iconSize,
                         onClick = {},
                         onLongClick = { _ -> },
                         modifier = Modifier.fillMaxSize()
@@ -221,7 +262,7 @@ internal fun DragFloatingOverlay(
                         iconCacheVersion = iconCacheVersion,
                         iconShape = iconShape,
                         showLabel = true,
-                        iconSize = HOME_ICON_SIZE,
+                        iconSize = iconSize,
                         onClick = {},
                         onLongClick = { _ -> },
                         modifier = Modifier.fillMaxSize()
@@ -240,6 +281,7 @@ internal fun DragFloatingOverlay(
                         cellWidth = cellWidthDp,
                         cellHeight = cellHeightDp,
                         topInset = topInsetDp,
+                        iconSize = iconSize,
                         onLaunchApp = {},
                         onOpenFolder = {},
                         onLongClickFolder = { _ -> },
@@ -252,6 +294,7 @@ internal fun DragFloatingOverlay(
                         iconProvider = iconProvider,
                         iconCacheVersion = iconCacheVersion,
                         iconShape = iconShape,
+                        iconSize = iconSize,
                         topInset = topInsetDp,
                         onOpenFolder = {},
                         onLongClick = { _ -> },
@@ -381,7 +424,8 @@ internal fun PersistentDockBar(
     onPreLongPressApp: (String) -> Unit = {},
     onLongPressApp: (String, Rect?) -> Unit,
     onEmptyLongPress: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    iconSize: Dp = HOME_ICON_SIZE
 ) {
     val density = LocalDensity.current
     val sharedDragThresholdPx = remember(density) { with(density) { DRAG_START_THRESHOLD.toPx() } }
@@ -403,7 +447,7 @@ internal fun PersistentDockBar(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(HOME_ICON_SIZE)
+                    .height(iconSize)
                     .combinedClickable(
                         interactionSource = null,
                         indication = null,
@@ -418,7 +462,7 @@ internal fun PersistentDockBar(
                 )
             }
         } else {
-            for (slotIndex in 0 until GRID_COLUMNS) {
+            for (slotIndex in 0 until MAX_DOCK_APPS) {
                 val pkg = slots.getOrNull(slotIndex)
                 val app = pkg?.let { appMap[it] }
                 val isSlotHovered = hoveredDockSlot == slotIndex
@@ -432,7 +476,7 @@ internal fun PersistentDockBar(
                     if (isSlotHovered) {
                         Box(
                             modifier = Modifier
-                                .size(HOME_ICON_SIZE + 10.dp)
+                                .size(iconSize + 10.dp)
                                 .clip(GHOST_SMALL_SHAPE)
                                 .background(DRAG_GHOST_COLOR)
                         )
@@ -455,7 +499,7 @@ internal fun PersistentDockBar(
                             badgeCount = notificationCounts[app.packageName] ?: 0,
                             badgeMode = badgeMode,
                             showLabel = false,
-                            iconSize = HOME_ICON_SIZE,
+                            iconSize = iconSize,
                             dragCallbacks = dragCallbacks,
                             onClick = { onLaunchApp(app.packageName, slotIndex) },
                             onPreLongPressHint = { onPreLongPressApp(app.packageName) },
@@ -466,7 +510,7 @@ internal fun PersistentDockBar(
                     } else {
                         Spacer(
                             modifier = Modifier
-                                .size(HOME_ICON_SIZE)
+                                .size(iconSize)
                                 .combinedClickable(
                                     interactionSource = null,
                                     indication = null,
@@ -478,5 +522,138 @@ internal fun PersistentDockBar(
                 }
             }
         }
+    }
+}
+
+/**
+ * Compact One UI / Realme UI style Multi-Select Batch Action Bar.
+ * Replaces the Dock bar ONLY while Multi-Select Mode is active (zero idle overhead when inactive).
+ */
+@Composable
+internal fun MultiSelectActionBar(
+    selectedCount: Int,
+    canCreateFolder: Boolean,
+    canRemoveFromHome: Boolean,
+    onMoveToPage: () -> Unit,
+    onCreateFolder: () -> Unit,
+    onRemoveFromHome: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
+    val barSurface = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)
+    val barBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val barShape = RoundedCornerShape(24.dp)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(barShape)
+            .background(barSurface)
+            .border(1.dp, barBorder, barShape)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("multi_select_action_bar")
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (selectedCount == 0) "Tap items" else "$selectedCount selected",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp),
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Swipe pages to add more",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = TextPrimary.copy(alpha = 0.65f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (selectedCount > 0) {
+            MultiSelectPillAction(
+                icon = AeroIcons.DriveFileMove,
+                label = "Move",
+                tint = accent,
+                testTag = "multi_select_move_page",
+                onClick = onMoveToPage
+            )
+            if (canCreateFolder) {
+                MultiSelectPillAction(
+                    icon = AeroIcons.CreateNewFolder,
+                    label = "Folder",
+                    tint = TextPrimary,
+                    testTag = "multi_select_create_folder",
+                    onClick = onCreateFolder
+                )
+            }
+            if (canRemoveFromHome) {
+                MultiSelectPillAction(
+                    icon = Icons.Default.Delete,
+                    label = "Remove",
+                    tint = Color(0xFFFF6B6B),
+                    testTag = "multi_select_remove",
+                    onClick = onRemoveFromHome
+                )
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(accent)
+                .clickable(onClick = onDone)
+                .padding(horizontal = 13.dp, vertical = 8.dp)
+                .testTag("multi_select_done")
+        ) {
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = "Exit selection",
+                tint = onAccent,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = "Done",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = onAccent
+            )
+        }
+    }
+}
+
+@Composable
+private fun MultiSelectPillAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(19.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
+            color = tint,
+            maxLines = 1
+        )
     }
 }

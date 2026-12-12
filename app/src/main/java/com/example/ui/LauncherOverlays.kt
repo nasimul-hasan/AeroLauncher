@@ -23,9 +23,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
@@ -391,15 +392,128 @@ fun ExpandedFolderOverlay(
                     )
                 }
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(4),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 380.dp)
-                ) {
-                    itemsIndexed(apps, key = { _, app -> app.packageName }) { index, app ->
+                val pages = remember(apps) { apps.chunked(9) }
+                if (pages.size == 1) {
+                    FolderThreeByThreePage(
+                        pageApps = pages[0],
+                        pageOffset = 0,
+                        totalAppCount = apps.size,
+                        iconProvider = iconProvider,
+                        iconCacheVersion = iconCacheVersion,
+                        iconShape = iconShape,
+                        notificationCounts = notificationCounts,
+                        badgeMode = badgeMode,
+                        draggedOutPackage = draggedOutPackage,
+                        isReorderMode = isReorderMode,
+                        onStartDragFolderApp = onStartDragFolderApp,
+                        onLaunchApp = onLaunchApp,
+                        onLongPressApp = onLongPressApp,
+                        onReorderApp = onReorderApp
+                    )
+                } else {
+                    val folderPagerState = rememberPagerState(
+                        initialPage = 0,
+                        pageCount = { pages.size }
+                    )
+                    val folderScope = rememberCoroutineScope()
+                    HorizontalPager(
+                        state = folderPagerState,
+                        beyondViewportPageCount = 1,
+                        userScrollEnabled = draggedOutPackage == null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("expanded_folder_pager")
+                    ) { pageIdx ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {}
+                        ) {
+                            FolderThreeByThreePage(
+                                pageApps = pages[pageIdx],
+                                pageOffset = pageIdx * 9,
+                                totalAppCount = apps.size,
+                                iconProvider = iconProvider,
+                                iconCacheVersion = iconCacheVersion,
+                                iconShape = iconShape,
+                                notificationCounts = notificationCounts,
+                                badgeMode = badgeMode,
+                                draggedOutPackage = draggedOutPackage,
+                                isReorderMode = isReorderMode,
+                                onStartDragFolderApp = onStartDragFolderApp,
+                                onLaunchApp = onLaunchApp,
+                                onLongPressApp = onLongPressApp,
+                                onReorderApp = onReorderApp
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .testTag("expanded_folder_page_dots")
+                    ) {
+                        for (i in pages.indices) {
+                            val active = i == folderPagerState.currentPage
+                            Box(
+                                modifier = Modifier
+                                    .height(6.dp)
+                                    .width(if (active) 16.dp else 6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (active) accent else TextSecondary.copy(alpha = 0.4f))
+                                    .clickable {
+                                        folderScope.launch {
+                                            runCatching { folderPagerState.animateScrollToPage(i) }
+                                        }
+                                    }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FolderThreeByThreePage(
+    pageApps: List<AppEntry>,
+    pageOffset: Int,
+    totalAppCount: Int,
+    iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int,
+    iconShape: IconShape,
+    notificationCounts: Map<String, Int>,
+    badgeMode: NotificationBadgeMode,
+    draggedOutPackage: String?,
+    isReorderMode: Boolean,
+    onStartDragFolderApp: ((pointerId: PointerId, pkg: String, fingerPos: Offset, grabOffset: Offset, tileBounds: Rect) -> Unit)?,
+    onLaunchApp: (String, Rect?) -> Unit,
+    onLongPressApp: (String, Rect?) -> Unit,
+    onReorderApp: ((packageName: String, delta: Int) -> Unit)?
+) {
+    val view = LocalView.current
+    val rowCount = ((pageApps.size + 2) / 3).coerceIn(1, 3)
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        for (row in 0 until rowCount) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                for (col in 0 until 3) {
+                    val localIndex = row * 3 + col
+                    val app = pageApps.getOrNull(localIndex)
+                    if (app == null) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    } else {
+                        val globalIndex = pageOffset + localIndex
                         val isBeingDragged = draggedOutPackage == app.packageName
                         val tileDrag = remember(app.packageName, onStartDragFolderApp, isReorderMode) {
                             if (onStartDragFolderApp != null && !isReorderMode) {
@@ -410,8 +524,10 @@ fun ExpandedFolderOverlay(
                                 )
                             } else null
                         }
-
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f)
+                        ) {
                             AppIconTile(
                                 app = app,
                                 iconProvider = iconProvider,
@@ -419,12 +535,14 @@ fun ExpandedFolderOverlay(
                                 iconShape = iconShape,
                                 badgeCount = notificationCounts[app.packageName] ?: 0,
                                 badgeMode = badgeMode,
-                                iconSize = 50.dp,
+                                iconSize = 52.dp,
                                 dragCallbacks = tileDrag,
                                 onClick = { if (!isReorderMode) onLaunchApp(app.packageName, null) },
                                 onClickWithBounds = { bounds -> if (!isReorderMode) onLaunchApp(app.packageName, bounds) },
                                 onLongClick = { bounds -> if (!isReorderMode) onLongPressApp(app.packageName, bounds) },
-                                modifier = Modifier.alpha(if (isBeingDragged) 0.25f else 1f)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .alpha(if (isBeingDragged) 0.25f else 1f)
                             )
                             if (isReorderMode && onReorderApp != null) {
                                 Row(
@@ -437,8 +555,8 @@ fun ExpandedFolderOverlay(
                                             .size(26.dp)
                                             .clip(CircleShape)
                                             .background(ObsidianCard)
-                                            .alpha(if (index > 0) 1f else 0.3f)
-                                            .clickable(enabled = index > 0) {
+                                            .alpha(if (globalIndex > 0) 1f else 0.3f)
+                                            .clickable(enabled = globalIndex > 0) {
                                                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                                 onReorderApp(app.packageName, -1)
                                             }
@@ -456,8 +574,8 @@ fun ExpandedFolderOverlay(
                                             .size(26.dp)
                                             .clip(CircleShape)
                                             .background(ObsidianCard)
-                                            .alpha(if (index < apps.lastIndex) 1f else 0.3f)
-                                            .clickable(enabled = index < apps.lastIndex) {
+                                            .alpha(if (globalIndex < totalAppCount - 1) 1f else 0.3f)
+                                            .clickable(enabled = globalIndex < totalAppCount - 1) {
                                                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                                 onReorderApp(app.packageName, 1)
                                             }

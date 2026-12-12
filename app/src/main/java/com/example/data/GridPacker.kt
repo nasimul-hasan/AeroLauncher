@@ -18,18 +18,20 @@ object GridPacker {
         items: List<DesktopItem>,
         page: Int,
         showClockHeader: Boolean,
-        ignoreItemId: String? = null
+        ignoreItemId: String? = null,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): Array<BooleanArray> {
-        val grid = Array(GRID_ROWS) { BooleanArray(GRID_COLUMNS) }
-        val minRow = minRowForPage(page, showClockHeader)
+        val grid = Array(gridRows) { BooleanArray(gridCols) }
+        val minRow = minRowForPage(page, showClockHeader).coerceAtMost(gridRows)
         for (r in 0 until minRow) {
-            for (c in 0 until GRID_COLUMNS) {
+            for (c in 0 until gridCols) {
                 grid[r][c] = true
             }
         }
         items.forEach { item ->
             if (item.page == page && item.id != ignoreItemId) {
-                markOccupied(grid, item.col, item.row, item.colSpan, item.rowSpan)
+                markOccupied(grid, item.col, item.row, item.colSpan, item.rowSpan, gridCols, gridRows)
             }
         }
         return grid
@@ -40,10 +42,12 @@ object GridPacker {
         col: Int,
         row: Int,
         colSpan: Int,
-        rowSpan: Int
+        rowSpan: Int,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ) {
-        for (r in row until (row + rowSpan).coerceAtMost(GRID_ROWS)) {
-            for (c in col until (col + colSpan).coerceAtMost(GRID_COLUMNS)) {
+        for (r in row until (row + rowSpan).coerceAtMost(gridRows)) {
+            for (c in col until (col + colSpan).coerceAtMost(gridCols)) {
                 if (r >= 0 && c >= 0) {
                     grid[r][c] = true
                 }
@@ -56,10 +60,12 @@ object GridPacker {
         col: Int,
         row: Int,
         colSpan: Int,
-        rowSpan: Int
+        rowSpan: Int,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): Boolean {
         if (col < 0 || row < 0) return false
-        if (col + colSpan > GRID_COLUMNS || row + rowSpan > GRID_ROWS) return false
+        if (col + colSpan > gridCols || row + rowSpan > gridRows) return false
         for (r in row until row + rowSpan) {
             for (c in col until col + colSpan) {
                 if (grid[r][c]) return false
@@ -74,15 +80,19 @@ object GridPacker {
         colSpan: Int,
         rowSpan: Int,
         showClockHeader: Boolean,
-        ignoreItemId: String? = null
+        ignoreItemId: String? = null,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): Triple<Int, Int, Int> {
         var page = startPage.coerceAtLeast(0)
+        val safeColSpan = colSpan.coerceIn(1, gridCols)
+        val safeRowSpan = rowSpan.coerceIn(1, gridRows)
         while (page < 64) {
-            val grid = buildOccupancy(items, page, showClockHeader, ignoreItemId)
+            val grid = buildOccupancy(items, page, showClockHeader, ignoreItemId, gridCols, gridRows)
             val startRow = minRowForPage(page, showClockHeader)
-            for (r in startRow..(GRID_ROWS - rowSpan)) {
-                for (c in 0..(GRID_COLUMNS - colSpan)) {
-                    if (fits(grid, c, r, colSpan, rowSpan)) {
+            for (r in startRow..(gridRows - safeRowSpan)) {
+                for (c in 0..(gridCols - safeColSpan)) {
+                    if (fits(grid, c, r, safeColSpan, safeRowSpan, gridCols, gridRows)) {
                         return Triple(page, c, r)
                     }
                 }
@@ -104,19 +114,23 @@ object GridPacker {
         colSpan: Int,
         rowSpan: Int,
         showClockHeader: Boolean,
-        ignoreItemId: String? = null
+        ignoreItemId: String? = null,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): Triple<Int, Int, Int> {
         val page = preferredPage.coerceAtLeast(0)
-        val grid = buildOccupancy(items, page, showClockHeader, ignoreItemId)
+        val safeColSpan = colSpan.coerceIn(1, gridCols)
+        val safeRowSpan = rowSpan.coerceIn(1, gridRows)
+        val grid = buildOccupancy(items, page, showClockHeader, ignoreItemId, gridCols, gridRows)
         val startRow = minRowForPage(page, showClockHeader)
 
         var bestCol = -1
         var bestRow = -1
         var bestDist = Int.MAX_VALUE
 
-        for (r in startRow..(GRID_ROWS - rowSpan)) {
-            for (c in 0..(GRID_COLUMNS - colSpan)) {
-                if (fits(grid, c, r, colSpan, rowSpan)) {
+        for (r in startRow..(gridRows - safeRowSpan)) {
+            for (c in 0..(gridCols - safeColSpan)) {
+                if (fits(grid, c, r, safeColSpan, safeRowSpan, gridCols, gridRows)) {
                     val dist = abs(c - anchorCol) + abs(r - anchorRow)
                     if (dist < bestDist) {
                         bestDist = dist
@@ -133,10 +147,12 @@ object GridPacker {
         return findNextFreeSpot(
             items = items,
             startPage = page + 1,
-            colSpan = colSpan,
-            rowSpan = rowSpan,
+            colSpan = safeColSpan,
+            rowSpan = safeRowSpan,
             showClockHeader = showClockHeader,
-            ignoreItemId = ignoreItemId
+            ignoreItemId = ignoreItemId,
+            gridCols = gridCols,
+            gridRows = gridRows
         )
     }
 
@@ -166,7 +182,9 @@ object GridPacker {
         draggedItemId: String?,
         hoverCol: Int,
         hoverRow: Int,
-        showClockHeader: Boolean
+        showClockHeader: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): Map<String, Pair<Int, Int>> {
         val occupant = itemAtCell(
             items = items,
@@ -198,15 +216,15 @@ object GridPacker {
         }
 
         // Otherwise slide the displaced 1x1 icon to the nearest free 1x1 spot on the same page
-        val grid = buildOccupancy(items, page, showClockHeader, ignoreItemId = draggedItemId)
-        if (hoverRow in 0 until GRID_ROWS && hoverCol in 0 until GRID_COLUMNS) {
+        val grid = buildOccupancy(items, page, showClockHeader, ignoreItemId = draggedItemId, gridCols = gridCols, gridRows = gridRows)
+        if (hoverRow in 0 until gridRows && hoverCol in 0 until gridCols) {
             grid[hoverRow][hoverCol] = true
         }
         var bestCol = -1
         var bestRow = -1
         var bestDist = Int.MAX_VALUE
-        for (r in minRow until GRID_ROWS) {
-            for (c in 0 until GRID_COLUMNS) {
+        for (r in minRow until gridRows) {
+            for (c in 0 until gridCols) {
                 if (!grid[r][c]) {
                     val dist = abs(c - occupant.col) + abs(r - occupant.row)
                     if (dist < bestDist) {
@@ -233,13 +251,15 @@ object GridPacker {
         targetPage: Int,
         targetCol: Int,
         targetRow: Int,
-        showClockHeader: Boolean
+        showClockHeader: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): List<DesktopItem> {
         val item = items.firstOrNull { it.id == itemId } ?: return items
         val clampedPage = targetPage.coerceAtLeast(0)
         val minRow = minRowForPage(clampedPage, showClockHeader)
-        val clampedCol = targetCol.coerceIn(0, GRID_COLUMNS - item.colSpan)
-        val clampedRow = targetRow.coerceIn(minRow, GRID_ROWS - item.rowSpan)
+        val clampedCol = targetCol.coerceIn(0, (gridCols - item.colSpan).coerceAtLeast(0))
+        val clampedRow = targetRow.coerceIn(minRow, (gridRows - item.rowSpan).coerceAtLeast(minRow))
 
         if (item.page == clampedPage && item.col == clampedCol && item.row == clampedRow) {
             return items
@@ -259,8 +279,8 @@ object GridPacker {
             if (other.colSpan == item.colSpan && other.rowSpan == item.rowSpan) {
                 val origMinRow = minRowForPage(item.page, showClockHeader)
                 if (item.row >= origMinRow &&
-                    item.col + other.colSpan <= GRID_COLUMNS &&
-                    item.row + other.rowSpan <= GRID_ROWS
+                    item.col + other.colSpan <= gridCols &&
+                    item.row + other.rowSpan <= gridRows
                 ) {
                     val swappedOther = relocateItem(other, item.page, item.col, item.row)
                     val remaining = others.filter { it.id != other.id }
@@ -276,18 +296,18 @@ object GridPacker {
         val placed = others.filterNot { it in colliding }.toMutableList()
         placed.add(moved)
 
-        val origGrid = buildOccupancy(placed, item.page, showClockHeader)
+        val origGrid = buildOccupancy(placed, item.page, showClockHeader, gridCols = gridCols, gridRows = gridRows)
         val origMinRow = minRowForPage(item.page, showClockHeader)
 
         // Place larger items (2x2) first so they claim valid 2x2 spaces before 1x1 items fill gaps
         val sortedDisplaced = colliding.sortedByDescending { it.colSpan * it.rowSpan }
         sortedDisplaced.forEach { displaced ->
             val canUseOrigSpot = item.row >= origMinRow &&
-                fits(origGrid, item.col, item.row, displaced.colSpan, displaced.rowSpan)
+                fits(origGrid, item.col, item.row, displaced.colSpan, displaced.rowSpan, gridCols, gridRows)
             if (canUseOrigSpot) {
                 val relocated = relocateItem(displaced, item.page, item.col, item.row)
                 placed.add(relocated)
-                markOccupied(origGrid, relocated.col, relocated.row, relocated.colSpan, relocated.rowSpan)
+                markOccupied(origGrid, relocated.col, relocated.row, relocated.colSpan, relocated.rowSpan, gridCols, gridRows)
             } else {
                 val (p, c, r) = findNearestFreeSpot(
                     items = placed,
@@ -296,7 +316,9 @@ object GridPacker {
                     anchorRow = displaced.row,
                     colSpan = displaced.colSpan,
                     rowSpan = displaced.rowSpan,
-                    showClockHeader = showClockHeader
+                    showClockHeader = showClockHeader,
+                    gridCols = gridCols,
+                    gridRows = gridRows
                 )
                 placed.add(relocateItem(displaced, p, c, r))
             }
@@ -409,7 +431,9 @@ object GridPacker {
         sourceDockIndex: Int?,
         targetDockSlot: Int,
         fallbackPage: Int,
-        showClockHeader: Boolean
+        showClockHeader: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): Pair<List<DesktopItem>, List<String>> {
         val dock = dockPackages.toMutableList()
 
@@ -466,9 +490,9 @@ object GridPacker {
         }
         if (!alreadyOnGrid) {
             val targetPlacement = if (sourceShortcut != null) {
-                val grid = buildOccupancy(updatedItems, sourceShortcut.page, showClockHeader)
+                val grid = buildOccupancy(updatedItems, sourceShortcut.page, showClockHeader, gridCols = gridCols, gridRows = gridRows)
                 val minRow = minRowForPage(sourceShortcut.page, showClockHeader)
-                if (sourceShortcut.row >= minRow && fits(grid, sourceShortcut.col, sourceShortcut.row, 1, 1)) {
+                if (sourceShortcut.row >= minRow && fits(grid, sourceShortcut.col, sourceShortcut.row, 1, 1, gridCols, gridRows)) {
                     Triple(sourceShortcut.page, sourceShortcut.col, sourceShortcut.row)
                 } else {
                     findNearestFreeSpot(
@@ -478,7 +502,9 @@ object GridPacker {
                         anchorRow = sourceShortcut.row,
                         colSpan = 1,
                         rowSpan = 1,
-                        showClockHeader = showClockHeader
+                        showClockHeader = showClockHeader,
+                        gridCols = gridCols,
+                        gridRows = gridRows
                     )
                 }
             } else {
@@ -487,7 +513,9 @@ object GridPacker {
                     startPage = fallbackPage,
                     colSpan = 1,
                     rowSpan = 1,
-                    showClockHeader = showClockHeader
+                    showClockHeader = showClockHeader,
+                    gridCols = gridCols,
+                    gridRows = gridRows
                 )
             }
             updatedItems.add(
@@ -506,7 +534,7 @@ object GridPacker {
 
     /**
      * Drops an app dragged out of the Dock or out of an Expanded Folder onto a Home Grid cell,
-     * cleanly shifting any occupied item using the 5x6 grid packer without overlapping 2x2 folders.
+     * cleanly shifting any occupied item using the grid packer without overlapping 2x2 folders.
      */
     fun dropExternalAppOnGrid(
         items: List<DesktopItem>,
@@ -517,7 +545,9 @@ object GridPacker {
         targetPage: Int,
         targetCol: Int,
         targetRow: Int,
-        showClockHeader: Boolean
+        showClockHeader: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): Pair<List<DesktopItem>, List<String>> {
         val updatedDock = if (isFromDock) {
             dockPackages.filterNot { it == draggedPackage }
@@ -538,8 +568,8 @@ object GridPacker {
 
         val clampedPage = targetPage.coerceAtLeast(0)
         val minRow = minRowForPage(clampedPage, showClockHeader)
-        val clampedCol = targetCol.coerceIn(0, GRID_COLUMNS - 1)
-        val clampedRow = targetRow.coerceIn(minRow, GRID_ROWS - 1)
+        val clampedCol = targetCol.coerceIn(0, (gridCols - 1).coerceAtLeast(0))
+        val clampedRow = targetRow.coerceIn(minRow, (gridRows - 1).coerceAtLeast(minRow))
 
         val newShortcut = DesktopItem.AppShortcut(
             id = "app_$draggedPackage",
@@ -563,7 +593,9 @@ object GridPacker {
                 anchorRow = clampedRow,
                 colSpan = 1,
                 rowSpan = 1,
-                showClockHeader = showClockHeader
+                showClockHeader = showClockHeader,
+                gridCols = gridCols,
+                gridRows = gridRows
             )
             return (cleanedItems + newShortcut.copy(page = p, col = c, row = r)) to updatedDock
         }
@@ -579,7 +611,9 @@ object GridPacker {
                 anchorRow = displaced.row,
                 colSpan = displaced.colSpan,
                 rowSpan = displaced.rowSpan,
-                showClockHeader = showClockHeader
+                showClockHeader = showClockHeader,
+                gridCols = gridCols,
+                gridRows = gridRows
             )
             placed.add(relocateItem(displaced, p, c, r))
         }
@@ -589,7 +623,9 @@ object GridPacker {
     fun packInitialApps(
         apps: List<AppEntry>,
         dockPackages: List<String>,
-        showClockHeader: Boolean
+        showClockHeader: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): PersistedLayout {
         val dockSet = dockPackages.toSet()
         val items = mutableListOf<DesktopItem>()
@@ -599,7 +635,9 @@ object GridPacker {
                 startPage = 0,
                 colSpan = 1,
                 rowSpan = 1,
-                showClockHeader = showClockHeader
+                showClockHeader = showClockHeader,
+                gridCols = gridCols,
+                gridRows = gridRows
             )
             items.add(
                 DesktopItem.AppShortcut(
@@ -622,7 +660,9 @@ object GridPacker {
         layout: PersistedLayout,
         installedApps: List<AppEntry>,
         showClockHeader: Boolean,
-        appDrawerEnabled: Boolean
+        appDrawerEnabled: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): PersistedLayout {
         val installedSet = installedApps.map { it.packageName }.toSet()
         val validDock = layout.dockPackages.filter { it in installedSet }.distinct().take(MAX_DOCK_APPS)
@@ -651,12 +691,19 @@ object GridPacker {
                     }
                 }
                 is DesktopItem.WidgetItem -> {
-                    cleanedItems.add(item)
+                    val safeSpanC = item.colSpan.coerceIn(1, gridCols)
+                    val safeSpanR = item.rowSpan.coerceIn(1, gridRows)
+                    cleanedItems.add(item.copy(colSpan = safeSpanC, rowSpan = safeSpanR))
                 }
             }
         }
 
-        val safeItems = resolveHeaderCollisions(cleanedItems, showClockHeader).toMutableList()
+        val safeItems = resolveBoundsAndHeaderCollisions(
+            items = cleanedItems,
+            showClockHeader = showClockHeader,
+            gridCols = gridCols,
+            gridRows = gridRows
+        ).toMutableList()
 
         if (!appDrawerEnabled) {
             installedApps.filter { it.packageName !in placedPackages }.forEach { app ->
@@ -665,7 +712,9 @@ object GridPacker {
                     startPage = 0,
                     colSpan = 1,
                     rowSpan = 1,
-                    showClockHeader = showClockHeader
+                    showClockHeader = showClockHeader,
+                    gridCols = gridCols,
+                    gridRows = gridRows
                 )
                 safeItems.add(
                     DesktopItem.AppShortcut(
@@ -688,25 +737,46 @@ object GridPacker {
 
     fun resolveHeaderCollisions(
         items: List<DesktopItem>,
-        showClockHeader: Boolean
+        showClockHeader: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): List<DesktopItem> {
-        if (!showClockHeader) return items
+        return resolveBoundsAndHeaderCollisions(items, showClockHeader, gridCols, gridRows)
+    }
+
+    private fun resolveBoundsAndHeaderCollisions(
+        items: List<DesktopItem>,
+        showClockHeader: Boolean,
+        gridCols: Int,
+        gridRows: Int
+    ): List<DesktopItem> {
         val staying = mutableListOf<DesktopItem>()
-        val colliding = mutableListOf<DesktopItem>()
+        val needsRelocation = mutableListOf<DesktopItem>()
         items.forEach { item ->
-            if (item.page == 0 && item.row < PAGE_ONE_HEADER_ROWS) {
-                colliding.add(item)
+            val minRow = minRowForPage(item.page, showClockHeader)
+            val outOfBounds = item.col < 0 ||
+                item.row < minRow ||
+                item.col + item.colSpan > gridCols ||
+                item.row + item.rowSpan > gridRows
+            val overlapsExisting = staying.any { it.page == item.page && overlaps(it, item) }
+            if (outOfBounds || overlapsExisting) {
+                needsRelocation.add(item)
             } else {
                 staying.add(item)
             }
         }
-        colliding.forEach { item ->
-            val (p, c, r) = findNextFreeSpot(
+        if (needsRelocation.isEmpty()) return items
+        needsRelocation.sortedByDescending { it.colSpan * it.rowSpan }.forEach { item ->
+            val (p, c, r) = findNearestFreeSpot(
                 items = staying,
-                startPage = 0,
+                preferredPage = item.page,
+                anchorCol = item.col.coerceIn(0, (gridCols - item.colSpan).coerceAtLeast(0)),
+                anchorRow = item.row.coerceIn(minRowForPage(item.page, showClockHeader), (gridRows - item.rowSpan).coerceAtLeast(0)),
                 colSpan = item.colSpan,
                 rowSpan = item.rowSpan,
-                showClockHeader = true
+                showClockHeader = showClockHeader,
+                gridCols = gridCols,
+                gridRows = gridRows
             )
             staying.add(relocateItem(item, p, c, r))
         }
@@ -717,7 +787,9 @@ object GridPacker {
         items: List<DesktopItem>,
         folderId: String,
         makeLarge: Boolean,
-        showClockHeader: Boolean
+        showClockHeader: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): List<DesktopItem> {
         val target = items.filterIsInstance<DesktopItem.FolderItem>()
             .firstOrNull { it.id == folderId } ?: return items
@@ -735,8 +807,8 @@ object GridPacker {
         }
 
         val minRow = minRowForPage(target.page, showClockHeader)
-        val anchorCol = target.col.coerceIn(0, GRID_COLUMNS - 2)
-        val anchorRow = target.row.coerceIn(minRow, GRID_ROWS - 2)
+        val anchorCol = target.col.coerceIn(0, (gridCols - 2).coerceAtLeast(0))
+        val anchorRow = target.row.coerceIn(minRow, (gridRows - 2).coerceAtLeast(minRow))
         val enlarged = target.copy(isLarge = true, col = anchorCol, row = anchorRow)
 
         val remaining = items.filter { it.id != folderId }
@@ -757,7 +829,9 @@ object GridPacker {
                 startPage = enlarged.page,
                 colSpan = item.colSpan,
                 rowSpan = item.rowSpan,
-                showClockHeader = showClockHeader
+                showClockHeader = showClockHeader,
+                gridCols = gridCols,
+                gridRows = gridRows
             )
             nonOverlapping.add(relocateItem(item, p, c, r))
         }
@@ -769,7 +843,9 @@ object GridPacker {
         items: List<DesktopItem>,
         itemId: String,
         targetPage: Int,
-        showClockHeader: Boolean
+        showClockHeader: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): List<DesktopItem> {
         val item = items.firstOrNull { it.id == itemId } ?: return items
         val others = items.filter { it.id != itemId }
@@ -778,9 +854,40 @@ object GridPacker {
             startPage = targetPage.coerceAtLeast(0),
             colSpan = item.colSpan,
             rowSpan = item.rowSpan,
-            showClockHeader = showClockHeader
+            showClockHeader = showClockHeader,
+            gridCols = gridCols,
+            gridRows = gridRows
         )
         return others + relocateItem(item, p, c, r)
+    }
+
+    fun batchMoveItemsToPage(
+        items: List<DesktopItem>,
+        itemIds: Set<String>,
+        targetPage: Int,
+        showClockHeader: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
+    ): List<DesktopItem> {
+        if (itemIds.isEmpty()) return items
+        val toMove = items.filter { it.id in itemIds }
+            .sortedWith(compareByDescending<DesktopItem> { it.colSpan * it.rowSpan }.thenBy { it.page }.thenBy { it.row }.thenBy { it.col })
+        if (toMove.isEmpty()) return items
+        val placed = items.filterNot { it.id in itemIds }.toMutableList()
+        val safeTarget = targetPage.coerceAtLeast(0)
+        toMove.forEach { item ->
+            val (p, c, r) = findNextFreeSpot(
+                items = placed,
+                startPage = safeTarget,
+                colSpan = item.colSpan,
+                rowSpan = item.rowSpan,
+                showClockHeader = showClockHeader,
+                gridCols = gridCols,
+                gridRows = gridRows
+            )
+            placed.add(relocateItem(item, p, c, r))
+        }
+        return placed
     }
 
     fun createFolderAtPage(
@@ -789,7 +896,9 @@ object GridPacker {
         appPackages: List<String>,
         isLarge: Boolean,
         preferredPage: Int,
-        showClockHeader: Boolean
+        showClockHeader: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): List<DesktopItem> {
         val pkgSet = appPackages.toSet()
         val filtered = items.filterNot {
@@ -801,7 +910,9 @@ object GridPacker {
             startPage = preferredPage.coerceAtLeast(0),
             colSpan = span,
             rowSpan = span,
-            showClockHeader = showClockHeader
+            showClockHeader = showClockHeader,
+            gridCols = gridCols,
+            gridRows = gridRows
         )
         val folder = DesktopItem.FolderItem(
             id = "folder_${UUID.randomUUID().toString().take(8)}",
@@ -819,7 +930,9 @@ object GridPacker {
         items: List<DesktopItem>,
         folderId: String,
         dockPackages: List<String>,
-        showClockHeader: Boolean
+        showClockHeader: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): List<DesktopItem> {
         val folder = items.filterIsInstance<DesktopItem.FolderItem>()
             .firstOrNull { it.id == folderId } ?: return items
@@ -842,7 +955,9 @@ object GridPacker {
                     startPage = folder.page,
                     colSpan = 1,
                     rowSpan = 1,
-                    showClockHeader = showClockHeader
+                    showClockHeader = showClockHeader,
+                    gridCols = gridCols,
+                    gridRows = gridRows
                 )
                 updated.add(
                     DesktopItem.AppShortcut(
@@ -865,16 +980,20 @@ object GridPacker {
         colSpan: Int,
         rowSpan: Int,
         preferredPage: Int,
-        showClockHeader: Boolean
+        showClockHeader: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): List<DesktopItem> {
-        val safeColSpan = colSpan.coerceIn(1, GRID_COLUMNS)
-        val safeRowSpan = rowSpan.coerceIn(1, GRID_ROWS)
+        val safeColSpan = colSpan.coerceIn(1, gridCols)
+        val safeRowSpan = rowSpan.coerceIn(1, gridRows)
         val (p, c, r) = findNextFreeSpot(
             items = items,
             startPage = preferredPage.coerceAtLeast(0),
             colSpan = safeColSpan,
             rowSpan = safeRowSpan,
-            showClockHeader = showClockHeader
+            showClockHeader = showClockHeader,
+            gridCols = gridCols,
+            gridRows = gridRows
         )
         val widget = DesktopItem.WidgetItem(
             id = "widget_$appWidgetId",
@@ -897,16 +1016,18 @@ object GridPacker {
         newRow: Int,
         newColSpan: Int,
         newRowSpan: Int,
-        showClockHeader: Boolean
+        showClockHeader: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): List<DesktopItem> {
         val target = items.filterIsInstance<DesktopItem.WidgetItem>()
             .firstOrNull { it.id == widgetId } ?: return items
 
         val minRow = minRowForPage(target.page, showClockHeader)
-        val safeColSpan = newColSpan.coerceIn(1, GRID_COLUMNS)
-        val safeRowSpan = newRowSpan.coerceIn(1, GRID_ROWS - minRow)
-        val safeCol = newCol.coerceIn(0, GRID_COLUMNS - safeColSpan)
-        val safeRow = newRow.coerceIn(minRow, GRID_ROWS - safeRowSpan)
+        val safeColSpan = newColSpan.coerceIn(1, gridCols)
+        val safeRowSpan = newRowSpan.coerceIn(1, (gridRows - minRow).coerceAtLeast(1))
+        val safeCol = newCol.coerceIn(0, (gridCols - safeColSpan).coerceAtLeast(0))
+        val safeRow = newRow.coerceIn(minRow, (gridRows - safeRowSpan).coerceAtLeast(minRow))
 
         val resized = target.copy(
             col = safeCol,
@@ -934,7 +1055,9 @@ object GridPacker {
                 anchorRow = item.row,
                 colSpan = item.colSpan,
                 rowSpan = item.rowSpan,
-                showClockHeader = showClockHeader
+                showClockHeader = showClockHeader,
+                gridCols = gridCols,
+                gridRows = gridRows
             )
             nonOverlapping.add(relocateItem(item, p, c, r))
         }
@@ -959,7 +1082,9 @@ object GridPacker {
         shortcutId: String,
         label: String,
         preferredPage: Int,
-        showClockHeader: Boolean
+        showClockHeader: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
     ): List<DesktopItem> {
         val existing = items.filterIsInstance<DesktopItem.PinnedShortcut>()
             .firstOrNull { it.packageName == packageName && it.shortcutId == shortcutId }
@@ -969,7 +1094,9 @@ object GridPacker {
             startPage = preferredPage.coerceAtLeast(0),
             colSpan = 1,
             rowSpan = 1,
-            showClockHeader = showClockHeader
+            showClockHeader = showClockHeader,
+            gridCols = gridCols,
+            gridRows = gridRows
         )
         val shortcut = DesktopItem.PinnedShortcut(
             id = "pin_${packageName}_${shortcutId}_${UUID.randomUUID().toString().take(6)}",
@@ -981,6 +1108,82 @@ object GridPacker {
             row = r
         )
         return items + shortcut
+    }
+
+    /**
+     * Places a dragged popup shortcut directly at ([targetPage], [targetCol], [targetRow]),
+     * shifting any single colliding 1x1 icon cleanly (never displacing 2x2 folders or widgets).
+     */
+    fun placePinnedShortcutAtCell(
+        items: List<DesktopItem>,
+        packageName: String,
+        shortcutId: String,
+        label: String,
+        targetPage: Int,
+        targetCol: Int,
+        targetRow: Int,
+        showClockHeader: Boolean,
+        gridCols: Int = GRID_COLUMNS,
+        gridRows: Int = GRID_ROWS
+    ): List<DesktopItem> {
+        val existing = items.filterIsInstance<DesktopItem.PinnedShortcut>()
+            .firstOrNull { it.packageName == packageName && it.shortcutId == shortcutId }
+        val baseItems = if (existing != null) items.filterNot { it.id == existing.id } else items
+        val clampedPage = targetPage.coerceAtLeast(0)
+        val minRow = minRowForPage(clampedPage, showClockHeader)
+        val clampedCol = targetCol.coerceIn(0, (gridCols - 1).coerceAtLeast(0))
+        val clampedRow = targetRow.coerceIn(minRow, (gridRows - 1).coerceAtLeast(minRow))
+
+        val shortcut = (existing?.copy(
+            label = label.ifBlank { existing.label },
+            page = clampedPage,
+            col = clampedCol,
+            row = clampedRow
+        )) ?: DesktopItem.PinnedShortcut(
+            id = "pin_${packageName}_${shortcutId}_${UUID.randomUUID().toString().take(6)}",
+            packageName = packageName,
+            shortcutId = shortcutId,
+            label = label.ifBlank { "Shortcut" },
+            page = clampedPage,
+            col = clampedCol,
+            row = clampedRow
+        )
+
+        val colliding = baseItems.filter { it.page == clampedPage && overlaps(shortcut, it) }
+        if (colliding.isEmpty()) {
+            return baseItems + shortcut
+        }
+        if (colliding.any { it.colSpan > 1 || it.rowSpan > 1 }) {
+            val (p, c, r) = findNearestFreeSpot(
+                items = baseItems,
+                preferredPage = clampedPage,
+                anchorCol = clampedCol,
+                anchorRow = clampedRow,
+                colSpan = 1,
+                rowSpan = 1,
+                showClockHeader = showClockHeader,
+                gridCols = gridCols,
+                gridRows = gridRows
+            )
+            return baseItems + shortcut.copy(page = p, col = c, row = r)
+        }
+        val placed = baseItems.filterNot { it in colliding }.toMutableList()
+        placed.add(shortcut)
+        colliding.forEach { displaced ->
+            val (p, c, r) = findNearestFreeSpot(
+                items = placed,
+                preferredPage = clampedPage,
+                anchorCol = displaced.col,
+                anchorRow = displaced.row,
+                colSpan = displaced.colSpan,
+                rowSpan = displaced.rowSpan,
+                showClockHeader = showClockHeader,
+                gridCols = gridCols,
+                gridRows = gridRows
+            )
+            placed.add(relocateItem(displaced, p, c, r))
+        }
+        return placed
     }
 
     private fun relocateItem(item: DesktopItem, page: Int, col: Int, row: Int): DesktopItem {

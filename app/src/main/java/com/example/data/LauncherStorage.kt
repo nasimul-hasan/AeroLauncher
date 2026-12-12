@@ -67,8 +67,8 @@ class LauncherStorage(context: Context) {
                 val type = obj.optString("type")
                 val id = obj.optString("id").trim().take(MAX_IDENTIFIER_LEN)
                 val page = obj.optInt("page", 0).coerceIn(0, MAX_IMPORT_PAGES - 1)
-                val col = obj.optInt("col", 0).coerceIn(0, GRID_COLUMNS - 1)
-                val row = obj.optInt("row", 0).coerceIn(0, GRID_ROWS - 1)
+                val col = obj.optInt("col", 0).coerceIn(0, MAX_GRID_COLUMNS - 1)
+                val row = obj.optInt("row", 0).coerceIn(0, MAX_GRID_ROWS - 1)
                 when (type) {
                     "app" -> {
                         val pkg = obj.optString("packageName").trim().take(MAX_IDENTIFIER_LEN)
@@ -115,8 +115,8 @@ class LauncherStorage(context: Context) {
                                 if (p.isNotBlank()) add(p)
                             }
                         }
-                        val safeCol = if (isLarge) col.coerceIn(0, GRID_COLUMNS - 2) else col
-                        val safeRow = if (isLarge) row.coerceIn(0, GRID_ROWS - 2) else row
+                        val safeCol = if (isLarge) col.coerceIn(0, MAX_GRID_COLUMNS - 2) else col
+                        val safeRow = if (isLarge) row.coerceIn(0, MAX_GRID_ROWS - 2) else row
                         add(
                             DesktopItem.FolderItem(
                                 id = id.ifBlank { "folder_$i" },
@@ -134,10 +134,10 @@ class LauncherStorage(context: Context) {
                         val providerPackage = obj.optString("providerPackage", "").trim().take(MAX_IDENTIFIER_LEN)
                         val label = obj.optString("label", "Widget").trim().take(MAX_LABEL_LEN)
                             .ifBlank { "Widget" }
-                        val colSpan = obj.optInt("colSpan", 2).coerceIn(1, GRID_COLUMNS)
-                        val rowSpan = obj.optInt("rowSpan", 2).coerceIn(1, GRID_ROWS)
-                        val safeCol = col.coerceIn(0, GRID_COLUMNS - colSpan)
-                        val safeRow = row.coerceIn(0, GRID_ROWS - rowSpan)
+                        val colSpan = obj.optInt("colSpan", 2).coerceIn(1, MAX_GRID_COLUMNS)
+                        val rowSpan = obj.optInt("rowSpan", 2).coerceIn(1, MAX_GRID_ROWS)
+                        val safeCol = col.coerceIn(0, MAX_GRID_COLUMNS - colSpan)
+                        val safeRow = row.coerceIn(0, MAX_GRID_ROWS - rowSpan)
                         if (appWidgetId != -1) {
                             add(
                                 DesktopItem.WidgetItem(
@@ -239,6 +239,9 @@ class LauncherStorage(context: Context) {
         return LauncherSettings(
             appDrawerEnabled = prefs.getBoolean(KEY_APP_DRAWER, false),
             showClockHeader = prefs.getBoolean(KEY_CLOCK_HEADER, false),
+            gridColumns = prefs.getInt(KEY_GRID_COLUMNS, GRID_COLUMNS).coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS),
+            gridRows = prefs.getInt(KEY_GRID_ROWS, GRID_ROWS).coerceIn(MIN_GRID_ROWS, MAX_GRID_ROWS),
+            iconScale = prefs.getFloat(KEY_ICON_SCALE, 1.0f).coerceIn(0.85f, 1.15f),
             showStatusBar = prefs.getBoolean(KEY_SHOW_STATUS_BAR, true),
             showNavigationBar = prefs.getBoolean(KEY_SHOW_NAV_BAR, true),
             showHomeLabels = prefs.getBoolean(KEY_SHOW_HOME_LABELS, true),
@@ -270,6 +273,9 @@ class LauncherStorage(context: Context) {
         prefs.edit()
             .putBoolean(KEY_APP_DRAWER, settings.appDrawerEnabled)
             .putBoolean(KEY_CLOCK_HEADER, settings.showClockHeader)
+            .putInt(KEY_GRID_COLUMNS, settings.gridColumns.coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS))
+            .putInt(KEY_GRID_ROWS, settings.gridRows.coerceIn(MIN_GRID_ROWS, MAX_GRID_ROWS))
+            .putFloat(KEY_ICON_SCALE, settings.iconScale.coerceIn(0.85f, 1.15f))
             .putBoolean(KEY_SHOW_STATUS_BAR, settings.showStatusBar)
             .putBoolean(KEY_SHOW_NAV_BAR, settings.showNavigationBar)
             .putBoolean(KEY_SHOW_HOME_LABELS, settings.showHomeLabels)
@@ -305,6 +311,9 @@ class LauncherStorage(context: Context) {
         val sObj = JSONObject().apply {
             put("appDrawerEnabled", settings.appDrawerEnabled)
             put("showClockHeader", settings.showClockHeader)
+            put("gridColumns", settings.gridColumns)
+            put("gridRows", settings.gridRows)
+            put("iconScale", settings.iconScale.toDouble())
             put("showStatusBar", settings.showStatusBar)
             put("showNavigationBar", settings.showNavigationBar)
             put("showHomeLabels", settings.showHomeLabels)
@@ -386,6 +395,9 @@ class LauncherStorage(context: Context) {
             val settings = LauncherSettings(
                 appDrawerEnabled = sObj.optBoolean("appDrawerEnabled", false),
                 showClockHeader = sObj.optBoolean("showClockHeader", false),
+                gridColumns = sObj.optInt("gridColumns", GRID_COLUMNS).coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS),
+                gridRows = sObj.optInt("gridRows", GRID_ROWS).coerceIn(MIN_GRID_ROWS, MAX_GRID_ROWS),
+                iconScale = safeBoundedFloat(sObj.optDouble("iconScale", 1.0), 1.0f, 0.85f, 1.15f),
                 showStatusBar = sObj.optBoolean("showStatusBar", true),
                 showNavigationBar = sObj.optBoolean("showNavigationBar", true),
                 showHomeLabels = sObj.optBoolean("showHomeLabels", true),
@@ -505,6 +517,9 @@ class LauncherStorage(context: Context) {
         const val KEY_LAYOUT_JSON = "layout_json"
         const val KEY_APP_DRAWER = "app_drawer_enabled"
         const val KEY_CLOCK_HEADER = "show_clock_header"
+        const val KEY_GRID_COLUMNS = "grid_columns"
+        const val KEY_GRID_ROWS = "grid_rows"
+        const val KEY_ICON_SCALE = "icon_scale"
         const val KEY_SHOW_STATUS_BAR = "show_status_bar"
         const val KEY_SHOW_NAV_BAR = "show_nav_bar"
         const val KEY_SHOW_HOME_LABELS = "show_home_labels"

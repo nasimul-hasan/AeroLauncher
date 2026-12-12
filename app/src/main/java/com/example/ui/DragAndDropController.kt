@@ -92,6 +92,15 @@ sealed interface DragSourceItem {
         override val itemIdOrNull: String? = null
         override val sourcePageOrNull: Int? = null
     }
+
+    @Immutable
+    data class PopupShortcut(val shortcut: com.example.data.AppShortcutItem) : DragSourceItem {
+        override val colSpan: Int = 1
+        override val rowSpan: Int = 1
+        override val packageNameOrNull: String? = null
+        override val itemIdOrNull: String? = null
+        override val sourcePageOrNull: Int? = null
+    }
 }
 
 /**

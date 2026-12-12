@@ -58,6 +58,7 @@ fun HomeOverviewEditOverlay(
     currentPage: Int,
     pageCount: Int,
     onDone: () -> Unit,
+    onEnterMultiSelect: (() -> Unit)? = null,
     onOpenWidgets: () -> Unit,
     onCreateFolder: () -> Unit,
     onChangeWallpaper: () -> Unit,
@@ -160,6 +161,16 @@ fun HomeOverviewEditOverlay(
                 onClick = onOpenWidgets,
                 modifier = Modifier.weight(1f)
             )
+            if (onEnterMultiSelect != null) {
+                OverviewToolbarButton(
+                    icon = Icons.Default.Check,
+                    label = "Select",
+                    tint = TextPrimary,
+                    testTag = "overview_multi_select",
+                    onClick = onEnterMultiSelect,
+                    modifier = Modifier.weight(1f)
+                )
+            }
             OverviewToolbarButton(
                 icon = AeroIcons.CreateNewFolder,
                 label = "Folder",

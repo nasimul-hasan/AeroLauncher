@@ -6,6 +6,7 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
@@ -16,7 +17,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +59,8 @@ import com.example.ui.components.ClockDateHeader
 import com.example.ui.components.CompactFolderTile
 import com.example.ui.components.DRAG_START_THRESHOLD
 import com.example.ui.components.HOME_ICON_SIZE
+import com.example.ui.components.HOME_LABEL_GAP
+import com.example.ui.components.HOME_LABEL_HEIGHT
 import com.example.ui.components.HOME_TILE_VISUAL_HEIGHT
 import com.example.ui.components.LargeFolderCard
 import com.example.ui.components.PinnedShortcutTile
@@ -72,7 +80,10 @@ internal data class DesktopPageConfig(
     val lockDesktop: Boolean,
     val iconCacheVersion: Int,
     val iconShape: IconShape,
-    val badgeMode: NotificationBadgeMode
+    val badgeMode: NotificationBadgeMode,
+    val gridColumns: Int = GRID_COLUMNS,
+    val gridRows: Int = GRID_ROWS,
+    val iconSize: Dp = HOME_ICON_SIZE
 )
 
 @Immutable
@@ -96,6 +107,7 @@ internal class DesktopPageCallbacks(
     val onLongPressPinnedShortcut: (DesktopItem.PinnedShortcut, Rect?) -> Unit,
     val onOpenFolder: (String, Rect?) -> Unit,
     val onLongPressFolder: (DesktopItem.FolderItem, Rect?) -> Unit,
+    val onToggleSelectItem: (String) -> Unit = {},
     val onEmptyTap: () -> Unit,
     val onEmptyDoubleTap: () -> Unit,
     val onEmptyLongPress: () -> Unit,
@@ -118,14 +130,20 @@ internal fun DesktopPageGrid(
     activeDragSource: DragSourceItem?,
     dragHoverTarget: DragHoverTarget?,
     reflowHoverTarget: DragHoverTarget.GridCell?,
-    callbacks: DesktopPageCallbacks
+    callbacks: DesktopPageCallbacks,
+    isMultiSelectMode: Boolean = false,
+    selectedItemIds: Set<String> = emptySet()
 ) {
-    val topInset = ((cellHeight - HOME_TILE_VISUAL_HEIGHT) / 2f).coerceAtLeast(2.dp)
+    val effectiveIconSize = config.iconSize.coerceAtMost((cellWidth - 8.dp).coerceAtLeast(36.dp))
+    val tileVisualHeight = effectiveIconSize + if (config.showHomeLabels) (HOME_LABEL_GAP + HOME_LABEL_HEIGHT) else 0.dp
+    val topInset = ((cellHeight - tileVisualHeight) / 2f).coerceAtLeast(2.dp)
     val sharedLabelStyle = rememberHomeLabelTextStyle()
     val density = LocalDensity.current
     val sharedDragThresholdPx = remember(density) { with(density) { DRAG_START_THRESHOLD.toPx() } }
     val latestItems by rememberUpdatedState(items)
     val latestCallbacks by rememberUpdatedState(callbacks)
+    val latestGridCols by rememberUpdatedState(config.gridColumns)
+    val latestGridRows by rememberUpdatedState(config.gridRows)
 
     Box(
         modifier = Modifier
@@ -145,8 +163,10 @@ internal fun DesktopPageGrid(
                         val startPos = down.position
                         val w = size.width.toFloat().coerceAtLeast(1f)
                         val h = size.height.toFloat().coerceAtLeast(1f)
-                        val col = ((startPos.x / w) * GRID_COLUMNS).toInt().coerceIn(0, GRID_COLUMNS - 1)
-                        val row = ((startPos.y / h) * GRID_ROWS).toInt().coerceIn(0, GRID_ROWS - 1)
+                        val cols = latestGridCols.coerceAtLeast(1)
+                        val rows = latestGridRows.coerceAtLeast(1)
+                        val col = ((startPos.x / w) * cols).toInt().coerceIn(0, cols - 1)
+                        val row = ((startPos.y / h) * rows).toInt().coerceIn(0, rows - 1)
                         val occupied = latestItems.any { item ->
                             col >= item.col && col < item.col + item.colSpan &&
                                 row >= item.row && row < item.row + item.rowSpan
@@ -244,7 +264,15 @@ internal fun DesktopPageGrid(
         // Live 1x1 Neighbor Reflow: smoothly slides displaced 1x1 icons out of the way during drag
         val cellWPx = remember(density, cellWidth) { with(density) { cellWidth.toPx() } }
         val cellHPx = remember(density, cellHeight) { with(density) { cellHeight.toPx() } }
-        val reflowDeltas = remember(items, pageIndex, activeDragSource, reflowHoverTarget, config.showClockHeader) {
+        val reflowDeltas = remember(
+            items,
+            pageIndex,
+            activeDragSource,
+            reflowHoverTarget,
+            config.showClockHeader,
+            config.gridColumns,
+            config.gridRows
+        ) {
             if (reflowHoverTarget != null &&
                 reflowHoverTarget.page == pageIndex &&
                 reflowHoverTarget.colSpan == 1 &&
@@ -256,7 +284,9 @@ internal fun DesktopPageGrid(
                     draggedItemId = activeDragSource?.itemIdOrNull,
                     hoverCol = reflowHoverTarget.col,
                     hoverRow = reflowHoverTarget.row,
-                    showClockHeader = config.showClockHeader
+                    showClockHeader = config.showClockHeader,
+                    gridCols = config.gridColumns,
+                    gridRows = config.gridRows
                 )
             } else {
                 emptyMap()
@@ -332,8 +362,8 @@ internal fun DesktopPageGrid(
                                 val showMergeRing = mergeTarget?.targetShortcut?.id == item.id
                                 val isRingReady = showMergeRing && (mergeTarget?.isReadyToMerge == true)
 
-                                val dragCallbacks = remember(item, config.lockDesktop) {
-                                    if (config.lockDesktop) null else TileDragCallbacks(
+                                val dragCallbacks = remember(item, config.lockDesktop, isMultiSelectMode) {
+                                    if (config.lockDesktop || isMultiSelectMode) null else TileDragCallbacks(
                                         onPressHoldChange = callbacks.onPressHoldChange,
                                         onDragStart = { ptrId, fingerPos, grabOffset, bounds ->
                                             callbacks.onStartDragItem(ptrId, DragSourceItem.GridApp(item), fingerPos, grabOffset, bounds)
@@ -350,27 +380,55 @@ internal fun DesktopPageGrid(
                                     iconProvider = callbacks.iconProvider,
                                     iconCacheVersion = config.iconCacheVersion,
                                     iconShape = config.iconShape,
-                                    badgeCount = notificationCounts[app.packageName] ?: 0,
+                                    badgeCount = if (isMultiSelectMode) 0 else (notificationCounts[app.packageName] ?: 0),
                                     badgeMode = config.badgeMode,
                                     showLabel = config.showHomeLabels,
-                                    iconSize = HOME_ICON_SIZE,
+                                    iconSize = effectiveIconSize,
                                     topInset = topInset,
                                     showFolderMergeRing = showMergeRing,
                                     isMergeRingReady = isRingReady,
                                     dragCallbacks = dragCallbacks,
-                                    onClick = { callbacks.onLaunchApp(app.packageName, item.col, item.row, null) },
-                                    onClickWithBounds = { bounds -> callbacks.onLaunchApp(app.packageName, item.col, item.row, bounds) },
-                                    onPreLongPressHint = { callbacks.onPreLongPressApp(app.packageName) },
-                                    onLongClick = { bounds -> callbacks.onLongPressApp(item, bounds) },
+                                    onClick = {
+                                        if (isMultiSelectMode) {
+                                            callbacks.onToggleSelectItem(item.id)
+                                        } else {
+                                            callbacks.onLaunchApp(app.packageName, item.col, item.row, null)
+                                        }
+                                    },
+                                    onClickWithBounds = { bounds ->
+                                        if (isMultiSelectMode) {
+                                            callbacks.onToggleSelectItem(item.id)
+                                        } else {
+                                            callbacks.onLaunchApp(app.packageName, item.col, item.row, bounds)
+                                        }
+                                    },
+                                    onPreLongPressHint = {
+                                        if (!isMultiSelectMode) callbacks.onPreLongPressApp(app.packageName)
+                                    },
+                                    onLongClick = { bounds ->
+                                        if (isMultiSelectMode) {
+                                            callbacks.onToggleSelectItem(item.id)
+                                        } else {
+                                            callbacks.onLongPressApp(item, bounds)
+                                        }
+                                    },
                                     modifier = Modifier.fillMaxSize(),
                                     labelTextStyle = sharedLabelStyle,
                                     dragThresholdPxOverride = sharedDragThresholdPx
                                 )
+                                if (isMultiSelectMode) {
+                                    MultiSelectCheckBadge(
+                                        selected = item.id in selectedItemIds,
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = (topInset - 2.dp).coerceAtLeast(0.dp), end = 4.dp)
+                                    )
+                                }
                             }
                         }
                         is DesktopItem.PinnedShortcut -> {
-                            val dragCallbacks = remember(item, config.lockDesktop) {
-                                if (config.lockDesktop) null else TileDragCallbacks(
+                            val dragCallbacks = remember(item, config.lockDesktop, isMultiSelectMode) {
+                                if (config.lockDesktop || isMultiSelectMode) null else TileDragCallbacks(
                                     onPressHoldChange = callbacks.onPressHoldChange,
                                     onDragStart = { ptrId, fingerPos, grabOffset, bounds ->
                                         callbacks.onStartDragItem(ptrId, DragSourceItem.GridPinnedShortcut(item), fingerPos, grabOffset, bounds)
@@ -389,26 +447,46 @@ internal fun DesktopPageGrid(
                                 iconCacheVersion = config.iconCacheVersion,
                                 iconShape = config.iconShape,
                                 showLabel = config.showHomeLabels,
-                                iconSize = HOME_ICON_SIZE,
+                                iconSize = effectiveIconSize,
                                 topInset = topInset,
                                 dragCallbacks = dragCallbacks,
-                                onClick = { callbacks.onLaunchPinnedShortcut(item, item.col, item.row) },
-                                onLongClick = { bounds -> callbacks.onLongPressPinnedShortcut(item, bounds) },
+                                onClick = {
+                                    if (isMultiSelectMode) {
+                                        callbacks.onToggleSelectItem(item.id)
+                                    } else {
+                                        callbacks.onLaunchPinnedShortcut(item, item.col, item.row)
+                                    }
+                                },
+                                onLongClick = { bounds ->
+                                    if (isMultiSelectMode) {
+                                        callbacks.onToggleSelectItem(item.id)
+                                    } else {
+                                        callbacks.onLongPressPinnedShortcut(item, bounds)
+                                    }
+                                },
                                 modifier = Modifier.fillMaxSize(),
                                 labelTextStyle = sharedLabelStyle,
                                 dragThresholdPxOverride = sharedDragThresholdPx
                             )
+                            if (isMultiSelectMode) {
+                                MultiSelectCheckBadge(
+                                    selected = item.id in selectedItemIds,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = (topInset - 2.dp).coerceAtLeast(0.dp), end = 4.dp)
+                                )
+                            }
                         }
                         is DesktopItem.FolderItem -> {
                             val isFolderHighlighted =
                                 (dragHoverTarget as? DragHoverTarget.AddToExistingFolder)?.folderId == item.id
-                            val folderBadgeTotal = if (notificationCounts.isEmpty()) {
+                            val folderBadgeTotal = if (notificationCounts.isEmpty() || isMultiSelectMode) {
                                 0
                             } else {
                                 item.appPackages.sumOf { notificationCounts[it] ?: 0 }
                             }
-                            val dragCallbacks = remember(item, config.lockDesktop) {
-                                if (config.lockDesktop) null else TileDragCallbacks(
+                            val dragCallbacks = remember(item, config.lockDesktop, isMultiSelectMode) {
+                                if (config.lockDesktop || isMultiSelectMode) null else TileDragCallbacks(
                                     onPressHoldChange = callbacks.onPressHoldChange,
                                     onDragStart = { ptrId, fingerPos, grabOffset, bounds ->
                                         callbacks.onStartDragItem(ptrId, DragSourceItem.GridFolder(item), fingerPos, grabOffset, bounds)
@@ -432,13 +510,29 @@ internal fun DesktopPageGrid(
                                     cellWidth = cellWidth,
                                     cellHeight = cellHeight,
                                     topInset = topInset,
+                                    iconSize = effectiveIconSize,
                                     isDropTargetHighlighted = isFolderHighlighted,
                                     dragCallbacks = dragCallbacks,
-                                    onLaunchApp = { pkg -> callbacks.onLaunchApp(pkg, item.col, item.row, null) },
-                                    onLaunchAppWithBounds = { pkg, bounds -> callbacks.onLaunchApp(pkg, item.col, item.row, bounds) },
-                                    onOpenFolder = { callbacks.onOpenFolder(item.id, null) },
-                                    onOpenFolderWithBounds = { bounds -> callbacks.onOpenFolder(item.id, bounds) },
-                                    onLongClickFolder = { bounds -> callbacks.onLongPressFolder(item, bounds) },
+                                    onLaunchApp = { pkg ->
+                                        if (isMultiSelectMode) callbacks.onToggleSelectItem(item.id)
+                                        else callbacks.onLaunchApp(pkg, item.col, item.row, null)
+                                    },
+                                    onLaunchAppWithBounds = { pkg, bounds ->
+                                        if (isMultiSelectMode) callbacks.onToggleSelectItem(item.id)
+                                        else callbacks.onLaunchApp(pkg, item.col, item.row, bounds)
+                                    },
+                                    onOpenFolder = {
+                                        if (isMultiSelectMode) callbacks.onToggleSelectItem(item.id)
+                                        else callbacks.onOpenFolder(item.id, null)
+                                    },
+                                    onOpenFolderWithBounds = { bounds ->
+                                        if (isMultiSelectMode) callbacks.onToggleSelectItem(item.id)
+                                        else callbacks.onOpenFolder(item.id, bounds)
+                                    },
+                                    onLongClickFolder = { bounds ->
+                                        if (isMultiSelectMode) callbacks.onToggleSelectItem(item.id)
+                                        else callbacks.onLongPressFolder(item, bounds)
+                                    },
                                     modifier = Modifier.fillMaxSize(),
                                     labelTextStyle = sharedLabelStyle,
                                     dragThresholdPxOverride = sharedDragThresholdPx
@@ -452,15 +546,33 @@ internal fun DesktopPageGrid(
                                     iconShape = config.iconShape,
                                     badgeCount = folderBadgeTotal,
                                     badgeMode = config.badgeMode,
+                                    iconSize = effectiveIconSize,
                                     topInset = topInset,
                                     isDropTargetHighlighted = isFolderHighlighted,
                                     dragCallbacks = dragCallbacks,
-                                    onOpenFolder = { callbacks.onOpenFolder(item.id, null) },
-                                    onOpenFolderWithBounds = { bounds -> callbacks.onOpenFolder(item.id, bounds) },
-                                    onLongClick = { bounds -> callbacks.onLongPressFolder(item, bounds) },
+                                    onOpenFolder = {
+                                        if (isMultiSelectMode) callbacks.onToggleSelectItem(item.id)
+                                        else callbacks.onOpenFolder(item.id, null)
+                                    },
+                                    onOpenFolderWithBounds = { bounds ->
+                                        if (isMultiSelectMode) callbacks.onToggleSelectItem(item.id)
+                                        else callbacks.onOpenFolder(item.id, bounds)
+                                    },
+                                    onLongClick = { bounds ->
+                                        if (isMultiSelectMode) callbacks.onToggleSelectItem(item.id)
+                                        else callbacks.onLongPressFolder(item, bounds)
+                                    },
                                     modifier = Modifier.fillMaxSize(),
                                     labelTextStyle = sharedLabelStyle,
                                     dragThresholdPxOverride = sharedDragThresholdPx
+                                )
+                            }
+                            if (isMultiSelectMode) {
+                                MultiSelectCheckBadge(
+                                    selected = item.id in selectedItemIds,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = (topInset - 2.dp).coerceAtLeast(0.dp), end = 6.dp)
                                 )
                             }
                         }
@@ -472,12 +584,12 @@ internal fun DesktopPageGrid(
                                     isBeingDragged = isBeingDragged,
                                     onPressHoldChange = callbacks.onPressHoldChange,
                                     onActivateResizeFrame = {
-                                        if (!config.lockDesktop) {
+                                        if (!config.lockDesktop && !isMultiSelectMode) {
                                             callbacks.onSelectResizeWidget(item.id)
                                         }
                                     },
                                     onStartDrag = { startRootPos, touchOffsetInWidget, bounds ->
-                                        if (!config.lockDesktop) {
+                                        if (!config.lockDesktop && !isMultiSelectMode) {
                                             callbacks.onStartDragItem(
                                                 null,
                                                 DragSourceItem.GridWidget(item),
@@ -511,6 +623,8 @@ internal fun DesktopPageGrid(
                 item = resizingWidget,
                 cw = cellWidth,
                 ch = cellHeight,
+                gridCols = config.gridColumns,
+                gridRows = config.gridRows,
                 gridOriginInRoot = callbacks.gridOriginProvider(),
                 canReconfigure = widgetController.canReconfigure(resizingWidget.appWidgetId),
                 onReconfigure = {
@@ -559,4 +673,34 @@ internal fun GridHighlightGhost(
             .clip(shape)
             .background(DRAG_GHOST_COLOR)
     )
+}
+
+@Composable
+private fun MultiSelectCheckBadge(
+    selected: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(if (selected) accent else Color(0x99121417))
+            .border(
+                width = 1.6.dp,
+                color = if (selected) onAccent else Color(0xDDFFFFFF),
+                shape = CircleShape
+            )
+    ) {
+        if (selected) {
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = "Selected",
+                tint = onAccent,
+                modifier = Modifier.size(13.dp)
+            )
+        }
+    }
 }

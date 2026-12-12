@@ -6,7 +6,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,14 +60,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -360,12 +364,16 @@ private fun AppShortcutPopupRow(
     shortcut: AppShortcutItem,
     iconBitmap: ImageBitmap?,
     onLaunch: () -> Unit,
-    onPinToHome: () -> Unit
+    onPinToHome: () -> Unit,
+    onStartDragShortcut: ((pointerId: PointerId, shortcut: AppShortcutItem, fingerRootPos: Offset, grabOffset: Offset, bounds: Rect) -> Unit)? = null
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val view = LocalView.current
     val density = LocalDensity.current
-    val dragPinThresholdPx = remember(density) { with(density) { 18.dp.toPx() } }
+    val dragStartThresholdPx = remember(density) { with(density) { 12.dp.toPx() } }
+    val previewW = remember(density) { with(density) { 72.dp.toPx() } }
+    val previewH = remember(density) { with(density) { 92.dp.toPx() } }
+    val handleCoords = remember { TileCoordsHolder() }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -414,40 +422,59 @@ private fun AppShortcutPopupRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        // Supports BOTH single tap AND Pixel/Nova-style drag on the `=` handle to pin shortcut to Home
+        // Supports BOTH single tap (instant pin) AND Pixel/Nova-style direct drag-out onto any live Home cell!
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .pointerInput(shortcut.shortcutId) {
-                    var totalDist = 0f
-                    var fired = false
-                    detectDragGestures(
-                        onDragStart = {
-                            totalDist = 0f
-                            fired = false
-                        },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            totalDist += dragAmount.getDistance()
-                            if (!fired && totalDist >= dragPinThresholdPx) {
-                                fired = true
+                .onPlaced { handleCoords.coords = it }
+                .pointerInput(shortcut.shortcutId, onStartDragShortcut != null) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        val startLocal = down.position
+                        var handedOff = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (!handedOff) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    onPinToHome()
+                                }
+                                break
+                            }
+                            val dist = (change.position - startLocal).getDistance()
+                            if (!handedOff && dist >= dragStartThresholdPx) {
+                                handedOff = true
+                                change.consume()
                                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                onPinToHome()
+                                val dragCb = onStartDragShortcut
+                                val coords = handleCoords.coords
+                                if (dragCb != null && coords != null && coords.isAttached) {
+                                    val rootPos = coords.localToRoot(change.position)
+                                    val grabOffset = Offset(previewW * 0.5f, previewH * 0.5f)
+                                    val bounds = Rect(
+                                        left = rootPos.x - grabOffset.x,
+                                        top = rootPos.y - grabOffset.y,
+                                        right = rootPos.x + grabOffset.x,
+                                        bottom = rootPos.y + grabOffset.y
+                                    )
+                                    dragCb(down.id, shortcut, rootPos, grabOffset, bounds)
+                                } else {
+                                    onPinToHome()
+                                }
+                                break
                             }
                         }
-                    )
-                }
-                .clickable {
-                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    onPinToHome()
+                    }
                 }
                 .testTag("pin_shortcut_${shortcut.shortcutId}")
         ) {
             Icon(
                 imageVector = AeroIcons.DragHandle,
-                contentDescription = "Pin ${shortcut.label} to Home",
+                contentDescription = "Drag or tap to pin ${shortcut.label} to Home",
                 tint = TextSecondary.copy(alpha = 0.78f),
                 modifier = Modifier.size(18.dp)
             )
@@ -480,6 +507,7 @@ fun AppContextMenuDialog(
     onDismiss: () -> Unit,
     onLaunchShortcut: (AppShortcutItem) -> Unit = {},
     onPinShortcutToHome: (AppShortcutItem) -> Unit = {},
+    onStartDragShortcut: ((pointerId: PointerId, shortcut: AppShortcutItem, fingerRootPos: Offset, grabOffset: Offset, bounds: Rect) -> Unit)? = null,
     onLaunchFloating: () -> Unit,
     onAppInfo: () -> Unit,
     onEditApp: () -> Unit = {},
@@ -587,7 +615,8 @@ fun AppContextMenuDialog(
                         shortcut = shortcut,
                         iconBitmap = shortcutIconProvider(shortcut.packageName, shortcut.shortcutId),
                         onLaunch = { onLaunchShortcut(shortcut) },
-                        onPinToHome = { onPinShortcutToHome(shortcut) }
+                        onPinToHome = { onPinShortcutToHome(shortcut) },
+                        onStartDragShortcut = onStartDragShortcut
                     )
                 }
             }
@@ -759,6 +788,7 @@ fun FolderContextMenuDialog(
 fun DesktopContextMenuDialog(
     onDismiss: () -> Unit,
     onOpenT9Search: () -> Unit = {},
+    onEnterMultiSelect: (() -> Unit)? = null,
     onOpenWidgets: () -> Unit,
     onCreateFolder: () -> Unit,
     onChangeWallpaper: () -> Unit,
@@ -778,6 +808,15 @@ fun DesktopContextMenuDialog(
             testTag = "desktop_menu_t9_search",
             onClick = onOpenT9Search
         )
+        if (onEnterMultiSelect != null) {
+            CompactPopupRow(
+                icon = AeroIcons.Apps,
+                label = "Select Apps",
+                tint = TextPrimary,
+                testTag = "desktop_menu_multi_select",
+                onClick = onEnterMultiSelect
+            )
+        }
         CompactPopupRow(
             icon = AeroIcons.Widgets,
             label = "Widgets",

@@ -193,6 +193,8 @@ fun TrebuchetWidgetResizeFrame(
     item: DesktopItem.WidgetItem,
     cw: Dp,
     ch: Dp,
+    gridCols: Int = GRID_COLUMNS,
+    gridRows: Int = GRID_ROWS,
     gridOriginInRoot: Offset,
     canReconfigure: Boolean,
     onReconfigure: () -> Unit,
@@ -305,12 +307,12 @@ fun TrebuchetWidgetResizeFrame(
                                     if (hitLeft) {
                                         visualLeftPx = (baseLeft + totalDx).coerceIn(0f, baseRight - cwPx * 0.7f)
                                     } else if (hitRight) {
-                                        visualRightPx = (baseRight + totalDx).coerceIn(baseLeft + cwPx * 0.7f, GRID_COLUMNS * cwPx)
+                                        visualRightPx = (baseRight + totalDx).coerceIn(baseLeft + cwPx * 0.7f, gridCols * cwPx)
                                     }
                                     if (hitTop) {
                                         visualTopPx = (baseTop + totalDy).coerceIn(0f, baseBottom - chPx * 0.7f)
                                     } else if (hitBottom) {
-                                        visualBottomPx = (baseBottom + totalDy).coerceIn(baseTop + chPx * 0.7f, GRID_ROWS * chPx)
+                                        visualBottomPx = (baseBottom + totalDy).coerceIn(baseTop + chPx * 0.7f, gridRows * chPx)
                                     }
 
                                     val newCol = if (hitLeft) {
@@ -318,7 +320,7 @@ fun TrebuchetWidgetResizeFrame(
                                     } else latestItem.col
 
                                     val newRightCol = if (hitRight) {
-                                        (visualRightPx / cwPx).roundToInt().coerceIn(origCol + 1, GRID_COLUMNS)
+                                        (visualRightPx / cwPx).roundToInt().coerceIn(origCol + 1, gridCols)
                                     } else if (hitLeft) {
                                         origRightCol
                                     } else {
@@ -330,15 +332,15 @@ fun TrebuchetWidgetResizeFrame(
                                     } else latestItem.row
 
                                     val newBottomRow = if (hitBottom) {
-                                        (visualBottomPx / chPx).roundToInt().coerceIn(origRow + 1, GRID_ROWS)
+                                        (visualBottomPx / chPx).roundToInt().coerceIn(origRow + 1, gridRows)
                                     } else if (hitTop) {
                                         origBottomRow
                                     } else {
                                         latestItem.row + latestItem.rowSpan
                                     }
 
-                                    val newSpanX = (newRightCol - newCol).coerceIn(1, GRID_COLUMNS - newCol)
-                                    val newSpanY = (newBottomRow - newRow).coerceIn(1, GRID_ROWS - newRow)
+                                    val newSpanX = (newRightCol - newCol).coerceIn(1, gridCols - newCol)
+                                    val newSpanY = (newBottomRow - newRow).coerceIn(1, gridRows - newRow)
 
                                     val live = latestItem
                                     if (newCol != live.col || newRow != live.row || newSpanX != live.colSpan || newSpanY != live.rowSpan) {

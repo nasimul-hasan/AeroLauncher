@@ -117,15 +117,17 @@ class MainActivity : ComponentActivity() {
 
         widgetController = WidgetController(this) { appWidgetId, info ->
             val d = resources.displayMetrics.density.coerceAtLeast(1f)
+            val activeCols = viewModel.uiState.value.settings.gridColumns
+            val activeRows = viewModel.uiState.value.settings.gridRows
             val colSpan = if (info.targetCellWidth > 0) {
-                info.targetCellWidth.coerceIn(1, com.example.data.GRID_COLUMNS)
+                info.targetCellWidth.coerceIn(1, activeCols)
             } else {
-                ((info.minWidth / d + 30f) / 70f).toInt().coerceIn(1, com.example.data.GRID_COLUMNS)
+                ((info.minWidth / d + 30f) / 70f).toInt().coerceIn(1, activeCols)
             }
             val rowSpan = if (info.targetCellHeight > 0) {
-                info.targetCellHeight.coerceIn(1, com.example.data.GRID_ROWS)
+                info.targetCellHeight.coerceIn(1, activeRows)
             } else {
-                ((info.minHeight / d + 30f) / 70f).toInt().coerceIn(1, com.example.data.GRID_ROWS)
+                ((info.minHeight / d + 30f) / 70f).toInt().coerceIn(1, activeRows)
             }
             val label = runCatching { info.loadLabel(packageManager) }.getOrNull().orEmpty().ifBlank {
                 info.provider.packageName
@@ -204,6 +206,7 @@ class MainActivity : ComponentActivity() {
                         onLoadShortcutsForApp = viewModel::loadShortcutsForApp,
                         onClearPopupShortcuts = viewModel::clearPopupShortcuts,
                         onPinShortcutToHome = viewModel::pinAppShortcutToHome,
+                        onPinShortcutAtCell = viewModel::pinAppShortcutAtCell,
                         onRemovePinnedShortcut = viewModel::removePinnedShortcut,
                         onRemoveAppFromHome = viewModel::removeAppFromHome,
                         onLaunchAppFloating = viewModel::launchAppFloating,
@@ -221,6 +224,9 @@ class MainActivity : ComponentActivity() {
                         onUpdateFolderApps = viewModel::updateFolderApps,
                         onRemoveFolder = viewModel::removeFolder,
                         onMoveItemToPage = viewModel::moveItemToPage,
+                        onBatchMoveItemsToPage = viewModel::batchMoveItemsToPage,
+                        onBatchCreateFolder = viewModel::batchCreateFolderFromItems,
+                        onBatchRemoveItemsFromHome = viewModel::batchRemoveItemsFromHome,
                         onDropGridItemOnCell = viewModel::onDropGridItemOnCell,
                         onDropExternalAppOnGrid = viewModel::onDropExternalAppOnGrid,
                         onMergeAppsIntoFolder = viewModel::onMergeAppsIntoFolder,

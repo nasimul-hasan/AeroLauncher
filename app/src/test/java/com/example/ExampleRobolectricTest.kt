@@ -235,17 +235,17 @@ class ExampleRobolectricTest {
         val app = layout.items.filterIsInstance<DesktopItem.AppShortcut>().first()
         assertEquals(com.example.data.LauncherStorage.MAX_IMPORT_PAGES - 1, app.page)
         assertEquals(0, app.col)
-        assertEquals(com.example.data.GRID_ROWS - 1, app.row)
+        assertEquals(com.example.data.MAX_GRID_ROWS - 1, app.row)
 
         val folder = layout.items.filterIsInstance<DesktopItem.FolderItem>().first()
         assertEquals(com.example.data.LauncherStorage.MAX_LABEL_LEN, folder.name.length)
         assertEquals(0, folder.page)
-        assertTrue(folder.col <= com.example.data.GRID_COLUMNS - 2)
-        assertTrue(folder.row <= com.example.data.GRID_ROWS - 2)
+        assertTrue(folder.col <= com.example.data.MAX_GRID_COLUMNS - 2)
+        assertTrue(folder.row <= com.example.data.MAX_GRID_ROWS - 2)
 
         val widget = layout.items.filterIsInstance<DesktopItem.WidgetItem>().first()
-        assertTrue(widget.col + widget.colSpan <= com.example.data.GRID_COLUMNS)
-        assertTrue(widget.row + widget.rowSpan <= com.example.data.GRID_ROWS)
+        assertTrue(widget.col + widget.colSpan <= com.example.data.MAX_GRID_COLUMNS)
+        assertTrue(widget.row + widget.rowSpan <= com.example.data.MAX_GRID_ROWS)
 
         assertTrue(settings.handleSizeDp.isFinite())
         assertEquals(88f, settings.handleSizeDp, 0.01f)
@@ -346,6 +346,104 @@ class ExampleRobolectricTest {
         assertNotNull(reloaded)
         assertEquals(dock, reloaded!!.dockPackages)
         assertEquals(3, reloaded.items.size)
+    }
+
+    @Test
+    fun `shrinking grid from 5x6 to 4x5 reflows out-of-bounds items cleanly and persists grid settings`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storage = com.example.data.LauncherStorage(context)
+
+        val apps = (1..30).map { i ->
+            AppEntry("com.grid.app$i", "com.grid.app$i/.Main", "App $i")
+        }
+        val packed5x6 = GridPacker.packInitialApps(
+            apps = apps,
+            dockPackages = emptyList(),
+            showClockHeader = false,
+            gridCols = 5,
+            gridRows = 6
+        )
+        // Confirm some apps start in col 4 and row 5
+        assertTrue(packed5x6.items.any { it.col == 4 })
+        assertTrue(packed5x6.items.any { it.row == 5 })
+
+        // Shrink to 4x5 via reconcileWithInstalledApps -> zero out-of-bounds, zero overlaps, all 30 preserved
+        val reflowed4x5 = GridPacker.reconcileWithInstalledApps(
+            layout = packed5x6,
+            installedApps = apps,
+            showClockHeader = false,
+            appDrawerEnabled = false,
+            gridCols = 4,
+            gridRows = 5
+        )
+        assertEquals(30, reflowed4x5.items.size)
+        assertTrue(reflowed4x5.items.all { it.col in 0..3 && it.row in 0..4 })
+        val occupied = reflowed4x5.items.map { Triple(it.page, it.col, it.row) }
+        assertEquals(occupied.size, occupied.toSet().size)
+
+        // Expand to 5x7 and verify backup round-trip persists custom grid & icon scale
+        val customSettings = com.example.data.LauncherSettings(
+            gridColumns = 5,
+            gridRows = 7,
+            iconScale = 1.10f
+        )
+        val json = storage.exportBackupJson(reflowed4x5, customSettings)
+        val restored = storage.importBackupJson(json)
+        assertNotNull(restored)
+        assertEquals(5, restored!!.second.gridColumns)
+        assertEquals(7, restored.second.gridRows)
+        assertEquals(1.10f, restored.second.iconScale, 0.001f)
+    }
+
+    @Test
+    fun `dragged popup shortcut drops at exact cell and shifts colliding icon without overlap`() {
+        val existing = listOf(
+            DesktopItem.AppShortcut("app_1", "com.test.a", page = 0, col = 2, row = 2),
+            DesktopItem.AppShortcut("app_2", "com.test.b", page = 0, col = 0, row = 0)
+        )
+        val updated = GridPacker.placePinnedShortcutAtCell(
+            items = existing,
+            packageName = "com.whatsapp",
+            shortcutId = "chat_42",
+            label = "Mom",
+            targetPage = 0,
+            targetCol = 2,
+            targetRow = 2,
+            showClockHeader = false,
+            gridCols = 5,
+            gridRows = 6
+        )
+        assertEquals(3, updated.size)
+        val pinned = updated.filterIsInstance<DesktopItem.PinnedShortcut>().first()
+        assertEquals(0, pinned.page)
+        assertEquals(2, pinned.col)
+        assertEquals(2, pinned.row)
+        val occupied = updated.map { Triple(it.page, it.col, it.row) }
+        assertEquals(3, occupied.toSet().size)
+    }
+
+    @Test
+    fun `multi-select batch move transfers selected items cleanly to target page without overlap`() {
+        val items = listOf(
+            DesktopItem.AppShortcut("a1", "com.a1", page = 0, col = 0, row = 0),
+            DesktopItem.AppShortcut("a2", "com.a2", page = 0, col = 1, row = 0),
+            DesktopItem.AppShortcut("a3", "com.a3", page = 1, col = 0, row = 0),
+            DesktopItem.AppShortcut("stay", "com.stay", page = 0, col = 2, row = 0)
+        )
+        val moved = GridPacker.batchMoveItemsToPage(
+            items = items,
+            itemIds = setOf("a1", "a2", "a3"),
+            targetPage = 2,
+            showClockHeader = false,
+            gridCols = 4,
+            gridRows = 5
+        )
+        assertEquals(4, moved.size)
+        val onPage2 = moved.filter { it.page == 2 }
+        assertEquals(3, onPage2.size)
+        assertEquals(0, moved.first { it.id == "stay" }.page)
+        val occupied = moved.map { Triple(it.page, it.col, it.row) }
+        assertEquals(4, occupied.toSet().size)
     }
 }
 

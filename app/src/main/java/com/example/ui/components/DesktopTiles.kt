@@ -635,6 +635,7 @@ fun CompactFolderTile(
     iconShape: IconShape = IconShape.REALME_SQUIRCLE,
     badgeCount: Int = 0,
     badgeMode: NotificationBadgeMode = NotificationBadgeMode.DOT_ONLY,
+    iconSize: Dp = HOME_ICON_SIZE,
     topInset: Dp = 0.dp,
     isDropTargetHighlighted: Boolean = false,
     dragCallbacks: TileDragCallbacks? = null,
@@ -732,10 +733,11 @@ fun CompactFolderTile(
         if (topInset > 0.dp) {
             Spacer(modifier = Modifier.height(topInset))
         }
+        val miniIconSize = ((iconSize - 15.dp) / 3f).coerceIn(10.dp, 16.dp)
         Box(modifier = Modifier.pressScaleLayerIfActive(pressScaleState)) {
             Box(
                 modifier = Modifier
-                    .size(HOME_ICON_SIZE)
+                    .size(iconSize)
                     .clip(folderContainerShape)
                     .background(FolderGlassSurface)
                     .then(
@@ -772,7 +774,7 @@ fun CompactFolderTile(
                                             packageName = pkg,
                                             label = appMap[pkg]?.label ?: pkg,
                                             iconProvider = iconProvider,
-                                            size = 13.dp,
+                                            size = miniIconSize,
                                             iconShape = iconShape,
                                             iconCacheVersion = iconCacheVersion
                                         )
@@ -832,6 +834,7 @@ fun LargeFolderCard(
     cellWidth: Dp,
     cellHeight: Dp,
     topInset: Dp,
+    iconSize: Dp = HOME_ICON_SIZE,
     isDropTargetHighlighted: Boolean = false,
     dragCallbacks: TileDragCallbacks? = null,
     onLaunchApp: (String) -> Unit,
@@ -864,10 +867,10 @@ fun LargeFolderCard(
 
     val hasOverflow = folder.appPackages.size > 9
 
-    val horizontalInset = ((cellWidth - HOME_ICON_SIZE) / 2f).coerceIn(4.dp, 12.dp)
+    val horizontalInset = ((cellWidth - iconSize) / 2f).coerceIn(4.dp, 12.dp)
     val maxAllowedCardHeight = (cellHeight * 2 - topInset - HOME_LABEL_GAP - HOME_LABEL_HEIGHT)
-        .coerceAtLeast(110.dp)
-    val alignedCardHeight = (cellHeight + HOME_ICON_SIZE).coerceAtMost(maxAllowedCardHeight)
+        .coerceAtLeast(100.dp)
+    val alignedCardHeight = (cellHeight + iconSize).coerceAtMost(maxAllowedCardHeight)
 
     val cardWidth = (cellWidth * 2 - horizontalInset * 2).coerceAtLeast(100.dp)
     val slotIconSize = min(

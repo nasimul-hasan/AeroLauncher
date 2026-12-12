@@ -4,8 +4,19 @@ import androidx.compose.runtime.Immutable
 
 const val GRID_COLUMNS = 5
 const val GRID_ROWS = 6
+const val MIN_GRID_COLUMNS = 4
+const val MAX_GRID_COLUMNS = 5
+const val MIN_GRID_ROWS = 5
+const val MAX_GRID_ROWS = 7
 const val PAGE_ONE_HEADER_ROWS = 2
 const val MAX_DOCK_APPS = 5
+
+@Immutable
+enum class HomeGridPreset(val columns: Int, val rows: Int, val label: String) {
+    COMPACT_4X5(4, 5, "4 × 5"),
+    STANDARD_5X6(5, 6, "5 × 6"),
+    DENSE_5X7(5, 7, "5 × 7")
+}
 
 enum class HandlePosition(val label: String) {
     BOTTOM_RIGHT("Bottom-Right"),
@@ -130,6 +141,9 @@ sealed interface DesktopItem {
 data class LauncherSettings(
     val appDrawerEnabled: Boolean = false,
     val showClockHeader: Boolean = false,
+    val gridColumns: Int = GRID_COLUMNS,
+    val gridRows: Int = GRID_ROWS,
+    val iconScale: Float = 1.0f,
     val showStatusBar: Boolean = true,
     val showNavigationBar: Boolean = true,
     val showHomeLabels: Boolean = true,

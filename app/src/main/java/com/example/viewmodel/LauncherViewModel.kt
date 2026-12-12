@@ -162,14 +162,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     GridPacker.packInitialApps(
                         apps = visibleApps,
                         dockPackages = defaultDock,
-                        showClockHeader = settings.showClockHeader
+                        showClockHeader = settings.showClockHeader,
+                        gridCols = settings.gridColumns,
+                        gridRows = settings.gridRows
                     )
                 } else {
                     GridPacker.reconcileWithInstalledApps(
                         layout = saved,
                         installedApps = visibleApps,
                         showClockHeader = settings.showClockHeader,
-                        appDrawerEnabled = settings.appDrawerEnabled
+                        appDrawerEnabled = settings.appDrawerEnabled,
+                        gridCols = settings.gridColumns,
+                        gridRows = settings.gridRows
                     )
                 }
                 // Only write layout to disk on startup when first boot or layout actually changed
@@ -501,7 +505,37 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             shortcutId = shortcut.shortcutId,
             label = shortcut.label,
             preferredPage = preferredPage,
-            showClockHeader = state.settings.showClockHeader
+            showClockHeader = state.settings.showClockHeader,
+            gridCols = state.settings.gridColumns,
+            gridRows = state.settings.gridRows
+        )
+        val pinnedIdsForPkg = updated.filterIsInstance<DesktopItem.PinnedShortcut>()
+            .filter { it.packageName == shortcut.packageName }
+            .map { it.shortcutId }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.syncPinnedShortcutsForPackage(shortcut.packageName, pinnedIdsForPkg)
+        }
+        persistAndEmit(updated, state.dockPackages, "Pinned \"${shortcut.label}\" to Home")
+    }
+
+    fun pinAppShortcutAtCell(
+        shortcut: AppShortcutItem,
+        targetPage: Int,
+        targetCol: Int,
+        targetRow: Int
+    ) {
+        val state = _uiState.value
+        val updated = GridPacker.placePinnedShortcutAtCell(
+            items = state.items,
+            packageName = shortcut.packageName,
+            shortcutId = shortcut.shortcutId,
+            label = shortcut.label,
+            targetPage = targetPage,
+            targetCol = targetCol,
+            targetRow = targetRow,
+            showClockHeader = state.settings.showClockHeader,
+            gridCols = state.settings.gridColumns,
+            gridRows = state.settings.gridRows
         )
         val pinnedIdsForPkg = updated.filterIsInstance<DesktopItem.PinnedShortcut>()
             .filter { it.packageName == shortcut.packageName }
@@ -532,7 +566,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 shortcutId = shortcutId,
                 label = label,
                 preferredPage = 0,
-                showClockHeader = state.settings.showClockHeader
+                showClockHeader = state.settings.showClockHeader,
+                gridCols = state.settings.gridColumns,
+                gridRows = state.settings.gridRows
             )
             val pinnedIdsForPkg = updated.filterIsInstance<DesktopItem.PinnedShortcut>()
                 .filter { it.packageName == pkg }
@@ -678,7 +714,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             targetPage = targetPage,
             targetCol = targetCol,
             targetRow = targetRow,
-            showClockHeader = state.settings.showClockHeader
+            showClockHeader = state.settings.showClockHeader,
+            gridCols = state.settings.gridColumns,
+            gridRows = state.settings.gridRows
         )
         persistAndEmit(updated, state.dockPackages, null)
     }
@@ -701,7 +739,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             targetPage = targetPage,
             targetCol = targetCol,
             targetRow = targetRow,
-            showClockHeader = state.settings.showClockHeader
+            showClockHeader = state.settings.showClockHeader,
+            gridCols = state.settings.gridColumns,
+            gridRows = state.settings.gridRows
         )
         _uiState.update { it.copy(expandedFolderId = null) }
         persistAndEmit(updatedItems, updatedDock, null)
@@ -767,7 +807,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             sourceDockIndex = sourceDockIndex,
             targetDockSlot = targetDockSlot,
             fallbackPage = fallbackPage,
-            showClockHeader = state.settings.showClockHeader
+            showClockHeader = state.settings.showClockHeader,
+            gridCols = state.settings.gridColumns,
+            gridRows = state.settings.gridRows
         )
         _uiState.update { it.copy(expandedFolderId = null) }
         persistAndEmit(updatedItems, updatedDock, null)
@@ -790,7 +832,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     (it is DesktopItem.FolderItem && packageName in it.appPackages)
             }
             if (!alreadyExists) {
-                val (p, c, r) = GridPacker.findNextFreeSpot(items, 0, 1, 1, showHeader)
+                val (p, c, r) = GridPacker.findNextFreeSpot(
+                    items = items,
+                    startPage = 0,
+                    colSpan = 1,
+                    rowSpan = 1,
+                    showClockHeader = showHeader,
+                    gridCols = state.settings.gridColumns,
+                    gridRows = state.settings.gridRows
+                )
                 items.add(DesktopItem.AppShortcut("app_$packageName", packageName, p, c, r))
             }
             persistAndEmit(items, currentDock, "Removed from Dock")
@@ -821,7 +871,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             appPackages = appPackages,
             isLarge = isLarge,
             preferredPage = preferredPage,
-            showClockHeader = state.settings.showClockHeader
+            showClockHeader = state.settings.showClockHeader,
+            gridCols = state.settings.gridColumns,
+            gridRows = state.settings.gridRows
         )
         persistAndEmit(
             items = updatedItems,
@@ -856,7 +908,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             startPage = preferredPage,
             colSpan = 1,
             rowSpan = 1,
-            showClockHeader = state.settings.showClockHeader
+            showClockHeader = state.settings.showClockHeader,
+            gridCols = state.settings.gridColumns,
+            gridRows = state.settings.gridRows
         )
         val updated = state.items + DesktopItem.AppShortcut("app_$packageName", packageName, p, c, r)
         persistAndEmit(updated, state.dockPackages, "Added to Home screen")
@@ -871,7 +925,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             items = state.items,
             folderId = folderId,
             makeLarge = makeLarge,
-            showClockHeader = state.settings.showClockHeader
+            showClockHeader = state.settings.showClockHeader,
+            gridCols = state.settings.gridColumns,
+            gridRows = state.settings.gridRows
         )
         persistAndEmit(
             items = updated,
@@ -953,7 +1009,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         startPage = folder.page,
                         colSpan = 1,
                         rowSpan = 1,
-                        showClockHeader = state.settings.showClockHeader
+                        showClockHeader = state.settings.showClockHeader,
+                        gridCols = state.settings.gridColumns,
+                        gridRows = state.settings.gridRows
                     )
                     updated.add(DesktopItem.AppShortcut("app_$pkg", pkg, p, c, r))
                 }
@@ -969,7 +1027,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             items = state.items,
             folderId = folderId,
             dockPackages = state.dockPackages,
-            showClockHeader = state.settings.showClockHeader
+            showClockHeader = state.settings.showClockHeader,
+            gridCols = state.settings.gridColumns,
+            gridRows = state.settings.gridRows
         )
         _uiState.update { it.copy(expandedFolderId = null) }
         persistAndEmit(updated, state.dockPackages, "Folder removed")
@@ -981,9 +1041,91 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             items = state.items,
             itemId = itemId,
             targetPage = targetPage,
-            showClockHeader = state.settings.showClockHeader
+            showClockHeader = state.settings.showClockHeader,
+            gridCols = state.settings.gridColumns,
+            gridRows = state.settings.gridRows
         )
         persistAndEmit(updated, state.dockPackages, "Moved to Page ${targetPage + 1}")
+    }
+
+    fun batchMoveItemsToPage(itemIds: Set<String>, targetPage: Int) {
+        if (itemIds.isEmpty()) return
+        val state = _uiState.value
+        val updated = GridPacker.batchMoveItemsToPage(
+            items = state.items,
+            itemIds = itemIds,
+            targetPage = targetPage,
+            showClockHeader = state.settings.showClockHeader,
+            gridCols = state.settings.gridColumns,
+            gridRows = state.settings.gridRows
+        )
+        val movedCount = state.items.count { it.id in itemIds }
+        persistAndEmit(updated, state.dockPackages, "Moved $movedCount item${if (movedCount == 1) "" else "s"} to Page ${targetPage + 1}")
+    }
+
+    fun batchCreateFolderFromItems(
+        itemIds: Set<String>,
+        name: String,
+        isLarge: Boolean,
+        preferredPage: Int
+    ) {
+        val state = _uiState.value
+        val packages = state.items
+            .filter { it.id in itemIds }
+            .filterIsInstance<DesktopItem.AppShortcut>()
+            .map { it.packageName }
+            .distinct()
+        if (packages.isEmpty()) {
+            _uiState.update { it.copy(statusToast = "Select at least 1 app icon to create a folder") }
+            return
+        }
+        val updated = GridPacker.createFolderAtPage(
+            items = state.items,
+            name = name,
+            appPackages = packages,
+            isLarge = isLarge,
+            preferredPage = preferredPage,
+            showClockHeader = state.settings.showClockHeader,
+            gridCols = state.settings.gridColumns,
+            gridRows = state.settings.gridRows
+        )
+        persistAndEmit(
+            items = updated,
+            dockPackages = state.dockPackages,
+            toast = "Created \"$name\" (${packages.size} apps)"
+        )
+    }
+
+    fun batchRemoveItemsFromHome(itemIds: Set<String>) {
+        if (itemIds.isEmpty()) return
+        val state = _uiState.value
+        val drawerEnabled = state.settings.appDrawerEnabled
+        val removedShortcuts = state.items
+            .filterIsInstance<DesktopItem.PinnedShortcut>()
+            .filter { it.id in itemIds }
+        val updated = state.items.filterNot { item ->
+            item.id in itemIds && (
+                item is DesktopItem.PinnedShortcut ||
+                    (drawerEnabled && item is DesktopItem.AppShortcut)
+                )
+        }
+        val removedCount = state.items.size - updated.size
+        if (removedCount <= 0) {
+            _uiState.update { it.copy(statusToast = "Enable App Drawer in Settings to remove apps from Home") }
+            return
+        }
+        if (removedShortcuts.isNotEmpty()) {
+            val affectedPkgs = removedShortcuts.map { it.packageName }.toSet()
+            viewModelScope.launch(Dispatchers.IO) {
+                affectedPkgs.forEach { pkg ->
+                    val remaining = updated.filterIsInstance<DesktopItem.PinnedShortcut>()
+                        .filter { it.packageName == pkg }
+                        .map { it.shortcutId }
+                    repository.syncPinnedShortcutsForPackage(pkg, remaining)
+                }
+            }
+        }
+        persistAndEmit(updated, state.dockPackages, "Removed $removedCount item${if (removedCount == 1) "" else "s"} from Home")
     }
 
     fun updateSettings(transform: (LauncherSettings) -> LauncherSettings) {
@@ -997,7 +1139,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
         val needsReconcile = oldState.settings.showClockHeader != newSettings.showClockHeader ||
             oldState.settings.appDrawerEnabled != newSettings.appDrawerEnabled ||
-            oldState.settings.hiddenApps != newSettings.hiddenApps
+            oldState.settings.hiddenApps != newSettings.hiddenApps ||
+            oldState.settings.gridColumns != newSettings.gridColumns ||
+            oldState.settings.gridRows != newSettings.gridRows
 
         if (needsReconcile) {
             val visibleApps = oldState.installedApps.filterNot { it.packageName in newSettings.hiddenApps }
@@ -1006,7 +1150,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 layout = currentLayout,
                 installedApps = visibleApps,
                 showClockHeader = newSettings.showClockHeader,
-                appDrawerEnabled = newSettings.appDrawerEnabled
+                appDrawerEnabled = newSettings.appDrawerEnabled,
+                gridCols = newSettings.gridColumns,
+                gridRows = newSettings.gridRows
             )
             persistLayoutAsync(reconciled)
             val updatedT9 = if (oldState.isT9SearchOpen && oldState.settings.hiddenApps != newSettings.hiddenApps) {
@@ -1066,7 +1212,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             colSpan = colSpan,
             rowSpan = rowSpan,
             preferredPage = preferredPage,
-            showClockHeader = state.settings.showClockHeader
+            showClockHeader = state.settings.showClockHeader,
+            gridCols = state.settings.gridColumns,
+            gridRows = state.settings.gridRows
         )
         persistAndEmit(updated, state.dockPackages, "Widget added")
     }
@@ -1086,7 +1234,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             newRow = newRow,
             newColSpan = newColSpan,
             newRowSpan = newRowSpan,
-            showClockHeader = state.settings.showClockHeader
+            showClockHeader = state.settings.showClockHeader,
+            gridCols = state.settings.gridColumns,
+            gridRows = state.settings.gridRows
         )
         persistAndEmit(updated, state.dockPackages, null)
     }
@@ -1169,7 +1319,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             layout = layout,
             installedApps = visibleApps,
             showClockHeader = settings.showClockHeader,
-            appDrawerEnabled = settings.appDrawerEnabled
+            appDrawerEnabled = settings.appDrawerEnabled,
+            gridCols = settings.gridColumns,
+            gridRows = settings.gridRows
         )
         persistLayoutAsync(reconciled)
         _uiState.update {
@@ -1195,7 +1347,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val fresh = GridPacker.packInitialApps(
             apps = visibleApps,
             dockPackages = defaultDock,
-            showClockHeader = state.settings.showClockHeader
+            showClockHeader = state.settings.showClockHeader,
+            gridCols = state.settings.gridColumns,
+            gridRows = state.settings.gridRows
         )
         viewModelScope.launch(Dispatchers.IO) {
             persistMutex.withLock {
