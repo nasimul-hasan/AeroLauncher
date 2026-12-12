@@ -280,8 +280,8 @@ suspend fun PointerInputScope.detectLauncherTileGestures(
 
                         if (!change.pressed) {
                             // Finger lifted before long-press timeout -> trigger tap immediately on 1st click
-                            // even if HorizontalPager consumed the initial DOWN to stop a sub-pixel fling tail!
-                            if (dist <= tapSlopPx) {
+                            // unless an ancestor vertical swipe already claimed this release.
+                            if (!change.isConsumed && dist <= tapSlopPx) {
                                 change.consume()
                                 releasedAsTap = true
                             }

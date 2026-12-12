@@ -697,7 +697,8 @@ fun HomeScreen(
 
     val gridPadHPx = remember(density) { with(density) { 10.dp.toPx() } }
     val gridPadVPx = remember(density) { with(density) { 4.dp.toPx() } }
-    val verticalSwipeThresholdPx = remember(density) { with(density) { 54.dp.toPx() } }
+    val verticalSwipeThresholdPx = remember(density) { with(density) { 34.dp.toPx() } }
+    val verticalFlickMinPx = remember(density) { with(density) { 24.dp.toPx() } }
 
     val activeNotificationCounts = if (state.settings.notificationBadgesEnabled) {
         state.notificationCounts
@@ -923,9 +924,118 @@ fun HomeScreen(
                 )
             }
 
+            val homeColumnBoundsHolder = remember { object { var rect: Rect? = null } }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .onGloballyPositioned { coords ->
+                        if (coords.isAttached) {
+                            homeColumnBoundsHolder.rect = coords.boundsInRoot()
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial
+                            )
+                            val gestureBlocked = anyStateOverlayOpen ||
+                                dragState.isDragging ||
+                                dragState.isPressHeld ||
+                                modalState.showWidgetPicker ||
+                                modalState.showDesktopMenu ||
+                                modalState.multiSelectMode ||
+                                modalState.activeResizeWidgetId != null
+                            if (gestureBlocked) {
+                                return@awaitEachGesture
+                            }
+                            val startPos = down.position
+                            val downTimeMs = down.uptimeMillis
+                            var widgetChecked = false
+                            var startedOnWidget = false
+                            val slop = viewConfiguration.touchSlop
+
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (dragState.isDragging || dragState.isPressHeld) break
+                                if (event.changes.count { it.pressed } > 1) break
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+
+                                val dx = change.position.x - startPos.x
+                                val dy = change.position.y - startPos.y
+                                val absDx = abs(dx)
+                                val absDy = abs(dy)
+
+                                // Let horizontal page swipes proceed uninterrupted once clearly horizontal
+                                if (absDx > slop * 1.4f && absDx > absDy * 1.25f) break
+
+                                val elapsedMs = (change.uptimeMillis - downTimeMs).coerceAtLeast(1L)
+                                val crossedDistance = absDy >= verticalSwipeThresholdPx &&
+                                    absDy > absDx * 1.15f
+                                val fastFlick = !change.pressed &&
+                                    absDy >= verticalFlickMinPx &&
+                                    absDy > absDx * 1.25f &&
+                                    elapsedMs <= 240L
+
+                                if (crossedDistance || fastFlick) {
+                                    if (!widgetChecked) {
+                                        widgetChecked = true
+                                        val colOrigin = homeColumnBoundsHolder.rect?.topLeft
+                                            ?: rootBoundsHolder.rect?.topLeft
+                                            ?: Offset.Zero
+                                        val startRoot = colOrigin + startPos
+                                        val g = gridBoundsHolder.rect
+                                        if (g != null && g.width > 0f && g.height > 0f && g.contains(startRoot)) {
+                                            val pageItems = latestItemsByPage[pagerState.currentPage]
+                                            if (pageItems != null) {
+                                                val cols = latestState.settings.gridColumns
+                                                    .coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS)
+                                                val rows = latestState.settings.gridRows
+                                                    .coerceIn(MIN_GRID_ROWS, MAX_GRID_ROWS)
+                                                val col = (((startRoot.x - g.left) / g.width) * cols)
+                                                    .toInt().coerceIn(0, cols - 1)
+                                                val row = (((startRoot.y - g.top) / g.height) * rows)
+                                                    .toInt().coerceIn(0, rows - 1)
+                                                startedOnWidget = pageItems.any { item ->
+                                                    item is DesktopItem.WidgetItem &&
+                                                        col >= item.col && col < item.col + item.colSpan &&
+                                                        row >= item.row && row < item.row + item.rowSpan
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (startedOnWidget) break
+
+                                    val shouldTrigger = dy < 0f || latestState.settings.swipeDownNotifications
+                                    if (shouldTrigger) {
+                                        change.consume()
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        if (dy < 0f) {
+                                            if (latestState.settings.appDrawerEnabled) {
+                                                onSetDrawerOpen(true)
+                                            } else {
+                                                onSetT9SearchOpen(true)
+                                            }
+                                        } else {
+                                            expandSystemNotificationsPanel(context)
+                                        }
+                                        // Drain remaining pointer frames until lift so child tiles don't also tap
+                                        if (change.pressed) {
+                                            while (true) {
+                                                val tail = awaitPointerEvent(PointerEventPass.Initial)
+                                                val c = tail.changes.firstOrNull { it.id == down.id } ?: break
+                                                c.consume()
+                                                if (!c.pressed) break
+                                            }
+                                        }
+                                    }
+                                    break
+                                }
+
+                                if (!change.pressed) break
+                            }
+                        }
+                    }
                     .then(
                         if (state.settings.showStatusBar) {
                             Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
@@ -950,73 +1060,6 @@ fun HomeScreen(
                                     right = (b.right - gridPadHPx).coerceAtLeast(b.left + 1f),
                                     bottom = (b.bottom - gridPadVPx).coerceAtLeast(b.top + 1f)
                                 )
-                            }
-                        }
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                val gestureBlocked = anyStateOverlayOpen ||
-                                    dragState.isDragging ||
-                                    dragState.isPressHeld ||
-                                    modalState.showWidgetPicker ||
-                                    modalState.showDesktopMenu ||
-                                    modalState.multiSelectMode ||
-                                    modalState.activeResizeWidgetId != null
-                                if (gestureBlocked) {
-                                    return@awaitEachGesture
-                                }
-                                val startPos = down.position
-                                var widgetChecked = false
-                                var startedOnWidget = false
-                                val slop = viewConfiguration.touchSlop
-
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Main)
-                                    if (dragState.isDragging || dragState.isPressHeld) break
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) break
-
-                                    val dx = change.position.x - startPos.x
-                                    val dy = change.position.y - startPos.y
-                                    val absDx = abs(dx)
-                                    val absDy = abs(dy)
-
-                                    if (absDx > slop * 0.75f && absDx >= absDy) break
-
-                                    if (absDy >= verticalSwipeThresholdPx && absDy > absDx * 1.4f) {
-                                        if (!widgetChecked) {
-                                            widgetChecked = true
-                                            val pageItems = latestItemsByPage[pagerState.currentPage]
-                                            if (pageItems != null) {
-                                                val w = (size.width - gridPadHPx * 2f).coerceAtLeast(1f)
-                                                val h = (size.height - gridPadVPx * 2f).coerceAtLeast(1f)
-                                                val cols = latestState.settings.gridColumns.coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS)
-                                                val rows = latestState.settings.gridRows.coerceIn(MIN_GRID_ROWS, MAX_GRID_ROWS)
-                                                val col = (((startPos.x - gridPadHPx) / w) * cols).toInt().coerceIn(0, cols - 1)
-                                                val row = (((startPos.y - gridPadVPx) / h) * rows).toInt().coerceIn(0, rows - 1)
-                                                startedOnWidget = pageItems.any { item ->
-                                                    item is DesktopItem.WidgetItem &&
-                                                        col >= item.col && col < item.col + item.colSpan &&
-                                                        row >= item.row && row < item.row + item.rowSpan
-                                                }
-                                            }
-                                        }
-                                        if (startedOnWidget) break
-
-                                        change.consume()
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                        if (dy < 0f) {
-                                            if (latestState.settings.appDrawerEnabled) {
-                                                onSetDrawerOpen(true)
-                                            } else {
-                                                onSetT9SearchOpen(true)
-                                            }
-                                        } else if (latestState.settings.swipeDownNotifications) {
-                                            expandSystemNotificationsPanel(context)
-                                        }
-                                        break
-                                    }
-                                }
                             }
                         }
                 ) {
