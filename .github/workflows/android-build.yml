@@ -28,9 +28,10 @@ jobs:
 
       - name: Accept Android SDK Licenses & Pre-install SDK 36
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" || true
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36.1" || true
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -82,7 +83,15 @@ jobs:
           fi
 
       - name: Run Unit Tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --no-configuration-cache --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2560m -Dfile.encoding=UTF-8"
+
+      - name: Upload Unit Test Report on Failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: AeroLauncher-UnitTest-Report
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
 
       - name: Build Debug & Release APKs
         env:
@@ -90,7 +99,7 @@ jobs:
           STORE_PASSWORD: ${{ env.EFFECTIVE_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ env.EFFECTIVE_KEY_PASSWORD }}
         run: |
-          ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
+          ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace --no-configuration-cache --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2560m -Dfile.encoding=UTF-8"
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/AeroLauncher-debug.apk
           cp app/build/outputs/apk/release/app-release.apk dist/AeroLauncher-release.apk
