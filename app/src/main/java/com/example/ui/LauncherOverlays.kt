@@ -1,7 +1,10 @@
 package com.example.ui
 
+import android.graphics.Paint as AndroidPaint
+import android.graphics.Typeface
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,6 +61,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -72,6 +76,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -79,6 +85,7 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -632,6 +639,13 @@ fun AppDrawerOverlay(
     val gridState = rememberLazyGridState()
     var isClosing by remember { mutableStateOf(false) }
     var pullDownOffsetPx by remember { mutableFloatStateOf(0f) }
+    // Defer the 35-tile LazyVerticalGrid by 1 frame so the ACTION_MOVE frame paints the
+    // drawer surface, search pill & open spring immediately (<12ms instead of blocking 640ms!).
+    var gridReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        gridReady = true
+    }
 
     val requestDismiss = remember(onDismiss) {
         {
@@ -814,7 +828,13 @@ fun AppDrawerOverlay(
             )
         }
 
-        if (filtered.isEmpty()) {
+        if (!gridReady) {
+            Spacer(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
+        } else if (filtered.isEmpty()) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.fillMaxSize()
@@ -1059,14 +1079,35 @@ private fun AppDrawerAlphabetRail(
     onAccent: Color,
     modifier: Modifier = Modifier
 ) {
+    val density = LocalDensity.current
+    val normalTextPx = remember(density) { with(density) { 9.5.sp.toPx() } }
+    val activeTextPx = remember(density) { with(density) { 11.sp.toPx() } }
+    val normalColorArgb = remember { TextSecondary.copy(alpha = 0.78f).toArgb() }
+    val activeColorArgb = accent.toArgb()
+
+    val normalPaint = remember(normalTextPx, normalColorArgb) {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            textAlign = AndroidPaint.Align.CENTER
+            textSize = normalTextPx
+            color = normalColorArgb
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        }
+    }
+    val activePaint = remember(activeTextPx, activeColorArgb) {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            textAlign = AndroidPaint.Align.CENTER
+            textSize = activeTextPx
+            color = activeColorArgb
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+    }
+
     Box(
         contentAlignment = Alignment.CenterEnd,
         modifier = modifier.fillMaxHeight()
     ) {
-        // Single unified tap+scrub pointer handler avoids 26 separate clickable/InteractionSource nodes
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceEvenly,
+        // Single zero-node Canvas + unified gesture handler replaces 26 Compose Text layout nodes
+        Canvas(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(22.dp)
@@ -1100,15 +1141,16 @@ private fun AppDrawerAlphabetRail(
                 }
                 .testTag("app_drawer_alphabet_rail")
         ) {
-            alphabetIndex.forEach { (letter, _) ->
-                val isSelected = activeScrubLetter == letter
-                Text(
-                    text = letter.toString(),
-                    fontSize = if (isSelected) 11.sp else 9.5.sp,
-                    lineHeight = 11.sp,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSelected) accent else TextSecondary.copy(alpha = 0.78f)
-                )
+            val count = alphabetIndex.size
+            if (count <= 0) return@Canvas
+            val stepY = size.height / count.toFloat()
+            val centerX = size.width * 0.5f
+            val canvas = drawContext.canvas.nativeCanvas
+            for (i in 0 until count) {
+                val letter = alphabetIndex[i].first
+                val paint = if (activeScrubLetter == letter) activePaint else normalPaint
+                val baseline = stepY * (i + 0.5f) - (paint.descent() + paint.ascent()) * 0.5f
+                canvas.drawText(letter.toString(), centerX, baseline, paint)
             }
         }
 

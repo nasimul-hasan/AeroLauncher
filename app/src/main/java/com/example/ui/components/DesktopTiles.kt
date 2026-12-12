@@ -282,19 +282,10 @@ fun AppIconImage(
     } else {
         val shape: Shape = iconShape.toComposeShape()
         Box(
-            contentAlignment = Alignment.Center,
             modifier = modifier
                 .size(size)
-                .clip(shape)
-                .background(ObsidianCard)
-        ) {
-            Icon(
-                imageVector = AeroIcons.Android,
-                contentDescription = label,
-                tint = TextPrimary.copy(alpha = 0.85f),
-                modifier = Modifier.size(size * 0.56f)
-            )
-        }
+                .background(ObsidianCard, shape)
+        )
     }
 }
 
@@ -885,7 +876,7 @@ fun CompactFolderTile(
 }
 
 @Composable
-private fun CompactFolderPreviewGrid(
+internal fun CompactFolderPreviewGrid(
     folder: DesktopItem.FolderItem,
     appMap: Map<String, AppEntry>,
     iconProvider: (String) -> ImageBitmap?,

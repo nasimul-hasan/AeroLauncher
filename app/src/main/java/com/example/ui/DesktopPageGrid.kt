@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,11 +36,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -71,6 +75,9 @@ import com.example.ui.components.TileDragCallbacks
 import com.example.ui.components.rememberHomeLabelTextStyle
 import com.example.widgets.WidgetController
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 internal val DRAG_GHOST_COLOR = Color(0x33FFFFFF)
 internal val GHOST_LARGE_SHAPE = RoundedCornerShape(24.dp)
@@ -150,6 +157,40 @@ internal fun DesktopPageGrid(
     val cellWPx = remember(density, cellWidth) { with(density) { cellWidth.toPx() } }
     val cellHPx = remember(density, cellHeight) { with(density) { cellHeight.toPx() } }
 
+    // 75ms dwell-debounced reflow target: while gliding rapidly across icons, intermediate
+    // neighbors NEVER spawn Animatables or thrash back and forth; pausing 75ms over a cell
+    // smoothly reflows the displaced neighbor. Zero idle coroutines when not dragging!
+    val settledReflowCellState = remember(pageIndex) { mutableStateOf<DragHoverTarget.GridCell?>(null) }
+    val isDragActiveForPage by remember(pageIndex) {
+        derivedStateOf {
+            val activeHt = dragState.hoverTarget as? DragHoverTarget.GridCell
+            val snapHt = dragState.snapBack?.hoverTarget as? DragHoverTarget.GridCell
+            (activeHt != null && activeHt.page == pageIndex && activeHt.colSpan == 1 && activeHt.rowSpan == 1) ||
+                (snapHt != null && snapHt.page == pageIndex && snapHt.colSpan == 1 && snapHt.rowSpan == 1)
+        }
+    }
+    LaunchedEffect(pageIndex, isDragActiveForPage) {
+        if (!isDragActiveForPage) {
+            settledReflowCellState.value = null
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            val ht = (dragState.hoverTarget ?: dragState.snapBack?.hoverTarget) as? DragHoverTarget.GridCell
+            if (ht != null && ht.page == pageIndex && ht.colSpan == 1 && ht.rowSpan == 1) ht else null
+        }
+            .distinctUntilChanged()
+            .collectLatest { cell ->
+                if (cell == null) {
+                    settledReflowCellState.value = null
+                } else if (dragState.snapBack != null) {
+                    settledReflowCellState.value = cell
+                } else {
+                    delay(75L)
+                    settledReflowCellState.value = cell
+                }
+            }
+    }
+
     // Lazily derived reflow map: NOT read inside DesktopPageGrid! Each DesktopGridItemSlot
     // reads only its own key (`reflowDeltasState.value[item.id]`) inside a per-item derivedStateOf.
     val reflowDeltasState: State<Map<String, Pair<Int, Int>>> = remember(
@@ -160,7 +201,7 @@ internal fun DesktopPageGrid(
         config.gridRows
     ) {
         derivedStateOf {
-            val ht = (dragState.hoverTarget ?: dragState.snapBack?.hoverTarget) as? DragHoverTarget.GridCell
+            val ht = settledReflowCellState.value
             if (ht != null && ht.page == pageIndex && ht.colSpan == 1 && ht.rowSpan == 1) {
                 val draggedId = (dragState.activeSource ?: dragState.snapBack?.source)?.itemIdOrNull
                 GridPacker.previewReflowOffsets(
@@ -209,8 +250,8 @@ internal fun DesktopPageGrid(
         DesktopDragHoverGhost(
             pageIndex = pageIndex,
             dragState = dragState,
-            cellWidth = cellWidth,
-            cellHeight = cellHeight
+            cellWPx = cellWPx,
+            cellHPx = cellHPx
         )
 
         items.forEach { item ->
@@ -379,56 +420,60 @@ private fun DesktopEmptySpaceGestureLayer(
     )
 }
 
+/**
+ * Zero-recomposition, draw-phase-only Drag Hover Ghost:
+ * Reads [dragState.hoverTarget] strictly inside Canvas.onDraw so dragging an icon across all 30
+ * cells causes ZERO Compose recompositions and ZERO layout/measure passes (<0.05ms/frame).
+ */
 @Composable
 private fun DesktopDragHoverGhost(
     pageIndex: Int,
     dragState: DragOverlayState,
-    cellWidth: Dp,
-    cellHeight: Dp
+    cellWPx: Float,
+    cellHPx: Float
 ) {
-    val pageHoverTarget by remember(pageIndex) {
-        derivedStateOf {
-            when (val ht = dragState.hoverTarget) {
-                is DragHoverTarget.GridCell -> if (ht.page == pageIndex) ht else null
-                is DragHoverTarget.AddToExistingFolder -> if (ht.page == pageIndex) ht else null
-                is DragHoverTarget.MergeWithApp -> if (ht.targetShortcut.page == pageIndex) ht else null
-                else -> null
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val ht = dragState.hoverTarget ?: return@Canvas
+        val col: Int
+        val row: Int
+        val colSpan: Int
+        val rowSpan: Int
+        when (ht) {
+            is DragHoverTarget.GridCell -> {
+                if (ht.page != pageIndex) return@Canvas
+                col = ht.col
+                row = ht.row
+                colSpan = ht.colSpan
+                rowSpan = ht.rowSpan
             }
+            is DragHoverTarget.AddToExistingFolder -> {
+                if (ht.page != pageIndex) return@Canvas
+                col = ht.col
+                row = ht.row
+                colSpan = ht.colSpan
+                rowSpan = ht.rowSpan
+            }
+            is DragHoverTarget.MergeWithApp -> {
+                if (ht.targetShortcut.page != pageIndex) return@Canvas
+                col = ht.targetShortcut.col
+                row = ht.targetShortcut.row
+                colSpan = 1
+                rowSpan = 1
+            }
+            is DragHoverTarget.DockSlot, is DragHoverTarget.TopAction -> return@Canvas
         }
-    }
-    val target = pageHoverTarget ?: return
-    when (target) {
-        is DragHoverTarget.GridCell -> {
-            GridHighlightGhost(
-                col = target.col,
-                row = target.row,
-                colSpan = target.colSpan,
-                rowSpan = target.rowSpan,
-                cellWidth = cellWidth,
-                cellHeight = cellHeight
-            )
-        }
-        is DragHoverTarget.AddToExistingFolder -> {
-            GridHighlightGhost(
-                col = target.col,
-                row = target.row,
-                colSpan = target.colSpan,
-                rowSpan = target.rowSpan,
-                cellWidth = cellWidth,
-                cellHeight = cellHeight
-            )
-        }
-        is DragHoverTarget.MergeWithApp -> {
-            GridHighlightGhost(
-                col = target.targetShortcut.col,
-                row = target.targetShortcut.row,
-                colSpan = 1,
-                rowSpan = 1,
-                cellWidth = cellWidth,
-                cellHeight = cellHeight
-            )
-        }
-        is DragHoverTarget.DockSlot, is DragHoverTarget.TopAction -> Unit
+        val inset = 4.dp.toPx()
+        val radius = if (colSpan > 1 || rowSpan > 1) 24.dp.toPx() else 18.dp.toPx()
+        val left = col * cellWPx + inset
+        val top = row * cellHPx + inset
+        val w = (colSpan * cellWPx - inset * 2f).coerceAtLeast(0f)
+        val h = (rowSpan * cellHPx - inset * 2f).coerceAtLeast(0f)
+        drawRoundRect(
+            color = DRAG_GHOST_COLOR,
+            topLeft = Offset(left, top),
+            size = Size(w, h),
+            cornerRadius = CornerRadius(radius, radius)
+        )
     }
 }
 

@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -134,16 +135,16 @@ private fun AnchoredPopupOverlay(
     )
 
     val density = LocalDensity.current
-    val edgeMarginPx = with(density) { 12.dp.toPx() }
-    val gapPx = with(density) { 10.dp.toPx() }
-    val topSafePx = with(density) { 42.dp.toPx() }
-    val bottomSafePx = with(density) { 48.dp.toPx() }
-    var cardWidthPx by remember { mutableIntStateOf(0) }
-    var cardHeightPx by remember { mutableIntStateOf(0) }
+    val edgeMarginPx = remember(density) { with(density) { 12.dp.toPx() } }
+    val gapPx = remember(density) { with(density) { 10.dp.toPx() } }
+    val topSafePx = remember(density) { with(density) { 42.dp.toPx() } }
+    val bottomSafePx = remember(density) { with(density) { 48.dp.toPx() } }
     val popupSurface = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
     val popupBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val rLeft = rootBounds?.left ?: 0f
+    val rTop = rootBounds?.top ?: 0f
 
-    BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
@@ -155,11 +156,6 @@ private fun AnchoredPopupOverlay(
                 onClick = requestDismiss
             )
     ) {
-        val containerW = constraints.maxWidth.toFloat()
-        val containerH = constraints.maxHeight.toFloat()
-        val rLeft = rootBounds?.left ?: 0f
-        val rTop = rootBounds?.top ?: 0f
-
         // Focused Icon Spotlight: renders the long-pressed icon brightly ABOVE the dim scrim
         // right at its exact desktop coordinates (matches Pixel / Realme UI / One UI / Nova!)
         if (anchorBounds != null && spotlightContent != null) {
@@ -184,63 +180,73 @@ private fun AnchoredPopupOverlay(
             }
         }
 
-        val isMeasured = cardHeightPx > 0
-        val popupOffset = if (anchorBounds != null) {
-            val aLeft = anchorBounds.left - rLeft
-            val aTop = anchorBounds.top - rTop
-            val aRight = anchorBounds.right - rLeft
-            val aBottom = anchorBounds.bottom - rTop
-            val aCenterX = (aLeft + aRight) * 0.5f
-
-            val cw = if (cardWidthPx > 0) cardWidthPx.toFloat() else with(density) { anchoredWidth.toPx() }
-            val ch = if (cardHeightPx > 0) cardHeightPx.toFloat() else with(density) { 180.dp.toPx() }
-
-            val x = (aCenterX - cw * 0.5f).coerceIn(edgeMarginPx, (containerW - cw - edgeMarginPx).coerceAtLeast(edgeMarginPx))
-            val spaceAbove = aTop - topSafePx
-            val y = if (spaceAbove >= ch + gapPx) {
-                aTop - ch - gapPx
-            } else {
-                (aBottom + gapPx).coerceIn(topSafePx, (containerH - ch - bottomSafePx).coerceAtLeast(topSafePx))
+        // Single-pass exact popup placement: zero BoxWithConstraints subcomposition,
+        // zero onSizeChanged state writes, zero Frame-0 double-layout!
+        Layout(
+            modifier = Modifier.fillMaxSize(),
+            content = {
+                Column(
+                    modifier = Modifier
+                        .width(if (anchorBounds != null) anchoredWidth else centeredWidth)
+                        .graphicsLayer {
+                            val p = springProgressState.value.coerceIn(0f, 1f)
+                            val s = 0.92f + 0.08f * p
+                            scaleX = s
+                            scaleY = s
+                            alpha = p
+                        }
+                        .clip(shape)
+                        .background(popupSurface)
+                        .border(1.dp, popupBorder, shape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
+                ) {
+                    content()
+                }
             }
-            IntOffset(x.roundToInt(), y.roundToInt())
-        } else {
-            null
-        }
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val placeable = measurables[0].measure(loose)
+            val containerW = constraints.maxWidth.toFloat()
+            val containerH = constraints.maxHeight.toFloat()
+            val cw = placeable.width.toFloat()
+            val ch = placeable.height.toFloat()
 
-        val cardModifier = if (popupOffset != null) {
-            Modifier
-                .offset { popupOffset }
-                .width(anchoredWidth)
-        } else {
-            Modifier
-                .align(Alignment.Center)
-                .width(centeredWidth)
-        }
+            val posX: Int
+            val posY: Int
+            if (anchorBounds != null) {
+                val aLeft = anchorBounds.left - rLeft
+                val aTop = anchorBounds.top - rTop
+                val aRight = anchorBounds.right - rLeft
+                val aBottom = anchorBounds.bottom - rTop
+                val aCenterX = (aLeft + aRight) * 0.5f
 
-        Column(
-            modifier = cardModifier
-                .onSizeChanged { sz ->
-                    cardWidthPx = sz.width
-                    cardHeightPx = sz.height
-                }
-                .graphicsLayer {
-                    val p = springProgressState.value.coerceIn(0f, 1f)
-                    val s = 0.92f + 0.08f * p
-                    scaleX = s
-                    scaleY = s
-                    // Zero-flicker positioning: stay invisible on Frame 0 until real height is measured
-                    alpha = if (anchorBounds != null && !isMeasured) 0f else p
-                }
-                .clip(shape)
-                .background(popupSurface)
-                .border(1.dp, popupBorder, shape)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
+                val x = (aCenterX - cw * 0.5f).coerceIn(
+                    edgeMarginPx,
+                    (containerW - cw - edgeMarginPx).coerceAtLeast(edgeMarginPx)
                 )
-        ) {
-            content()
+                val spaceAbove = aTop - topSafePx
+                val y = if (spaceAbove >= ch + gapPx) {
+                    aTop - ch - gapPx
+                } else {
+                    (aBottom + gapPx).coerceIn(
+                        topSafePx,
+                        (containerH - ch - bottomSafePx).coerceAtLeast(topSafePx)
+                    )
+                }
+                posX = x.roundToInt()
+                posY = y.roundToInt()
+            } else {
+                posX = ((containerW - cw) * 0.5f).roundToInt()
+                posY = ((containerH - ch) * 0.5f).roundToInt()
+            }
+
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                placeable.placeRelative(posX, posY)
+            }
         }
     }
 }

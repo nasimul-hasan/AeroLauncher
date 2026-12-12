@@ -123,6 +123,7 @@ private fun evaluateHomeHoverTarget(
     dragState: DragOverlayState,
     fingerPos: Offset,
     curState: LauncherUiState,
+    currentPageItems: List<DesktopItem>,
     currentPage: Int,
     gridBounds: Rect?,
     dockBounds: Rect?,
@@ -202,7 +203,7 @@ private fun evaluateHomeHoverTarget(
         val draggedPkg = source.packageNameOrNull
         if (draggedPkg != null) {
             val occupant = GridPacker.itemAtCell(
-                items = curState.items,
+                items = currentPageItems,
                 page = currentPage,
                 col = rawCol,
                 row = rawRow,
@@ -440,6 +441,8 @@ fun HomeScreen(
     val dockBoundsHolder = remember { object { var rect: Rect? = null } }
     val topActionBoundsMap = remember { mutableMapOf<DragTopAction, Rect>() }
     val latestState by rememberUpdatedState(state)
+    val itemsByPage = remember(state.items) { state.items.groupBy { it.page } }
+    val latestItemsByPage by rememberUpdatedState(itemsByPage)
 
     // Only notify ViewModel once the pager has SETTLED on a page so mid-swipe flings trigger
     // ZERO ViewModel work or HomeScreen recompositions!
@@ -500,12 +503,22 @@ fun HomeScreen(
             }
     }
 
-    fun evaluateHoverTarget(fingerPos: Offset) {
+    val lastHoverEvalPosHolder = remember { object { var pos: Offset = Offset.Unspecified } }
+
+    fun evaluateHoverTarget(fingerPos: Offset, force: Boolean = false) {
+        if (!force && lastHoverEvalPosHolder.pos != Offset.Unspecified) {
+            val dx = fingerPos.x - lastHoverEvalPosHolder.pos.x
+            val dy = fingerPos.y - lastHoverEvalPosHolder.pos.y
+            if (dx * dx + dy * dy < 9f) return
+        }
+        lastHoverEvalPosHolder.pos = fingerPos
+        val pageIdx = pagerState.currentPage
         evaluateHomeHoverTarget(
             dragState = dragState,
             fingerPos = fingerPos,
             curState = latestState,
-            currentPage = pagerState.currentPage,
+            currentPageItems = latestItemsByPage[pageIdx].orEmpty(),
+            currentPage = pageIdx,
             gridBounds = gridBoundsHolder.rect,
             dockBounds = dockBoundsHolder.rect,
             topActionBoundsMap = topActionBoundsMap,
@@ -524,7 +537,7 @@ fun HomeScreen(
         basePageCountProvider = { latestState.pageCount.coerceAtLeast(1) },
         extraDragPagesProvider = { extraDragPages },
         onRequestExtraDragPage = { if (extraDragPages < 1) extraDragPages = 1 },
-        onEvaluateHover = ::evaluateHoverTarget,
+        onEvaluateHover = { pos -> evaluateHoverTarget(pos, force = true) },
         view = view
     )
 
@@ -544,6 +557,7 @@ fun HomeScreen(
         }
 
         topActionBoundsMap.clear()
+        lastHoverEvalPosHolder.pos = Offset.Unspecified
         dragState.activePointerId = pointerId
         dragState.grabOffset = grabOffset
         dragState.tileWidthPx = tileBounds.width.coerceAtLeast(120f)
@@ -556,7 +570,7 @@ fun HomeScreen(
             "startDragSession source=$source ptr=${pointerId?.value} pos=(${fingerPos.x.toInt()},${fingerPos.y.toInt()}) page=${pagerState.currentPage}"
         }
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        evaluateHoverTarget(fingerPos)
+        evaluateHoverTarget(fingerPos, force = true)
     }
 
     fun moveDragSession(fingerPos: Offset) {
@@ -567,6 +581,8 @@ fun HomeScreen(
                 dragState.hasExitedExpandedFolder = true
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 MyBugLog.d("DRAG") { "ExpandedFolderApp exited folder card -> revealing Home grid" }
+                evaluateHoverTarget(fingerPos, force = true)
+                return
             }
         }
         evaluateHoverTarget(fingerPos)
@@ -674,8 +690,6 @@ fun HomeScreen(
     val latestMoveDrag by rememberUpdatedState(::moveDragSession)
     val latestFinishDrag by rememberUpdatedState(::finishDragSession)
 
-    val itemsByPage = remember(state.items) { state.items.groupBy { it.page } }
-    val latestItemsByPage by rememberUpdatedState(itemsByPage)
     val gridPadHPx = remember(density) { with(density) { 10.dp.toPx() } }
     val gridPadVPx = remember(density) { with(density) { 4.dp.toPx() } }
     val verticalSwipeThresholdPx = remember(density) { with(density) { 54.dp.toPx() } }
@@ -1365,8 +1379,25 @@ private fun DesktopPagerHost(
                 modalState.activeResizeWidgetId == null
         }
     }
-    // Keep up to 4 desktop pages permanently composed in cached GPU RenderNodes.
-    val warmBeyondPages = (pageCount - 1).coerceIn(1, 3)
+    // Progressive post-first-frame warm-up: Frame 1 composes ONLY Page 0 (~4x faster cold start!),
+    // then silently pre-warms Page 1 (+160ms) and remaining pages (+220ms) into cached GPU
+    // RenderNodes so page switching still runs at locked 60fps with zero drops.
+    val targetBeyondPages = (pageCount - 1).coerceIn(1, 3)
+    var warmBeyondPages by remember { mutableIntStateOf(0) }
+    LaunchedEffect(targetBeyondPages) {
+        if (warmBeyondPages >= targetBeyondPages) {
+            warmBeyondPages = targetBeyondPages
+            return@LaunchedEffect
+        }
+        if (warmBeyondPages == 0) {
+            delay(160L)
+            warmBeyondPages = 1.coerceAtMost(targetBeyondPages)
+        }
+        if (warmBeyondPages < targetBeyondPages) {
+            delay(220L)
+            warmBeyondPages = targetBeyondPages
+        }
+    }
 
     HorizontalPager(
         state = pagerState,

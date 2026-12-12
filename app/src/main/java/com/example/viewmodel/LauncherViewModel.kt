@@ -445,7 +445,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun getAppIcon(packageName: String): ImageBitmap? {
         val cached = repository.getCachedIcon(packageName)
         if (cached != null) return cached
-        if (pendingIconPackages.add(packageName)) {
+        if (!repository.isIconLoading(packageName) && pendingIconPackages.add(packageName)) {
             schedulePendingIconBatch()
         }
         return null
@@ -464,13 +464,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun schedulePendingIconBatch() {
         if (iconBatchJob?.isActive == true) return
         iconBatchJob = viewModelScope.launch(Dispatchers.Default) {
-            delay(40L)
+            delay(65L)
             val batch = pendingIconPackages.toList()
             pendingIconPackages.removeAll(batch.toSet())
             if (batch.isNotEmpty()) {
-                val loaded = repository.preloadIcons(batch)
-                if (loaded > 0) {
-                    bumpIconLoadTick()
+                batch.chunked(10).forEach { chunk ->
+                    val loaded = repository.preloadIcons(chunk)
+                    if (loaded > 0) {
+                        bumpIconLoadTick()
+                    }
+                    if (batch.size > 10) {
+                        delay(20L)
+                    }
                 }
             }
             if (pendingIconPackages.isNotEmpty()) {
@@ -714,9 +719,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     .toList()
                 if (initialVisible.isNotEmpty()) {
                     drawerWarmJob = viewModelScope.launch(Dispatchers.Default) {
-                        val loaded = repository.preloadIcons(initialVisible)
-                        if (loaded > 0) {
-                            bumpIconLoadTick()
+                        // Let the drawer open spring animate cleanly before hitting PackageManager
+                        delay(120L)
+                        initialVisible.chunked(10).forEach { chunk ->
+                            val loaded = repository.preloadIcons(chunk)
+                            if (loaded > 0) {
+                                bumpIconLoadTick()
+                            }
+                            delay(24L)
                         }
                     }
                 }

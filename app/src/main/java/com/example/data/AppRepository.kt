@@ -34,6 +34,7 @@ import android.util.LruCache
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -203,7 +204,19 @@ class AppRepository(private val context: Context) {
     fun getCachedShortcutIcon(packageName: String, shortcutId: String): ImageBitmap? =
         synchronized(shortcutCacheLock) { shortcutIconCache.get(shortcutCacheKey(packageName, shortcutId)) }
 
-    suspend fun preloadIcons(packageNames: Collection<String>): Int = withContext(Dispatchers.Default) {
+    fun isIconLoading(packageName: String): Boolean = packageName in inFlightLoads
+
+    private val iconDecodeDispatcher = java.util.concurrent.Executors.newFixedThreadPool(2) { runnable ->
+        Thread({
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+            runnable.run()
+        }, "AeroIconDecode").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY - 2
+        }
+    }.asCoroutineDispatcher()
+
+    suspend fun preloadIcons(packageNames: Collection<String>): Int = withContext(iconDecodeDispatcher) {
         val toLoad = packageNames.filter { pkg -> getCachedIcon(pkg) == null }.distinct()
         if (toLoad.isEmpty()) return@withContext 0
 
@@ -217,18 +230,19 @@ class AppRepository(private val context: Context) {
                 } finally {
                     inFlightLoads.remove(pkg)
                 }
+                yield()
             }
             return@withContext loaded
         }
 
-        // Bounded 3-worker parallel decode cuts cold-start PackageManager icon loading by ~2.5x
-        // without saturating the UI core or spiking transient bitmap allocations.
+        // Bounded 2-worker background-priority decode keeps PackageManager & bitmap allocation
+        // off the UI/RenderThread cores so App Drawer flings stay locked at 60fps.
         val nextIndex = AtomicInteger(0)
         val loadedCount = AtomicInteger(0)
-        val workerCount = minOf(3, toLoad.size)
+        val workerCount = minOf(2, toLoad.size)
         coroutineScope {
             (0 until workerCount).map {
-                async(Dispatchers.Default) {
+                async(iconDecodeDispatcher) {
                     var localProcessed = 0
                     while (true) {
                         val idx = nextIndex.getAndIncrement()
@@ -244,7 +258,7 @@ class AppRepository(private val context: Context) {
                             inFlightLoads.remove(pkg)
                         }
                         localProcessed++
-                        if (localProcessed % 4 == 0) {
+                        if (localProcessed % 2 == 0) {
                             yield()
                         }
                     }

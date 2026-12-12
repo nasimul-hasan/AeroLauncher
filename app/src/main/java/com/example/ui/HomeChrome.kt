@@ -58,6 +58,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import com.example.data.AppEntry
 import com.example.data.DesktopItem
 import com.example.data.GRID_COLUMNS
@@ -65,16 +69,19 @@ import com.example.data.GRID_ROWS
 import com.example.data.IconShape
 import com.example.data.MAX_DOCK_APPS
 import com.example.data.NotificationBadgeMode
+import com.example.ui.components.AppIconImage
 import com.example.ui.components.AppIconTile
-import com.example.ui.components.CompactFolderTile
+import com.example.ui.components.CompactFolderPreviewGrid
 import com.example.ui.components.DRAG_START_THRESHOLD
 import com.example.ui.components.HOME_ICON_SIZE
+import com.example.ui.components.HOME_LABEL_GAP
+import com.example.ui.components.HOME_LABEL_HEIGHT
 import com.example.ui.components.HOME_TILE_VISUAL_HEIGHT
-import com.example.ui.components.LargeFolderCard
 import com.example.ui.components.LocalWallpaperIsLight
-import com.example.ui.components.PinnedShortcutTile
 import com.example.ui.components.TileDragCallbacks
+import com.example.ui.components.rememberHomeLabelTextStyle
 import com.example.ui.theme.ActivePageDot
+import com.example.ui.theme.FolderGlassBorder
 import com.example.ui.theme.FolderGlassSurface
 import com.example.ui.theme.InactivePageDot
 import com.example.ui.theme.TextPrimary
@@ -178,101 +185,96 @@ internal fun DragFloatingOverlay(
                 }
             }
     ) {
+        val labelStyle = rememberHomeLabelTextStyle()
         when (dragSource) {
             is DragSourceItem.GridApp -> {
                 val app = appMap[dragSource.shortcut.packageName]
                 if (app != null) {
-                    AppIconTile(
-                        app = app,
+                    DragPreviewIconColumn(
+                        packageName = app.packageName,
+                        label = app.label,
                         iconProvider = iconProvider,
                         iconCacheVersion = iconCacheVersion,
                         iconShape = iconShape,
                         showLabel = showHomeLabels,
                         iconSize = iconSize,
                         topInset = topInsetDp,
-                        onClick = {},
-                        onLongClick = { _ -> },
-                        modifier = Modifier.fillMaxSize()
+                        labelStyle = labelStyle
                     )
                 }
             }
             is DragSourceItem.GridPinnedShortcut -> {
-                PinnedShortcutTile(
-                    shortcut = dragSource.shortcut,
-                    shortcutIconProvider = shortcutIconProvider,
-                    appIconProvider = iconProvider,
+                val sc = dragSource.shortcut
+                val shortcutBitmap = remember(sc.packageName, sc.shortcutId, iconCacheVersion) {
+                    shortcutIconProvider(sc.packageName, sc.shortcutId)
+                }
+                DragPreviewIconColumn(
+                    packageName = sc.packageName,
+                    label = sc.label,
+                    iconProvider = iconProvider,
                     iconCacheVersion = iconCacheVersion,
                     iconShape = iconShape,
                     showLabel = showHomeLabels,
                     iconSize = iconSize,
                     topInset = topInsetDp,
-                    onClick = {},
-                    onLongClick = { _ -> },
-                    modifier = Modifier.fillMaxSize()
+                    labelStyle = labelStyle,
+                    bitmapOverride = shortcutBitmap
                 )
             }
             is DragSourceItem.PopupShortcut -> {
-                val previewShortcut = remember(dragSource.shortcut) {
-                    DesktopItem.PinnedShortcut(
-                        id = "preview_${dragSource.shortcut.shortcutId}",
-                        packageName = dragSource.shortcut.packageName,
-                        shortcutId = dragSource.shortcut.shortcutId,
-                        label = dragSource.shortcut.label,
-                        page = 0,
-                        col = 0,
-                        row = 0
-                    )
+                val sc = dragSource.shortcut
+                val shortcutBitmap = remember(sc.packageName, sc.shortcutId, iconCacheVersion) {
+                    shortcutIconProvider(sc.packageName, sc.shortcutId)
                 }
-                PinnedShortcutTile(
-                    shortcut = previewShortcut,
-                    shortcutIconProvider = shortcutIconProvider,
-                    appIconProvider = iconProvider,
+                DragPreviewIconColumn(
+                    packageName = sc.packageName,
+                    label = sc.label,
+                    iconProvider = iconProvider,
                     iconCacheVersion = iconCacheVersion,
                     iconShape = iconShape,
                     showLabel = showHomeLabels,
                     iconSize = iconSize,
                     topInset = 2.dp,
-                    onClick = {},
-                    onLongClick = { _ -> },
-                    modifier = Modifier.fillMaxSize()
+                    labelStyle = labelStyle,
+                    bitmapOverride = shortcutBitmap
                 )
             }
             is DragSourceItem.DockApp -> {
                 val app = appMap[dragSource.packageName]
                 if (app != null) {
-                    AppIconTile(
-                        app = app,
+                    DragPreviewIconColumn(
+                        packageName = app.packageName,
+                        label = app.label,
                         iconProvider = iconProvider,
                         iconCacheVersion = iconCacheVersion,
                         iconShape = iconShape,
                         showLabel = false,
                         iconSize = iconSize,
-                        onClick = {},
-                        onLongClick = { _ -> },
-                        modifier = Modifier.fillMaxSize()
+                        topInset = 0.dp,
+                        labelStyle = labelStyle
                     )
                 }
             }
             is DragSourceItem.ExpandedFolderApp -> {
                 val app = appMap[dragSource.packageName]
                 if (app != null) {
-                    AppIconTile(
-                        app = app,
+                    DragPreviewIconColumn(
+                        packageName = app.packageName,
+                        label = app.label,
                         iconProvider = iconProvider,
                         iconCacheVersion = iconCacheVersion,
                         iconShape = iconShape,
                         showLabel = true,
                         iconSize = iconSize,
-                        onClick = {},
-                        onLongClick = { _ -> },
-                        modifier = Modifier.fillMaxSize()
+                        topInset = 0.dp,
+                        labelStyle = labelStyle
                     )
                 }
             }
             is DragSourceItem.GridFolder -> {
                 val folder = dragSource.folder
                 if (folder.isLarge) {
-                    LargeFolderCard(
+                    DragPreviewLargeFolder(
                         folder = folder,
                         appMap = appMap,
                         iconProvider = iconProvider,
@@ -282,24 +284,36 @@ internal fun DragFloatingOverlay(
                         cellHeight = cellHeightDp,
                         topInset = topInsetDp,
                         iconSize = iconSize,
-                        onLaunchApp = {},
-                        onOpenFolder = {},
-                        onLongClickFolder = { _ -> },
-                        modifier = Modifier.fillMaxSize()
+                        labelStyle = labelStyle
                     )
                 } else {
-                    CompactFolderTile(
-                        folder = folder,
-                        appMap = appMap,
-                        iconProvider = iconProvider,
-                        iconCacheVersion = iconCacheVersion,
-                        iconShape = iconShape,
-                        iconSize = iconSize,
-                        topInset = topInsetDp,
-                        onOpenFolder = {},
-                        onLongClick = { _ -> },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Top,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 2.dp)
+                    ) {
+                        if (topInsetDp > 0.dp) Spacer(modifier = Modifier.height(topInsetDp))
+                        CompactFolderPreviewGrid(
+                            folder = folder,
+                            appMap = appMap,
+                            iconProvider = iconProvider,
+                            iconCacheVersion = iconCacheVersion,
+                            iconShape = iconShape,
+                            iconSize = iconSize,
+                            isDropTargetHighlighted = false
+                        )
+                        Spacer(modifier = Modifier.height(HOME_LABEL_GAP))
+                        Text(
+                            text = folder.name,
+                            style = labelStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
             is DragSourceItem.GridWidget -> {
@@ -320,6 +334,137 @@ internal fun DragFloatingOverlay(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DragPreviewIconColumn(
+    packageName: String,
+    label: String,
+    iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int,
+    iconShape: IconShape,
+    showLabel: Boolean,
+    iconSize: Dp,
+    topInset: Dp,
+    labelStyle: androidx.compose.ui.text.TextStyle,
+    bitmapOverride: ImageBitmap? = null
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = if (showLabel) Arrangement.Top else Arrangement.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 2.dp)
+    ) {
+        if (showLabel && topInset > 0.dp) {
+            Spacer(modifier = Modifier.height(topInset))
+        }
+        AppIconImage(
+            packageName = packageName,
+            label = label,
+            iconProvider = iconProvider,
+            size = iconSize,
+            iconShape = iconShape,
+            iconCacheVersion = iconCacheVersion,
+            bitmapOverride = bitmapOverride
+        )
+        if (showLabel) {
+            Spacer(modifier = Modifier.height(HOME_LABEL_GAP))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(HOME_LABEL_HEIGHT)
+            ) {
+                Text(
+                    text = label,
+                    style = labelStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DragPreviewLargeFolder(
+    folder: DesktopItem.FolderItem,
+    appMap: Map<String, AppEntry>,
+    iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int,
+    iconShape: IconShape,
+    cellWidth: Dp,
+    cellHeight: Dp,
+    topInset: Dp,
+    iconSize: Dp,
+    labelStyle: androidx.compose.ui.text.TextStyle
+) {
+    val horizontalInset = ((cellWidth - iconSize) / 2f).coerceIn(4.dp, 12.dp)
+    val cardHeight = (cellHeight + iconSize).coerceAtLeast(116.dp)
+    val miniSize = ((cardHeight - 36.dp) / 3f).coerceIn(28.dp, 40.dp)
+    val shape = RoundedCornerShape(24.dp)
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Top,
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = horizontalInset)
+    ) {
+        if (topInset > 0.dp) Spacer(modifier = Modifier.height(topInset))
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(cardHeight)
+                .clip(shape)
+                .background(FolderGlassSurface)
+                .border(1.dp, FolderGlassBorder, shape)
+                .padding(10.dp)
+        ) {
+            for (r in 0 until 3) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    for (c in 0 until 3) {
+                        val pkg = folder.appPackages.getOrNull(r * 3 + c)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                        ) {
+                            if (pkg != null) {
+                                AppIconImage(
+                                    packageName = pkg,
+                                    label = appMap[pkg]?.label ?: pkg,
+                                    iconProvider = iconProvider,
+                                    size = miniSize,
+                                    iconShape = iconShape,
+                                    iconCacheVersion = iconCacheVersion
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(HOME_LABEL_GAP))
+        Text(
+            text = folder.name,
+            style = labelStyle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
