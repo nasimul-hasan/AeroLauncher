@@ -242,17 +242,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     ) {
         backgroundWarmJob?.cancel()
         backgroundWarmJob = viewModelScope.launch(Dispatchers.Default) {
+            // Let Frame 1 settle & display cleanly before decoding remaining desktop pages
+            delay(280L)
             // Only pre-warm remaining Home Desktop pages — NEVER eagerly decode all drawer-only apps
-            // into RAM at startup! Drawer icons load lazily on-demand into the bounded LruCache(96).
+            // into RAM at startup! Drawer icons load lazily on-demand into the bounded LruCache.
             val remainingDesktopPages = (1 until layout.pageCount).toSet()
             val queue = collectPackagesForPages(layout.items, emptyList(), remainingDesktopPages)
                 .filterNot { it in priorityPackages || it in hiddenApps || repository.getCachedIcon(it) != null }
             if (queue.isEmpty()) return@launch
 
             var totalLoaded = 0
-            queue.chunked(18).forEach { chunk ->
+            queue.chunked(12).forEach { chunk ->
                 totalLoaded += repository.preloadIcons(chunk)
-                delay(8L)
+                delay(16L)
             }
             if (totalLoaded > 0) {
                 _uiState.update { it.copy(iconCacheVersion = it.iconCacheVersion + 1) }
