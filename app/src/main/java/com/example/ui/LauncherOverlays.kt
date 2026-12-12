@@ -185,10 +185,11 @@ fun ExpandedFolderOverlay(
         }
     }
 
+    val latestCommitRename by rememberUpdatedState(commitInlineRename)
     val requestDismiss = remember(folder.id, onDismiss) {
         {
             if (isInlineRenaming) {
-                commitInlineRename()
+                latestCommitRename()
             } else if (!isClosing) {
                 isClosing = true
             }

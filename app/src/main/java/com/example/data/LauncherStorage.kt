@@ -343,8 +343,9 @@ class LauncherStorage(context: Context) {
     }
 
     /**
-     * Immediately flushes any pending debounced layout or settings write asynchronously on IO
-     * (called on Activity onStop / ViewModel onCleared so no edit is ever lost).
+     * Immediately flushes any pending debounced layout or settings write via [SharedPreferences.Editor.apply]
+     * (commits in-memory immediately and queues an async disk write tracked by Android's QueuedWork so
+     * Activity onStop / process death never drops the latest edit).
      */
     fun flushPendingSaves() {
         val layoutSnapshot: PersistedLayout?
@@ -359,13 +360,10 @@ class LauncherStorage(context: Context) {
             settingsSnapshot = pendingSettings
             pendingSettings = null
         }
-        if (layoutSnapshot == null && settingsSnapshot == null) return
-        ioScope.launch {
-            layoutSnapshot?.let {
-                prefs.edit().putString(KEY_LAYOUT_JSON, serializeLayoutJson(it)).apply()
-            }
-            settingsSnapshot?.let { writeSettingsNow(it) }
+        layoutSnapshot?.let {
+            prefs.edit().putString(KEY_LAYOUT_JSON, serializeLayoutJson(it)).apply()
         }
+        settingsSnapshot?.let { writeSettingsNow(it) }
     }
 
     private fun writeSettingsNow(settings: LauncherSettings) {

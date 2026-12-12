@@ -431,6 +431,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun closeOverlaysIfOpen() {
         val cur = _uiState.value
         if (cur.expandedFolderId != null || cur.isDrawerOpen || cur.isT9SearchOpen || cur.isSettingsOpen) {
+            if (cur.isDrawerOpen) {
+                drawerWarmJob?.cancel()
+                isDrawerScrolling = false
+            }
             _uiState.update {
                 it.copy(
                     expandedFolderId = null,
@@ -557,6 +561,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         anchorView: android.view.View? = null
     ) {
         if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen || _uiState.value.isT9SearchOpen) {
+            drawerWarmJob?.cancel()
+            isDrawerScrolling = false
             _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false, isT9SearchOpen = false) }
         }
         repository.launchShortcut(packageName, shortcutId, sourceBounds, anchorView)
@@ -681,6 +687,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         anchorView: android.view.View? = null
     ) {
         if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen || _uiState.value.isT9SearchOpen) {
+            drawerWarmJob?.cancel()
+            isDrawerScrolling = false
             _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false, isT9SearchOpen = false) }
         }
         if (repository.launchApp(packageName, sourceBounds, anchorView)) {
@@ -690,6 +698,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun launchAppFloating(packageName: String) {
         if (_uiState.value.expandedFolderId != null || _uiState.value.isDrawerOpen || _uiState.value.isT9SearchOpen) {
+            drawerWarmJob?.cancel()
+            isDrawerScrolling = false
             _uiState.update { it.copy(expandedFolderId = null, isDrawerOpen = false, isT9SearchOpen = false) }
         }
         val state = _uiState.value
@@ -772,6 +782,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (_uiState.value.isT9SearchOpen == open) return
         t9BuildJob?.cancel()
         if (open) {
+            drawerWarmJob?.cancel()
+            isDrawerScrolling = false
             val cur = _uiState.value
             val installedSnapshot = cur.installedApps
             val hiddenSnapshot = cur.settings.hiddenApps

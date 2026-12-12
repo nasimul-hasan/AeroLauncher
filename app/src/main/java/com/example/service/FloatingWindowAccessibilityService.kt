@@ -64,6 +64,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
     private var releasePillView: View? = null
     private var releasePillCard: LinearLayout? = null
     private var previewDotView: View? = null
+    private val removePreviewDotRunnable = Runnable { removePreviewDotView() }
     private var isArmed: Boolean = false
     private var isTouchActive: Boolean = false
     private var isAutomationRunning: Boolean = false
@@ -943,7 +944,8 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
         runCatching {
             windowManager.addView(outer, params)
             previewDotView = outer
-            mainHandler.postDelayed({ removePreviewDotView() }, 3500L)
+            mainHandler.removeCallbacks(removePreviewDotRunnable)
+            mainHandler.postDelayed(removePreviewDotRunnable, 3500L)
         }
     }
 
@@ -965,6 +967,7 @@ class FloatingWindowAccessibilityService : AccessibilityService() {
     }
 
     private fun removePreviewDotView() {
+        mainHandler.removeCallbacks(removePreviewDotRunnable)
         previewDotView?.let { view ->
             runCatching { windowManager.removeView(view) }
         }

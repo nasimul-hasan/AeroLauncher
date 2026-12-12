@@ -967,6 +967,8 @@ fun HomeScreen(
                                 val absDy = abs(dy)
 
                                 // Let horizontal page swipes proceed uninterrupted once clearly horizontal
+                                // or once HorizontalPager has already started scrolling horizontally.
+                                if (abs(pagerState.currentPageOffsetFraction) > 0.05f) break
                                 if (absDx > slop * 1.4f && absDx > absDy * 1.25f) break
 
                                 val elapsedMs = (change.uptimeMillis - downTimeMs).coerceAtLeast(1L)

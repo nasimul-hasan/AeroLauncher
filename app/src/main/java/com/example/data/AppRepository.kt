@@ -206,16 +206,6 @@ class AppRepository(private val context: Context) {
 
     fun isIconLoading(packageName: String): Boolean = packageName in inFlightLoads
 
-    private val iconDecodeDispatcher = java.util.concurrent.Executors.newFixedThreadPool(2) { runnable ->
-        Thread({
-            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
-            runnable.run()
-        }, "AeroIconDecode").apply {
-            isDaemon = true
-            priority = Thread.NORM_PRIORITY - 2
-        }
-    }.asCoroutineDispatcher()
-
     suspend fun preloadIcons(packageNames: Collection<String>): Int = withContext(iconDecodeDispatcher) {
         val toLoad = packageNames.filter { pkg -> getCachedIcon(pkg) == null }.distinct()
         if (toLoad.isEmpty()) return@withContext 0
@@ -652,6 +642,18 @@ class AppRepository(private val context: Context) {
         private const val MAX_SHORTCUT_ICON_CACHE_KB = 2 * 1024 // 2 MB ceiling for shortcut bitmaps
         private const val MAX_SHORTCUT_LIST_CACHE = 24
 
+        private val iconDecodeDispatcher by lazy {
+            java.util.concurrent.Executors.newFixedThreadPool(2) { runnable ->
+                Thread({
+                    runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+                    runnable.run()
+                }, "AeroIconDecode").apply {
+                    isDaemon = true
+                    priority = Thread.NORM_PRIORITY - 2
+                }
+            }.asCoroutineDispatcher()
+        }
+
         private fun bitmapSizeKb(bitmap: ImageBitmap): Int {
             val bytes = bitmap.width.toLong() * bitmap.height.toLong() * 4L
             return ((bytes + 1023L) / 1024L).toInt().coerceAtLeast(1)
@@ -759,7 +761,7 @@ class AppRepository(private val context: Context) {
 
     fun uninstallApp(packageName: String) {
         val intent = Intent(Intent.ACTION_DELETE).apply {
-            data = Uri.parse("package:$packageName")
+            data = Uri.fromParts("package", packageName, null)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(intent) }

@@ -46,7 +46,9 @@ object PinShortcutBridge {
             shortcutId = shortcutId,
             label = label,
             preferredPage = 0,
-            showClockHeader = settings.showClockHeader
+            showClockHeader = settings.showClockHeader,
+            gridCols = settings.gridColumns,
+            gridRows = settings.gridRows
         )
         val updatedLayout = PersistedLayout(
             items = updatedItems,
@@ -102,9 +104,13 @@ class PinShortcutActivity : Activity() {
         }
 
         // Cold fallback when MainActivity/LauncherViewModel is not alive in memory
-        val pkg = info.`package`
-        val shortcutId = info.id
-        val label = (info.shortLabel ?: info.longLabel ?: pkg).toString().trim().ifBlank { "Shortcut" }
+        val pkg = info.`package`.take(LauncherStorage.MAX_IDENTIFIER_LEN)
+        val shortcutId = info.id.take(LauncherStorage.MAX_IDENTIFIER_LEN)
+        val label = (info.shortLabel ?: info.longLabel ?: pkg)
+            .toString()
+            .trim()
+            .take(LauncherStorage.MAX_LABEL_LEN)
+            .ifBlank { "Shortcut" }
         val storage = LauncherStorage(applicationContext)
         val updated = PinShortcutBridge.persistPinnedShortcutSafely(
             storage = storage,
