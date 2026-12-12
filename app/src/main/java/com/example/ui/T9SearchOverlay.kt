@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,7 +63,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.geometry.Rect
 import com.example.data.AppEntry
 import com.example.data.IconShape
 import com.example.data.T9AppIndex
@@ -86,10 +87,13 @@ private val T9_KEYPAD_ROWS = listOf(
 
 /**
  * Keyboard-First Instant App Search Overlay (with optional 1-tap T9 keypad toggle).
+ * Split into focused sub-composables so ART never JIT-stalls on first open, and defers
+ * soft-keyboard focus slightly so Frame 1-6 spring frames draw at 60fps before IME spawn.
  */
 @Composable
 fun T9SearchOverlay(
     t9Index: T9AppIndex,
+    fallbackApps: List<AppEntry> = emptyList(),
     iconProvider: (String) -> ImageBitmap?,
     iconCacheVersion: Int = 0,
     iconShape: IconShape = IconShape.REALME_SQUIRCLE,
@@ -97,14 +101,12 @@ fun T9SearchOverlay(
     onLaunchApp: (String, Rect?) -> Unit,
     onLongPressApp: (AppEntry, Rect?) -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
     val sheetSurface = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
     val sheetBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     val view = LocalView.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     var query by remember { mutableStateOf("") }
-    // Keyboard-first search by default as requested; optional T9 dialpad available via 1-tap toggle.
     var useQwertyMode by remember { mutableStateOf(true) }
     var isClosing by remember { mutableStateOf(false) }
 
@@ -118,10 +120,11 @@ fun T9SearchOverlay(
     }
     BackHandler(onBack = requestDismiss)
 
-    // Auto-focus search input and open the phone keyboard
+    // Defer IME spawn by 130ms so the sheet's opening frames render cleanly before Android
+    // launches the keyboard window and triggers an imePadding() relayout.
     LaunchedEffect(useQwertyMode) {
         if (useQwertyMode) {
-            delay(50L)
+            delay(130L)
             runCatching {
                 focusRequester.requestFocus()
                 keyboardController?.show()
@@ -142,8 +145,18 @@ fun T9SearchOverlay(
         }
     )
 
-    val results = remember(t9Index, query) {
-        t9Index.search(query, limit = 20)
+    val results = remember(t9Index, fallbackApps, query) {
+        val indexed = t9Index.search(query, limit = 20)
+        if (indexed.isNotEmpty() || t9Index !== T9AppIndex.EMPTY || fallbackApps.isEmpty()) {
+            indexed
+        } else if (query.isBlank()) {
+            fallbackApps.take(20)
+        } else {
+            val q = query.trim()
+            fallbackApps.filter {
+                it.label.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true)
+            }.take(20)
+        }
     }
 
     Box(
@@ -185,301 +198,361 @@ fun T9SearchOverlay(
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            // Search input bar (System Keyboard primary, optional 123 toggle)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (useQwertyMode) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = "Search apps",
-                                tint = accent
-                            )
-                        },
-                        trailingIcon = {
-                            if (query.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { query = "" },
-                                    modifier = Modifier.testTag("t9_clear_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Clear search",
-                                        tint = TextSecondary
-                                    )
-                                }
-                            }
-                        },
-                        placeholder = { Text("Search apps…", color = TextSecondary) },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(
-                            onGo = {
-                                results.firstOrNull()?.let { top ->
-                                    keyboardController?.hide()
-                                    onDismiss()
-                                    onLaunchApp(top.packageName, null)
-                                }
-                            }
-                        ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = accent,
-                            unfocusedBorderColor = ObsidianBorder,
-                            focusedContainerColor = ObsidianCard,
-                            unfocusedContainerColor = ObsidianCard,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary
-                        ),
-                        shape = T9SearchBarShape,
-                        modifier = Modifier
-                            .weight(1f)
-                            .focusRequester(focusRequester)
-                            .testTag("t9_qwerty_input")
-                    )
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                            .clip(T9SearchBarShape)
-                            .background(ObsidianCard)
-                            .border(
-                                1.dp,
-                                if (query.isNotEmpty()) accent else ObsidianBorder,
-                                T9SearchBarShape
-                            )
-                            .padding(horizontal = 14.dp)
-                            .testTag("t9_query_display")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "T9 App Search",
-                            tint = accent,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = if (query.isEmpty()) "T9 Search (e.g. 942 = WhatsApp)" else query,
-                            style = if (query.isEmpty()) {
-                                MaterialTheme.typography.bodyMedium
-                            } else {
-                                MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 2.sp
-                                )
-                            },
-                            color = if (query.isEmpty()) TextSecondary else TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (query.isNotEmpty()) {
-                            IconButton(
-                                onClick = { query = "" },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("t9_clear_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Clear T9 query",
-                                    tint = TextSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
+            T9SearchBarRow(
+                query = query,
+                useQwertyMode = useQwertyMode,
+                focusRequester = focusRequester,
+                onQueryChange = { query = it },
+                onClearQuery = { query = "" },
+                onToggleMode = {
+                    query = ""
+                    useQwertyMode = !useQwertyMode
+                },
+                onLaunchTopMatch = {
+                    results.firstOrNull()?.let { top ->
+                        keyboardController?.hide()
+                        onDismiss()
+                        onLaunchApp(top.packageName, null)
                     }
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // Subtle 1-tap toggle between Phone Keyboard (default) and optional T9 Dialpad
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.14f))
-                        .border(1.dp, accent.copy(alpha = 0.42f), CircleShape)
-                        .clickable {
-                            query = ""
-                            useQwertyMode = !useQwertyMode
-                        }
-                        .testTag(if (useQwertyMode) "t9_switch_dialpad" else "t9_switch_qwerty")
-                ) {
-                    Text(
-                        text = if (useQwertyMode) "T9" else "ABC",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = accent
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-                IconButton(
-                    onClick = requestDismiss,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(ObsidianCard)
-                        .testTag("t9_close_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close Search",
-                        tint = TextPrimary
-                    )
-                }
-            }
+                },
+                onDismiss = requestDismiss
+            )
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Instant ranked app results grid
-            if (results.isEmpty()) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(148.dp)
-                ) {
-                    Text(
-                        text = "No apps match \"$query\"",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
+            T9ResultsGrid(
+                query = query,
+                results = results,
+                useQwertyMode = useQwertyMode,
+                iconProvider = iconProvider,
+                iconCacheVersion = iconCacheVersion,
+                iconShape = iconShape,
+                onLaunchApp = { pkg, bounds ->
+                    keyboardController?.hide()
+                    onDismiss()
+                    onLaunchApp(pkg, bounds)
+                },
+                onLongPressApp = onLongPressApp
+            )
+
+            if (!useQwertyMode) {
+                Spacer(modifier = Modifier.height(10.dp))
+                T9DialpadSection(
+                    query = query,
+                    hasResults = results.isNotEmpty(),
+                    view = view,
+                    onAppendDigit = { digit -> query += digit },
+                    onBackspace = { if (query.isNotEmpty()) query = query.dropLast(1) },
+                    onSwitchQwerty = {
+                        query = ""
+                        useQwertyMode = true
+                    },
+                    onGoTopMatch = {
+                        results.firstOrNull()?.let { top ->
+                            onDismiss()
+                            onLaunchApp(top.packageName, null)
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun T9SearchBarRow(
+    query: String,
+    useQwertyMode: Boolean,
+    focusRequester: FocusRequester,
+    onQueryChange: (String) -> Unit,
+    onClearQuery: () -> Unit,
+    onToggleMode: () -> Unit,
+    onLaunchTopMatch: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        if (useQwertyMode) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search apps",
+                        tint = accent
                     )
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(5),
-                    contentPadding = PaddingValues(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(if (useQwertyMode) 220.dp else 164.dp)
-                        .testTag("t9_results_grid")
-                ) {
-                    items(results, key = { it.packageName }) { app ->
-                        AppIconTile(
-                            app = app,
-                            iconProvider = iconProvider,
-                            iconCacheVersion = iconCacheVersion,
-                            iconShape = iconShape,
-                            iconSize = 46.dp,
-                            onClick = {
-                                keyboardController?.hide()
-                                onDismiss()
-                                onLaunchApp(app.packageName, null)
-                            },
-                            onClickWithBounds = { bounds ->
-                                keyboardController?.hide()
-                                onDismiss()
-                                onLaunchApp(app.packageName, bounds)
-                            },
-                            onLongClick = { bounds -> onLongPressApp(app, bounds) }
+                },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(
+                            onClick = onClearQuery,
+                            modifier = Modifier.testTag("t9_clear_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                tint = TextSecondary
+                            )
+                        }
+                    }
+                },
+                placeholder = { Text("Search apps…", color = TextSecondary) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { onLaunchTopMatch() }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accent,
+                    unfocusedBorderColor = ObsidianBorder,
+                    focusedContainerColor = ObsidianCard,
+                    unfocusedContainerColor = ObsidianCard,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                shape = T9SearchBarShape,
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(focusRequester)
+                    .testTag("t9_qwerty_input")
+            )
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(52.dp)
+                    .clip(T9SearchBarShape)
+                    .background(ObsidianCard)
+                    .border(
+                        1.dp,
+                        if (query.isNotEmpty()) accent else ObsidianBorder,
+                        T9SearchBarShape
+                    )
+                    .padding(horizontal = 14.dp)
+                    .testTag("t9_query_display")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = "T9 App Search",
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = if (query.isEmpty()) "T9 Search (e.g. 942 = WhatsApp)" else query,
+                    style = if (query.isEmpty()) {
+                        MaterialTheme.typography.bodyMedium
+                    } else {
+                        MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.sp
+                        )
+                    },
+                    color = if (query.isEmpty()) TextSecondary else TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (query.isNotEmpty()) {
+                    IconButton(
+                        onClick = onClearQuery,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("t9_clear_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Clear T9 query",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
+        }
 
-            if (!useQwertyMode) {
-                Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.width(8.dp))
 
-                // Optional Tactile 3x4 T9 Dialpad
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    T9_KEYPAD_ROWS.forEach { row ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            row.forEach { keySpec ->
-                                T9DialpadKey(
-                                    digit = keySpec.digit,
-                                    letters = keySpec.letters,
-                                    onClick = {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                        query += keySpec.digit
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.14f))
+                .border(1.dp, accent.copy(alpha = 0.42f), CircleShape)
+                .clickable(onClick = onToggleMode)
+                .testTag(if (useQwertyMode) "t9_switch_dialpad" else "t9_switch_qwerty")
+        ) {
+            Text(
+                text = if (useQwertyMode) "T9" else "ABC",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = accent
+            )
+        }
 
-                    // Bottom row: ABC (Keyboard switch), 0/GO, Backspace
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                                .clip(T9KeyShape)
-                                .background(accent.copy(alpha = 0.16f))
-                                .border(1.dp, accent.copy(alpha = 0.4f), T9KeyShape)
-                                .clickable {
-                                    query = ""
-                                    useQwertyMode = true
-                                }
-                        ) {
-                            Text(
-                                text = "ABC",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = accent
-                            )
-                        }
+        Spacer(modifier = Modifier.width(6.dp))
+        IconButton(
+            onClick = onDismiss,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(ObsidianCard)
+                .testTag("t9_close_button")
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Close Search",
+                tint = TextPrimary
+            )
+        }
+    }
+}
 
-                        T9DialpadKey(
-                            digit = "0",
-                            letters = "GO",
-                            onClick = {
-                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                if (query.isNotEmpty() && results.isNotEmpty()) {
-                                    val top = results.first()
-                                    onDismiss()
-                                    onLaunchApp(top.packageName, null)
-                                } else {
-                                    query += "0"
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
+@Composable
+private fun T9ResultsGrid(
+    query: String,
+    results: List<AppEntry>,
+    useQwertyMode: Boolean,
+    iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int,
+    iconShape: IconShape,
+    onLaunchApp: (String, Rect?) -> Unit,
+    onLongPressApp: (AppEntry, Rect?) -> Unit
+) {
+    if (results.isEmpty()) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(148.dp)
+        ) {
+            Text(
+                text = "No apps match \"$query\"",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary
+            )
+        }
+    } else {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(5),
+            contentPadding = PaddingValues(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (useQwertyMode) 220.dp else 164.dp)
+                .testTag("t9_results_grid")
+        ) {
+            items(results, key = { it.packageName }) { app ->
+                AppIconTile(
+                    app = app,
+                    iconProvider = iconProvider,
+                    iconCacheVersion = iconCacheVersion,
+                    iconShape = iconShape,
+                    iconSize = 46.dp,
+                    onClick = { onLaunchApp(app.packageName, null) },
+                    onClickWithBounds = { bounds -> onLaunchApp(app.packageName, bounds) },
+                    onLongClick = { bounds -> onLongPressApp(app, bounds) }
+                )
+            }
+        }
+    }
+}
 
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                                .clip(T9KeyShape)
-                                .background(ObsidianCard)
-                                .border(1.dp, ObsidianBorder, T9KeyShape)
-                                .clickable {
-                                    if (query.isNotEmpty()) {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                        query = query.dropLast(1)
-                                    }
-                                }
-                                .testTag("t9_backspace")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Backspace",
-                                tint = if (query.isNotEmpty()) TextPrimary else TextSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+@Composable
+private fun T9DialpadSection(
+    query: String,
+    hasResults: Boolean,
+    view: View,
+    onAppendDigit: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onSwitchQwerty: () -> Unit,
+    onGoTopMatch: () -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Column(
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        T9_KEYPAD_ROWS.forEach { row ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                row.forEach { keySpec ->
+                    T9DialpadKey(
+                        digit = keySpec.digit,
+                        letters = keySpec.letters,
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onAppendDigit(keySpec.digit)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(50.dp)
+                    .clip(T9KeyShape)
+                    .background(accent.copy(alpha = 0.16f))
+                    .border(1.dp, accent.copy(alpha = 0.4f), T9KeyShape)
+                    .clickable(onClick = onSwitchQwerty)
+            ) {
+                Text(
+                    text = "ABC",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = accent
+                )
+            }
+
+            T9DialpadKey(
+                digit = "0",
+                letters = "GO",
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    if (query.isNotEmpty() && hasResults) {
+                        onGoTopMatch()
+                    } else {
+                        onAppendDigit("0")
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            )
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(50.dp)
+                    .clip(T9KeyShape)
+                    .background(ObsidianCard)
+                    .border(1.dp, ObsidianBorder, T9KeyShape)
+                    .clickable {
+                        if (query.isNotEmpty()) {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onBackspace()
+                        }
+                    }
+                    .testTag("t9_backspace")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Backspace",
+                    tint = if (query.isNotEmpty()) TextPrimary else TextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }

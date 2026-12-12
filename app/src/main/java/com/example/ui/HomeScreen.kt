@@ -89,10 +89,13 @@ import com.example.ui.theme.PopupGlassSurface
 import com.example.ui.theme.TextPrimary
 import com.example.util.MyBugLog
 import com.example.viewmodel.LauncherUiState
+import com.example.viewmodel.PopupShortcutsUiState
 import com.example.widgets.WidgetController
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -329,10 +332,14 @@ private fun performDropConfirmHaptic(view: View) {
     view.performHapticFeedback(code)
 }
 
+private val EmptyPopupShortcutsFlow: StateFlow<PopupShortcutsUiState> =
+    MutableStateFlow(PopupShortcutsUiState())
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     state: LauncherUiState,
+    popupShortcutsFlow: StateFlow<PopupShortcutsUiState> = EmptyPopupShortcutsFlow,
     homeButtonTick: Int = 0,
     iconProvider: (String) -> ImageBitmap?,
     shortcutIconProvider: (String, String) -> ImageBitmap? = { _, _ -> null },
@@ -1077,6 +1084,129 @@ fun HomeScreen(
             }
         }
 
+        val overlayCallbacks = remember(
+            iconProvider,
+            shortcutIconProvider,
+            onCloseFolder,
+            onLaunchApp,
+            onRenameFolder,
+            onReorderAppInFolder,
+            onToggleFolderSize,
+            onUpdateDrawerQuery,
+            onSetDrawerOpen,
+            onSetT9SearchOpen,
+            onSetSettingsOpen,
+            onUpdateSettings,
+            onToggleHideApp,
+            onExportBackupJson,
+            onImportBackupJson,
+            onOpenOverlaySettings,
+            onOpenAccessibilitySettings,
+            onOpenNotificationListenerSettings,
+            onOpenDefaultHomeSettings,
+            onOpenDeveloperOptions,
+            onPreviewTapDot,
+            onRefreshPermissions,
+            onResetLayout
+        ) {
+            HomeOverlayCallbacks(
+                iconProvider = iconProvider,
+                shortcutIconProvider = shortcutIconProvider,
+                onStartDragFolderApp = { ptrId, source, fingerPos, grabOffset, bounds ->
+                    startDragSession(
+                        pointerId = ptrId,
+                        source = source,
+                        fingerPos = fingerPos,
+                        grabOffset = grabOffset,
+                        tileBounds = bounds,
+                        requiresFolderExitFirst = true
+                    )
+                },
+                onCloseFolder = onCloseFolder,
+                onLaunchApp = onLaunchApp,
+                onRenameFolder = onRenameFolder,
+                onReorderAppInFolder = onReorderAppInFolder,
+                onToggleFolderSize = onToggleFolderSize,
+                onUpdateDrawerQuery = onUpdateDrawerQuery,
+                onSetDrawerOpen = onSetDrawerOpen,
+                onSetT9SearchOpen = onSetT9SearchOpen,
+                onSetSettingsOpen = onSetSettingsOpen,
+                onUpdateSettings = onUpdateSettings,
+                onToggleHideApp = onToggleHideApp,
+                onExportBackupJson = onExportBackupJson,
+                onImportBackupJson = onImportBackupJson,
+                onOpenOverlaySettings = onOpenOverlaySettings,
+                onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
+                onOpenDefaultHomeSettings = onOpenDefaultHomeSettings,
+                onOpenDeveloperOptions = onOpenDeveloperOptions,
+                onPreviewTapDot = onPreviewTapDot,
+                onRefreshPermissions = onRefreshPermissions,
+                onResetLayout = onResetLayout
+            )
+        }
+
+        val dialogCallbacks = remember(
+            iconProvider,
+            shortcutIconProvider,
+            pagerState,
+            onLoadShortcutsForApp,
+            onClearPopupShortcuts,
+            onLaunchShortcut,
+            onPinShortcutToHome,
+            onRemovePinnedShortcut,
+            onLaunchAppFloating,
+            onOpenAppInfo,
+            onUninstallApp,
+            onCreateFolder,
+            onAddAppToFolder,
+            onAddAppShortcutToHome,
+            onToggleFolderSize,
+            onRenameFolder,
+            onUpdateFolderApps,
+            onRemoveFolder,
+            onMoveItemToPage,
+            onBatchMoveItemsToPage,
+            onBatchCreateFolder,
+            onToggleHideApp,
+            onRenameApp
+        ) {
+            HomeDialogCallbacks(
+                iconProvider = iconProvider,
+                shortcutIconProvider = shortcutIconProvider,
+                onScrollToPage = { targetPage -> pagerState.animateScrollToPage(targetPage) },
+                onLoadShortcutsForApp = onLoadShortcutsForApp,
+                onClearPopupShortcuts = onClearPopupShortcuts,
+                onStartDragShortcut = { ptrId, shortcut, rootPos, grabOffset, bounds ->
+                    startDragSession(
+                        pointerId = ptrId,
+                        source = DragSourceItem.PopupShortcut(shortcut),
+                        fingerPos = rootPos,
+                        grabOffset = grabOffset,
+                        tileBounds = bounds
+                    )
+                },
+                onLaunchShortcut = onLaunchShortcut,
+                onPinShortcutToHome = onPinShortcutToHome,
+                onRemovePinnedShortcut = onRemovePinnedShortcut,
+                onLaunchAppFloating = onLaunchAppFloating,
+                onOpenAppInfo = onOpenAppInfo,
+                onUninstallApp = onUninstallApp,
+                onCreateFolder = onCreateFolder,
+                onAddAppToFolder = onAddAppToFolder,
+                onAddAppShortcutToHome = onAddAppShortcutToHome,
+                onToggleFolderSize = onToggleFolderSize,
+                onRenameFolder = onRenameFolder,
+                onUpdateFolderApps = onUpdateFolderApps,
+                onRemoveFolder = onRemoveFolder,
+                onMoveItemToPage = onMoveItemToPage,
+                onBatchMoveItemsToPage = onBatchMoveItemsToPage,
+                onBatchCreateFolder = onBatchCreateFolder,
+                onToggleHideApp = onToggleHideApp,
+                onRenameApp = onRenameApp
+            )
+        }
+
         HomeOverlaysHost(
             state = state,
             modalState = modalState,
@@ -1092,84 +1222,22 @@ fun HomeScreen(
             activeGridCols = activeGridCols,
             activeGridRows = activeGridRows,
             activeIconSize = activeIconSize,
-            iconProvider = iconProvider,
-            shortcutIconProvider = shortcutIconProvider,
             widgetController = widgetController,
             context = context,
             view = view,
-            onStartDragFolderApp = { ptrId, source, fingerPos, grabOffset, bounds ->
-                startDragSession(
-                    pointerId = ptrId,
-                    source = source,
-                    fingerPos = fingerPos,
-                    grabOffset = grabOffset,
-                    tileBounds = bounds,
-                    requiresFolderExitFirst = true
-                )
-            },
-            onCloseFolder = onCloseFolder,
-            onLaunchApp = onLaunchApp,
-            onRenameFolder = onRenameFolder,
-            onReorderAppInFolder = onReorderAppInFolder,
-            onToggleFolderSize = onToggleFolderSize,
-            onUpdateDrawerQuery = onUpdateDrawerQuery,
-            onSetDrawerOpen = onSetDrawerOpen,
-            onSetT9SearchOpen = onSetT9SearchOpen,
-            onSetSettingsOpen = onSetSettingsOpen,
-            onUpdateSettings = onUpdateSettings,
-            onToggleHideApp = onToggleHideApp,
-            onExportBackupJson = onExportBackupJson,
-            onImportBackupJson = onImportBackupJson,
-            onOpenOverlaySettings = onOpenOverlaySettings,
-            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-            onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
-            onOpenDefaultHomeSettings = onOpenDefaultHomeSettings,
-            onOpenDeveloperOptions = onOpenDeveloperOptions,
-            onPreviewTapDot = onPreviewTapDot,
-            onRefreshPermissions = onRefreshPermissions,
-            onResetLayout = onResetLayout
+            callbacks = overlayCallbacks
         )
 
         HomeDialogsHost(
             state = state,
+            popupShortcutsFlow = popupShortcutsFlow,
             modalState = modalState,
             rootBoundsProvider = { rootBoundsHolder.rect },
             currentPageProvider = { pagerState.currentPage },
             activeIconShape = activeIconShape,
-            iconProvider = iconProvider,
-            shortcutIconProvider = shortcutIconProvider,
             view = view,
             coroutineScope = coroutineScope,
-            onScrollToPage = { targetPage -> pagerState.animateScrollToPage(targetPage) },
-            onLoadShortcutsForApp = onLoadShortcutsForApp,
-            onClearPopupShortcuts = onClearPopupShortcuts,
-            onStartDragShortcut = { ptrId, shortcut, rootPos, grabOffset, bounds ->
-                startDragSession(
-                    pointerId = ptrId,
-                    source = DragSourceItem.PopupShortcut(shortcut),
-                    fingerPos = rootPos,
-                    grabOffset = grabOffset,
-                    tileBounds = bounds
-                )
-            },
-            onLaunchShortcut = onLaunchShortcut,
-            onPinShortcutToHome = onPinShortcutToHome,
-            onRemovePinnedShortcut = onRemovePinnedShortcut,
-            onLaunchAppFloating = onLaunchAppFloating,
-            onOpenAppInfo = onOpenAppInfo,
-            onUninstallApp = onUninstallApp,
-            onCreateFolder = onCreateFolder,
-            onAddAppToFolder = onAddAppToFolder,
-            onAddAppShortcutToHome = onAddAppShortcutToHome,
-            onToggleFolderSize = onToggleFolderSize,
-            onRenameFolder = onRenameFolder,
-            onUpdateFolderApps = onUpdateFolderApps,
-            onRemoveFolder = onRemoveFolder,
-            onMoveItemToPage = onMoveItemToPage,
-            onBatchMoveItemsToPage = onBatchMoveItemsToPage,
-            onBatchCreateFolder = onBatchCreateFolder,
-            onToggleHideApp = onToggleHideApp,
-            onRenameApp = onRenameApp
+            callbacks = dialogCallbacks
         )
 
         SnackbarHost(

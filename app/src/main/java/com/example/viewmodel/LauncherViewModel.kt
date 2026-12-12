@@ -42,6 +42,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 @Immutable
+data class PopupShortcutsUiState(
+    val shortcuts: List<AppShortcutItem> = emptyList(),
+    val shortcutIconVersion: Int = 0
+)
+
+@Immutable
 data class LauncherUiState(
     val isLoading: Boolean = true,
     val installedApps: List<AppEntry> = emptyList(),
@@ -49,7 +55,6 @@ data class LauncherUiState(
     val frequentPackages: List<String> = emptyList(),
     val installedIconPacks: List<IconPackInfo> = emptyList(),
     val notificationCounts: Map<String, Int> = emptyMap(),
-    val activePopupShortcuts: List<AppShortcutItem> = emptyList(),
     val t9Index: T9AppIndex = T9AppIndex.EMPTY,
     val items: List<DesktopItem> = emptyList(),
     val dockPackages: List<String> = emptyList(),
@@ -74,11 +79,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _uiState = MutableStateFlow(LauncherUiState())
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
 
+    // Isolated popup-shortcut flow so pre-long-press loading and drag-start cleanup NEVER
+    // recompose MainActivity, HomeScreen, HorizontalPager, or desktop tiles.
+    private val _popupShortcutsState = MutableStateFlow(PopupShortcutsUiState())
+    val popupShortcutsState: StateFlow<PopupShortcutsUiState> = _popupShortcutsState.asStateFlow()
+
     // Coalesced off-thread loader for any uncached icon requested by Compose
     private val pendingIconPackages = ConcurrentHashMap.newKeySet<String>()
     private var iconBatchJob: Job? = null
     private var backgroundWarmJob: Job? = null
     private var shortcutLoadJob: Job? = null
+    private var t9BuildJob: Job? = null
     private var activeShortcutPackage: String? = null
     private var rawInstalledApps: List<AppEntry> = emptyList()
     private val launchCounts = ConcurrentHashMap<String, Int>()
@@ -398,7 +409,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             val perms = FreeformLauncher.queryPermissionStatus(appContext)
             val packs = repository.queryInstalledIconPacks()
-            _uiState.update { it.copy(permissionStatus = perms, installedIconPacks = packs) }
+            _uiState.update { cur ->
+                if (cur.permissionStatus == perms && cur.installedIconPacks == packs) cur
+                else cur.copy(permissionStatus = perms, installedIconPacks = packs)
+            }
         }
     }
 
@@ -456,34 +470,34 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     // -------------------------------------------------------------------------
 
     fun loadShortcutsForApp(packageName: String) {
-        // Zero-latency cache hit: populate immediately on Main thread without flashing empty state.
+        // Zero-latency cache hit: update isolated popup flow without touching LauncherUiState.
         val cached = repository.getCachedAppShortcuts(packageName)
         if (cached != null) {
             shortcutLoadJob?.cancel()
             activeShortcutPackage = packageName
-            _uiState.update { cur ->
-                if (cur.activePopupShortcuts == cached) cur
-                else cur.copy(activePopupShortcuts = cached)
+            _popupShortcutsState.update { cur ->
+                if (cur.shortcuts == cached) cur
+                else cur.copy(shortcuts = cached)
             }
             return
         }
-        // Deduplicate: if 150ms pre-long-press hint already launched an in-flight load for this
+        // Deduplicate: if 160ms pre-long-press hint already launched an in-flight load for this
         // exact package, let it finish instead of cancelling and restarting at 400ms!
         if (activeShortcutPackage == packageName && shortcutLoadJob?.isActive == true) {
             return
         }
         shortcutLoadJob?.cancel()
         activeShortcutPackage = packageName
-        if (_uiState.value.activePopupShortcuts.isNotEmpty()) {
-            _uiState.update { it.copy(activePopupShortcuts = emptyList()) }
+        if (_popupShortcutsState.value.shortcuts.isNotEmpty()) {
+            _popupShortcutsState.update { it.copy(shortcuts = emptyList()) }
         }
         shortcutLoadJob = viewModelScope.launch {
             val shortcuts = repository.loadAppShortcuts(packageName)
             if (activeShortcutPackage == packageName) {
-                _uiState.update { cur ->
+                _popupShortcutsState.update { cur ->
                     cur.copy(
-                        activePopupShortcuts = shortcuts,
-                        iconCacheVersion = if (shortcuts.isNotEmpty()) cur.iconCacheVersion + 1 else cur.iconCacheVersion
+                        shortcuts = shortcuts,
+                        shortcutIconVersion = if (shortcuts.isNotEmpty()) cur.shortcutIconVersion + 1 else cur.shortcutIconVersion
                     )
                 }
             }
@@ -493,8 +507,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun clearPopupShortcuts() {
         shortcutLoadJob?.cancel()
         activeShortcutPackage = null
-        if (_uiState.value.activePopupShortcuts.isNotEmpty()) {
-            _uiState.update { it.copy(activePopupShortcuts = emptyList()) }
+        if (_popupShortcutsState.value.shortcuts.isNotEmpty()) {
+            _popupShortcutsState.update { it.copy(shortcuts = emptyList()) }
         }
     }
 
@@ -677,20 +691,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Lazy-builds the search index ONLY while Search is open and releases it on close to save RAM.
+     * Lazy-builds the search index off the Main thread ONLY while Search is open and releases it on close to save RAM.
      */
     fun setT9SearchOpen(open: Boolean) {
         if (_uiState.value.isT9SearchOpen == open) return
+        t9BuildJob?.cancel()
         if (open) {
             val cur = _uiState.value
-            val visibleApps = cur.installedApps.filterNot { it.packageName in cur.settings.hiddenApps }
-            val index = T9AppIndex.build(visibleApps)
+            val installedSnapshot = cur.installedApps
+            val hiddenSnapshot = cur.settings.hiddenApps
             _uiState.update {
                 it.copy(
                     isT9SearchOpen = true,
-                    isDrawerOpen = false,
-                    t9Index = index
+                    isDrawerOpen = false
                 )
+            }
+            t9BuildJob = viewModelScope.launch(Dispatchers.Default) {
+                val visibleApps = installedSnapshot.filterNot { it.packageName in hiddenSnapshot }
+                val index = T9AppIndex.build(visibleApps)
+                _uiState.update { latest ->
+                    if (!latest.isT9SearchOpen) latest
+                    else latest.copy(t9Index = index)
+                }
             }
         } else {
             _uiState.update {

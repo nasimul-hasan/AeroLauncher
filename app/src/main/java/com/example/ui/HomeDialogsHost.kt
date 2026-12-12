@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppEntry
 import com.example.data.AppShortcutItem
 import com.example.data.DesktopItem
@@ -30,9 +32,11 @@ import com.example.data.IconShape
 import com.example.data.LauncherSettings
 import com.example.data.NotificationBadgeMode
 import com.example.viewmodel.LauncherUiState
+import com.example.viewmodel.PopupShortcutsUiState
 import com.example.widgets.WidgetController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 internal data class FolderMenuTarget(
@@ -99,9 +103,65 @@ internal class HomeModalState {
     }
 }
 
+@Immutable
+internal data class HomeOverlayCallbacks(
+    val iconProvider: (String) -> ImageBitmap?,
+    val shortcutIconProvider: (String, String) -> ImageBitmap?,
+    val onStartDragFolderApp: (PointerId?, DragSourceItem.ExpandedFolderApp, Offset, Offset, Rect) -> Unit,
+    val onCloseFolder: () -> Unit,
+    val onLaunchApp: (String, AndroidRect?, View?) -> Unit,
+    val onRenameFolder: (String, String) -> Unit,
+    val onReorderAppInFolder: (String, String, Int) -> Unit,
+    val onToggleFolderSize: (String) -> Unit,
+    val onUpdateDrawerQuery: (String) -> Unit,
+    val onSetDrawerOpen: (Boolean) -> Unit,
+    val onSetT9SearchOpen: (Boolean) -> Unit,
+    val onSetSettingsOpen: (Boolean) -> Unit,
+    val onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    val onToggleHideApp: (String) -> Unit,
+    val onExportBackupJson: () -> String,
+    val onImportBackupJson: (String) -> Unit,
+    val onOpenOverlaySettings: () -> Unit,
+    val onOpenAccessibilitySettings: () -> Unit,
+    val onOpenNotificationListenerSettings: () -> Unit,
+    val onOpenDefaultHomeSettings: () -> Unit,
+    val onOpenDeveloperOptions: () -> Unit,
+    val onPreviewTapDot: () -> Unit,
+    val onRefreshPermissions: () -> Unit,
+    val onResetLayout: () -> Unit
+)
+
+@Immutable
+internal data class HomeDialogCallbacks(
+    val iconProvider: (String) -> ImageBitmap?,
+    val shortcutIconProvider: (String, String) -> ImageBitmap?,
+    val onScrollToPage: suspend (Int) -> Unit,
+    val onLoadShortcutsForApp: (String) -> Unit,
+    val onClearPopupShortcuts: () -> Unit,
+    val onStartDragShortcut: (PointerId?, AppShortcutItem, Offset, Offset, Rect) -> Unit,
+    val onLaunchShortcut: (String, String, AndroidRect?, View?) -> Unit,
+    val onPinShortcutToHome: (AppShortcutItem, Int) -> Unit,
+    val onRemovePinnedShortcut: (String) -> Unit,
+    val onLaunchAppFloating: (String) -> Unit,
+    val onOpenAppInfo: (String) -> Unit,
+    val onUninstallApp: (String) -> Unit,
+    val onCreateFolder: (String, List<String>, Boolean, Int) -> Unit,
+    val onAddAppToFolder: (String, String) -> Unit,
+    val onAddAppShortcutToHome: (String, Int) -> Unit,
+    val onToggleFolderSize: (String) -> Unit,
+    val onRenameFolder: (String, String) -> Unit,
+    val onUpdateFolderApps: (String, List<String>) -> Unit,
+    val onRemoveFolder: (String) -> Unit,
+    val onMoveItemToPage: (String, Int) -> Unit,
+    val onBatchMoveItemsToPage: (Set<String>, Int) -> Unit,
+    val onBatchCreateFolder: (Set<String>, String, Boolean, Int) -> Unit,
+    val onToggleHideApp: (String) -> Unit,
+    val onRenameApp: (String, String?) -> Unit
+)
+
 /**
- * Full-screen launcher overlays extracted out of [HomeScreen] so [HomeScreen] stays well below
- * Android ART's 16,384 DEX instruction JIT/AOT compiler threshold and recomposition stays scoped.
+ * Full-screen launcher overlays split into small focused sub-hosts so ART compiles each
+ * composable with minimal memory (<1MB) and zero JIT stall frames.
  */
 @Composable
 internal fun BoxScope.HomeOverlaysHost(
@@ -119,91 +179,23 @@ internal fun BoxScope.HomeOverlaysHost(
     activeGridCols: Int,
     activeGridRows: Int,
     activeIconSize: Dp,
-    iconProvider: (String) -> ImageBitmap?,
-    shortcutIconProvider: (String, String) -> ImageBitmap?,
     widgetController: WidgetController?,
     context: Context,
     view: View,
-    onStartDragFolderApp: (PointerId?, DragSourceItem.ExpandedFolderApp, Offset, Offset, Rect) -> Unit,
-    onCloseFolder: () -> Unit,
-    onLaunchApp: (String, AndroidRect?, View?) -> Unit,
-    onRenameFolder: (String, String) -> Unit,
-    onReorderAppInFolder: (String, String, Int) -> Unit,
-    onToggleFolderSize: (String) -> Unit,
-    onUpdateDrawerQuery: (String) -> Unit,
-    onSetDrawerOpen: (Boolean) -> Unit,
-    onSetT9SearchOpen: (Boolean) -> Unit,
-    onSetSettingsOpen: (Boolean) -> Unit,
-    onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
-    onToggleHideApp: (String) -> Unit,
-    onExportBackupJson: () -> String,
-    onImportBackupJson: (String) -> Unit,
-    onOpenOverlaySettings: () -> Unit,
-    onOpenAccessibilitySettings: () -> Unit,
-    onOpenNotificationListenerSettings: () -> Unit,
-    onOpenDefaultHomeSettings: () -> Unit,
-    onOpenDeveloperOptions: () -> Unit,
-    onPreviewTapDot: () -> Unit,
-    onRefreshPermissions: () -> Unit,
-    onResetLayout: () -> Unit
+    callbacks: HomeOverlayCallbacks
 ) {
-    // Expanded Folder Overlay (origin-anchored zoom morph; stays mounted invisibly
-    // if user drags an app outside its boundary while root Box tracks pointer until drop!)
-    val expandedFolder = remember(state.items, state.expandedFolderId) {
-        val targetId = state.expandedFolderId ?: return@remember null
-        state.items.firstOrNull { it is DesktopItem.FolderItem && it.id == targetId } as? DesktopItem.FolderItem
-    }
-    if (expandedFolder != null) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val draggingOutside = dragState.activeSource is DragSourceItem.ExpandedFolderApp &&
-                        dragState.hasExitedExpandedFolder
-                    alpha = if (draggingOutside) 0f else 1f
-                }
-        ) {
-            ExpandedFolderOverlay(
-                folder = expandedFolder,
-                appMap = state.appMap,
-                iconProvider = iconProvider,
-                iconCacheVersion = state.iconCacheVersion,
-                iconShape = activeIconShape,
-                notificationCounts = activeNotificationCounts,
-                badgeMode = activeBadgeMode,
-                originBounds = modalState.expandedFolderOriginBounds,
-                rootBounds = rootBoundsProvider(),
-                draggedOutPackage = (dragState.activeSource as? DragSourceItem.ExpandedFolderApp)?.packageName,
-                onCardBoundsChanged = { bounds -> dragState.expandedFolderCardBounds = bounds },
-                onStartDragFolderApp = if (state.settings.lockDesktop) null else { ptrId, pkg, fingerPos, grabOffset, bounds ->
-                    onStartDragFolderApp(
-                        ptrId,
-                        DragSourceItem.ExpandedFolderApp(expandedFolder.id, pkg),
-                        fingerPos,
-                        grabOffset,
-                        bounds
-                    )
-                },
-                onDismiss = onCloseFolder,
-                onLaunchApp = { pkg, bounds -> onLaunchApp(pkg, bounds.toAndroidRect(), view) },
-                onLongPressApp = { pkg, bounds ->
-                    modalState.appMenuTarget = AppMenuTarget(
-                        packageName = pkg,
-                        itemId = null,
-                        isInDock = pkg in state.dockPackages,
-                        anchorBounds = bounds
-                    )
-                },
-                onRenameClick = { modalState.renameFolderTarget = expandedFolder },
-                onRenameInline = { newName -> onRenameFolder(expandedFolder.id, newName) },
-                onReorderApp = { pkg, delta -> onReorderAppInFolder(expandedFolder.id, pkg, delta) },
-                onManageAppsClick = { modalState.manageFolderTarget = expandedFolder },
-                onToggleLargeClick = { onToggleFolderSize(expandedFolder.id) }
-            )
-        }
-    }
+    ExpandedFolderOverlayHost(
+        state = state,
+        modalState = modalState,
+        dragState = dragState,
+        rootBoundsProvider = rootBoundsProvider,
+        activeIconShape = activeIconShape,
+        activeBadgeMode = activeBadgeMode,
+        activeNotificationCounts = activeNotificationCounts,
+        view = view,
+        callbacks = callbacks
+    )
 
-    // Pixel / Realme UI / Nova style Top Drag-to-Action Pill Bar (isolated so drag start never recomposes HomeOverlaysHost)
     DragTopActionBarHost(
         dragState = dragState,
         appDrawerEnabled = state.settings.appDrawerEnabled,
@@ -211,7 +203,6 @@ internal fun BoxScope.HomeOverlaysHost(
         modifier = Modifier.align(Alignment.TopCenter)
     )
 
-    // Top-Level 60/120fps Zero-Recomposition Drag Overlay Layer (graphicsLayer translation only!)
     DragFloatingOverlay(
         dragState = dragState,
         rootBounds = rootBoundsProvider(),
@@ -219,15 +210,118 @@ internal fun BoxScope.HomeOverlaysHost(
         appMap = state.appMap,
         iconCacheVersion = state.iconCacheVersion,
         iconShape = activeIconShape,
-        iconProvider = iconProvider,
-        shortcutIconProvider = shortcutIconProvider,
+        iconProvider = callbacks.iconProvider,
+        shortcutIconProvider = callbacks.shortcutIconProvider,
         showHomeLabels = state.settings.showHomeLabels,
         gridCols = activeGridCols,
         gridRows = activeGridRows,
         iconSize = activeIconSize
     )
 
-    // Optional App Drawer Sheet
+    DrawerAndSearchOverlaysHost(
+        state = state,
+        modalState = modalState,
+        activeIconShape = activeIconShape,
+        activeBadgeMode = activeBadgeMode,
+        activeNotificationCounts = activeNotificationCounts,
+        view = view,
+        callbacks = callbacks
+    )
+
+    SettingsAndWidgetOverlaysHost(
+        state = state,
+        modalState = modalState,
+        widgetController = widgetController,
+        context = context,
+        callbacks = callbacks
+    )
+
+    DesktopOverviewEditHost(
+        lockDesktop = state.settings.lockDesktop,
+        modalState = modalState,
+        currentPageProvider = currentPageProvider,
+        pageCount = pageCount,
+        context = context,
+        onSetSettingsOpen = callbacks.onSetSettingsOpen
+    )
+}
+
+@Composable
+private fun ExpandedFolderOverlayHost(
+    state: LauncherUiState,
+    modalState: HomeModalState,
+    dragState: DragOverlayState,
+    rootBoundsProvider: () -> Rect?,
+    activeIconShape: IconShape,
+    activeBadgeMode: NotificationBadgeMode,
+    activeNotificationCounts: Map<String, Int>,
+    view: View,
+    callbacks: HomeOverlayCallbacks
+) {
+    val expandedFolder = remember(state.items, state.expandedFolderId) {
+        val targetId = state.expandedFolderId ?: return@remember null
+        state.items.firstOrNull { it is DesktopItem.FolderItem && it.id == targetId } as? DesktopItem.FolderItem
+    } ?: return
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val draggingOutside = dragState.activeSource is DragSourceItem.ExpandedFolderApp &&
+                    dragState.hasExitedExpandedFolder
+                alpha = if (draggingOutside) 0f else 1f
+            }
+    ) {
+        ExpandedFolderOverlay(
+            folder = expandedFolder,
+            appMap = state.appMap,
+            iconProvider = callbacks.iconProvider,
+            iconCacheVersion = state.iconCacheVersion,
+            iconShape = activeIconShape,
+            notificationCounts = activeNotificationCounts,
+            badgeMode = activeBadgeMode,
+            originBounds = modalState.expandedFolderOriginBounds,
+            rootBounds = rootBoundsProvider(),
+            draggedOutPackage = (dragState.activeSource as? DragSourceItem.ExpandedFolderApp)?.packageName,
+            onCardBoundsChanged = { bounds -> dragState.expandedFolderCardBounds = bounds },
+            onStartDragFolderApp = if (state.settings.lockDesktop) null else { ptrId, pkg, fingerPos, grabOffset, bounds ->
+                callbacks.onStartDragFolderApp(
+                    ptrId,
+                    DragSourceItem.ExpandedFolderApp(expandedFolder.id, pkg),
+                    fingerPos,
+                    grabOffset,
+                    bounds
+                )
+            },
+            onDismiss = callbacks.onCloseFolder,
+            onLaunchApp = { pkg, bounds -> callbacks.onLaunchApp(pkg, bounds.toAndroidRect(), view) },
+            onLongPressApp = { pkg, bounds ->
+                modalState.appMenuTarget = AppMenuTarget(
+                    packageName = pkg,
+                    itemId = null,
+                    isInDock = pkg in state.dockPackages,
+                    anchorBounds = bounds
+                )
+            },
+            onRenameClick = { modalState.renameFolderTarget = expandedFolder },
+            onRenameInline = { newName -> callbacks.onRenameFolder(expandedFolder.id, newName) },
+            onReorderApp = { pkg, delta -> callbacks.onReorderAppInFolder(expandedFolder.id, pkg, delta) },
+            onManageAppsClick = { modalState.manageFolderTarget = expandedFolder },
+            onToggleLargeClick = { callbacks.onToggleFolderSize(expandedFolder.id) }
+        )
+    }
+}
+
+@Composable
+private fun DrawerAndSearchOverlaysHost(
+    state: LauncherUiState,
+    modalState: HomeModalState,
+    activeIconShape: IconShape,
+    activeBadgeMode: NotificationBadgeMode,
+    activeNotificationCounts: Map<String, Int>,
+    view: View,
+    callbacks: HomeOverlayCallbacks
+) {
     if (state.isDrawerOpen && state.settings.appDrawerEnabled) {
         val drawerApps = remember(state.installedApps, state.settings.hiddenApps) {
             state.installedApps.filterNot { it.packageName in state.settings.hiddenApps }
@@ -241,14 +335,14 @@ internal fun BoxScope.HomeOverlaysHost(
             apps = drawerApps,
             frequentApps = frequentApps,
             query = state.drawerQuery,
-            iconProvider = iconProvider,
+            iconProvider = callbacks.iconProvider,
             iconCacheVersion = state.iconCacheVersion,
             iconShape = activeIconShape,
             notificationCounts = activeNotificationCounts,
             badgeMode = activeBadgeMode,
-            onQueryChange = onUpdateDrawerQuery,
-            onDismiss = { onSetDrawerOpen(false) },
-            onLaunchApp = { pkg, bounds -> onLaunchApp(pkg, bounds.toAndroidRect(), view) },
+            onQueryChange = callbacks.onUpdateDrawerQuery,
+            onDismiss = { callbacks.onSetDrawerOpen(false) },
+            onLaunchApp = { pkg, bounds -> callbacks.onLaunchApp(pkg, bounds.toAndroidRect(), view) },
             onLongPressApp = { app, bounds ->
                 modalState.appMenuTarget = AppMenuTarget(
                     packageName = app.packageName,
@@ -258,23 +352,26 @@ internal fun BoxScope.HomeOverlaysHost(
                 )
             },
             onOpenT9Search = {
-                onSetDrawerOpen(false)
-                onSetT9SearchOpen(true)
+                callbacks.onSetDrawerOpen(false)
+                callbacks.onSetT9SearchOpen(true)
             }
         )
     }
 
-    // Instant T9 App Search Overlay
     if (state.isT9SearchOpen) {
+        val visibleApps = remember(state.installedApps, state.settings.hiddenApps) {
+            state.installedApps.filterNot { it.packageName in state.settings.hiddenApps }
+        }
         T9SearchOverlay(
             t9Index = state.t9Index,
-            iconProvider = iconProvider,
+            fallbackApps = visibleApps,
+            iconProvider = callbacks.iconProvider,
             iconCacheVersion = state.iconCacheVersion,
             iconShape = activeIconShape,
-            onDismiss = { onSetT9SearchOpen(false) },
+            onDismiss = { callbacks.onSetT9SearchOpen(false) },
             onLaunchApp = { pkg, bounds ->
-                onSetT9SearchOpen(false)
-                onLaunchApp(pkg, bounds.toAndroidRect(), view)
+                callbacks.onSetT9SearchOpen(false)
+                callbacks.onLaunchApp(pkg, bounds.toAndroidRect(), view)
             },
             onLongPressApp = { app, bounds ->
                 modalState.appMenuTarget = AppMenuTarget(
@@ -286,12 +383,20 @@ internal fun BoxScope.HomeOverlaysHost(
             }
         )
     }
+}
 
-    // Widget Picker Sheet (reuses AppRepository icon cache!)
+@Composable
+private fun SettingsAndWidgetOverlaysHost(
+    state: LauncherUiState,
+    modalState: HomeModalState,
+    widgetController: WidgetController?,
+    context: Context,
+    callbacks: HomeOverlayCallbacks
+) {
     if (modalState.showWidgetPicker && widgetController != null) {
         WidgetPickerSheet(
             controller = widgetController,
-            iconProvider = iconProvider,
+            iconProvider = callbacks.iconProvider,
             onPick = { info ->
                 modalState.showWidgetPicker = false
                 widgetController.request(info)
@@ -300,189 +405,161 @@ internal fun BoxScope.HomeOverlaysHost(
         )
     }
 
-    // Launcher Settings Sheet
     if (state.isSettingsOpen) {
         LauncherSettingsOverlay(
             settings = state.settings,
             permissionStatus = state.permissionStatus,
             allApps = state.installedApps,
             installedIconPacks = state.installedIconPacks,
-            iconProvider = iconProvider,
-            onDismiss = { onSetSettingsOpen(false) },
-            onUpdateSettings = onUpdateSettings,
-            onToggleHideApp = onToggleHideApp,
+            iconProvider = callbacks.iconProvider,
+            onDismiss = { callbacks.onSetSettingsOpen(false) },
+            onUpdateSettings = callbacks.onUpdateSettings,
+            onToggleHideApp = callbacks.onToggleHideApp,
             onOpenWidgets = { modalState.showWidgetPicker = true },
             onChangeWallpaper = { launchWallpaperPicker(context) },
-            onExportBackupJson = onExportBackupJson,
-            onImportBackupJson = onImportBackupJson,
-            onOpenOverlaySettings = onOpenOverlaySettings,
-            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-            onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
-            onOpenDefaultHomeSettings = onOpenDefaultHomeSettings,
-            onOpenDeveloperOptions = onOpenDeveloperOptions,
-            onPreviewTapDot = onPreviewTapDot,
-            onRefreshPermissions = onRefreshPermissions,
+            onExportBackupJson = callbacks.onExportBackupJson,
+            onImportBackupJson = callbacks.onImportBackupJson,
+            onOpenOverlaySettings = callbacks.onOpenOverlaySettings,
+            onOpenAccessibilitySettings = callbacks.onOpenAccessibilitySettings,
+            onOpenNotificationListenerSettings = callbacks.onOpenNotificationListenerSettings,
+            onOpenDefaultHomeSettings = callbacks.onOpenDefaultHomeSettings,
+            onOpenDeveloperOptions = callbacks.onOpenDeveloperOptions,
+            onPreviewTapDot = callbacks.onPreviewTapDot,
+            onRefreshPermissions = callbacks.onRefreshPermissions,
             onCreateFolder = {
-                onSetSettingsOpen(false)
+                callbacks.onSetSettingsOpen(false)
                 modalState.createFolderPreselectedPkg = null
                 modalState.showCreateFolderDialog = true
             },
-            onResetLayout = onResetLayout
-        )
-    }
-
-    // Realme UI / One UI Home Overview Edit Mode (triggered by empty long-press)
-    if (modalState.showDesktopMenu) {
-        HomeOverviewEditOverlay(
-            currentPage = currentPageProvider(),
-            pageCount = pageCount,
-            onDone = { modalState.showDesktopMenu = false },
-            onEnterMultiSelect = if (state.settings.lockDesktop) null else {
-                {
-                    modalState.showDesktopMenu = false
-                    modalState.selectedItemIds = emptySet()
-                    modalState.multiSelectMode = true
-                }
-            },
-            onOpenWidgets = {
-                modalState.showDesktopMenu = false
-                modalState.showWidgetPicker = true
-            },
-            onCreateFolder = {
-                modalState.showDesktopMenu = false
-                modalState.createFolderPreselectedPkg = null
-                modalState.showCreateFolderDialog = true
-            },
-            onChangeWallpaper = {
-                modalState.showDesktopMenu = false
-                launchWallpaperPicker(context)
-            },
-            onOpenSettings = {
-                modalState.showDesktopMenu = false
-                onSetSettingsOpen(true)
-            },
-            modifier = Modifier.fillMaxSize()
+            onResetLayout = callbacks.onResetLayout
         )
     }
 }
 
+@Composable
+private fun DesktopOverviewEditHost(
+    lockDesktop: Boolean,
+    modalState: HomeModalState,
+    currentPageProvider: () -> Int,
+    pageCount: Int,
+    context: Context,
+    onSetSettingsOpen: (Boolean) -> Unit
+) {
+    if (!modalState.showDesktopMenu) return
+    HomeOverviewEditOverlay(
+        currentPage = currentPageProvider(),
+        pageCount = pageCount,
+        onDone = { modalState.showDesktopMenu = false },
+        onEnterMultiSelect = if (lockDesktop) null else {
+            {
+                modalState.showDesktopMenu = false
+                modalState.selectedItemIds = emptySet()
+                modalState.multiSelectMode = true
+            }
+        },
+        onOpenWidgets = {
+            modalState.showDesktopMenu = false
+            modalState.showWidgetPicker = true
+        },
+        onCreateFolder = {
+            modalState.showDesktopMenu = false
+            modalState.createFolderPreselectedPkg = null
+            modalState.showCreateFolderDialog = true
+        },
+        onChangeWallpaper = {
+            modalState.showDesktopMenu = false
+            launchWallpaperPicker(context)
+        },
+        onOpenSettings = {
+            modalState.showDesktopMenu = false
+            onSetSettingsOpen(true)
+        },
+        modifier = Modifier.fillMaxSize()
+    )
+}
+
 /**
- * Context menus and modal dialogs extracted out of [HomeScreen] so ART compiles every
- * composable cleanly and menu/dialog toggles never recompose the desktop pager.
+ * Context menus and modal dialogs split into tiny sub-hosts so ART compiles cleanly
+ * and popup shortcut state updates NEVER recompose the Home desktop.
  */
 @Composable
 internal fun HomeDialogsHost(
     state: LauncherUiState,
+    popupShortcutsFlow: StateFlow<PopupShortcutsUiState>,
     modalState: HomeModalState,
     rootBoundsProvider: () -> Rect?,
     currentPageProvider: () -> Int,
     activeIconShape: IconShape,
-    iconProvider: (String) -> ImageBitmap?,
-    shortcutIconProvider: (String, String) -> ImageBitmap?,
     view: View,
     coroutineScope: CoroutineScope,
-    onScrollToPage: suspend (Int) -> Unit,
-    onLoadShortcutsForApp: (String) -> Unit,
-    onClearPopupShortcuts: () -> Unit,
-    onStartDragShortcut: (PointerId?, AppShortcutItem, Offset, Offset, Rect) -> Unit,
-    onLaunchShortcut: (String, String, AndroidRect?, View?) -> Unit,
-    onPinShortcutToHome: (AppShortcutItem, Int) -> Unit,
-    onRemovePinnedShortcut: (String) -> Unit,
-    onLaunchAppFloating: (String) -> Unit,
-    onOpenAppInfo: (String) -> Unit,
-    onUninstallApp: (String) -> Unit,
-    onCreateFolder: (String, List<String>, Boolean, Int) -> Unit,
-    onAddAppToFolder: (String, String) -> Unit,
-    onAddAppShortcutToHome: (String, Int) -> Unit,
-    onToggleFolderSize: (String) -> Unit,
-    onRenameFolder: (String, String) -> Unit,
-    onUpdateFolderApps: (String, List<String>) -> Unit,
-    onRemoveFolder: (String) -> Unit,
-    onMoveItemToPage: (String, Int) -> Unit,
-    onBatchMoveItemsToPage: (Set<String>, Int) -> Unit,
-    onBatchCreateFolder: (Set<String>, String, Boolean, Int) -> Unit,
-    onToggleHideApp: (String) -> Unit,
-    onRenameApp: (String, String?) -> Unit
+    callbacks: HomeDialogCallbacks
 ) {
-    // Load Android App Shortcuts off-thread whenever an App Context Menu opens
+    AppAndItemContextMenusHost(
+        state = state,
+        popupShortcutsFlow = popupShortcutsFlow,
+        modalState = modalState,
+        rootBoundsProvider = rootBoundsProvider,
+        currentPageProvider = currentPageProvider,
+        activeIconShape = activeIconShape,
+        view = view,
+        callbacks = callbacks
+    )
+
+    FolderManagementDialogsHost(
+        state = state,
+        modalState = modalState,
+        currentPageProvider = currentPageProvider,
+        activeIconShape = activeIconShape,
+        callbacks = callbacks
+    )
+
+    MoveAndBatchDialogsHost(
+        pageCount = state.pageCount,
+        modalState = modalState,
+        currentPageProvider = currentPageProvider,
+        coroutineScope = coroutineScope,
+        callbacks = callbacks
+    )
+}
+
+@Composable
+private fun AppAndItemContextMenusHost(
+    state: LauncherUiState,
+    popupShortcutsFlow: StateFlow<PopupShortcutsUiState>,
+    modalState: HomeModalState,
+    rootBoundsProvider: () -> Rect?,
+    currentPageProvider: () -> Int,
+    activeIconShape: IconShape,
+    view: View,
+    callbacks: HomeDialogCallbacks
+) {
     LaunchedEffect(modalState.appMenuTarget?.packageName) {
         val pkg = modalState.appMenuTarget?.packageName
         if (pkg != null) {
-            onLoadShortcutsForApp(pkg)
+            callbacks.onLoadShortcutsForApp(pkg)
         } else {
-            onClearPopupShortcuts()
+            callbacks.onClearPopupShortcuts()
         }
     }
 
-    // Compact Anchored App Context Menu (opens right above/below the pressed app icon)
     modalState.appMenuTarget?.let { target ->
         val app = state.appMap[target.packageName]
         if (app != null) {
-            AppContextMenuDialog(
+            AppContextMenuDialogHost(
                 app = app,
-                anchorBounds = target.anchorBounds,
-                rootBounds = rootBoundsProvider(),
-                appIconProvider = iconProvider,
-                iconShape = activeIconShape,
-                iconCacheVersion = state.iconCacheVersion,
-                shortcuts = state.activePopupShortcuts,
-                shortcutIconProvider = shortcutIconProvider,
-                isHidden = app.packageName in state.settings.hiddenApps,
-                canMovePage = target.itemId != null,
-                showAddToHome = state.settings.appDrawerEnabled && target.itemId == null && !target.isInDock,
-                onDismiss = { modalState.appMenuTarget = null },
-                onLaunchShortcut = { shortcut ->
-                    val anchor = target.anchorBounds.toAndroidRect()
-                    modalState.appMenuTarget = null
-                    onLaunchShortcut(shortcut.packageName, shortcut.shortcutId, anchor, view)
-                },
-                onPinShortcutToHome = { shortcut ->
-                    modalState.appMenuTarget = null
-                    onPinShortcutToHome(shortcut, currentPageProvider())
-                },
-                onStartDragShortcut = if (state.settings.lockDesktop || state.isDrawerOpen || state.isT9SearchOpen) {
-                    null
-                } else { ptrId, shortcut, rootPos, grabOffset, bounds ->
-                    onStartDragShortcut(ptrId, shortcut, rootPos, grabOffset, bounds)
-                },
-                onLaunchFloating = {
-                    modalState.appMenuTarget = null
-                    onLaunchAppFloating(app.packageName)
-                },
-                onAppInfo = {
-                    modalState.appMenuTarget = null
-                    onOpenAppInfo(app.packageName)
-                },
-                onEditApp = {
-                    modalState.appMenuTarget = null
-                    modalState.renameAppTarget = app
-                },
-                onAddToFolder = {
-                    modalState.appMenuTarget = null
-                    modalState.addToFolderPkg = app.packageName
-                },
-                onMovePage = {
-                    val id = target.itemId
-                    modalState.appMenuTarget = null
-                    if (id != null) modalState.movePageItemId = id
-                },
-                onAddToHome = {
-                    modalState.appMenuTarget = null
-                    onAddAppShortcutToHome(app.packageName, currentPageProvider())
-                },
-                onToggleHideApp = {
-                    modalState.appMenuTarget = null
-                    onToggleHideApp(app.packageName)
-                },
-                onUninstall = {
-                    modalState.appMenuTarget = null
-                    onUninstallApp(app.packageName)
-                }
+                target = target,
+                state = state,
+                popupShortcutsFlow = popupShortcutsFlow,
+                modalState = modalState,
+                rootBoundsProvider = rootBoundsProvider,
+                currentPageProvider = currentPageProvider,
+                activeIconShape = activeIconShape,
+                view = view,
+                callbacks = callbacks
             )
         }
     }
 
-    // Compact Anchored Pinned Shortcut Context Menu (Web Apps / PWAs / Pinned App Actions)
     modalState.pinnedShortcutMenuTarget?.let { target ->
         val pinned = target.shortcut
         PinnedShortcutContextMenuDialog(
@@ -493,7 +570,7 @@ internal fun HomeDialogsHost(
             onOpen = {
                 val anchor = target.anchorBounds.toAndroidRect()
                 modalState.pinnedShortcutMenuTarget = null
-                onLaunchShortcut(pinned.packageName, pinned.shortcutId, anchor, view)
+                callbacks.onLaunchShortcut(pinned.packageName, pinned.shortcutId, anchor, view)
             },
             onMovePage = {
                 modalState.pinnedShortcutMenuTarget = null
@@ -501,12 +578,11 @@ internal fun HomeDialogsHost(
             },
             onRemove = {
                 modalState.pinnedShortcutMenuTarget = null
-                onRemovePinnedShortcut(pinned.id)
+                callbacks.onRemovePinnedShortcut(pinned.id)
             }
         )
     }
 
-    // Compact Anchored Folder Context Menu
     modalState.folderMenuTarget?.let { target ->
         val folder = target.folder
         FolderContextMenuDialog(
@@ -516,7 +592,7 @@ internal fun HomeDialogsHost(
             onDismiss = { modalState.folderMenuTarget = null },
             onToggleSize = {
                 modalState.folderMenuTarget = null
-                onToggleFolderSize(folder.id)
+                callbacks.onToggleFolderSize(folder.id)
             },
             onRename = {
                 modalState.folderMenuTarget = null
@@ -532,12 +608,99 @@ internal fun HomeDialogsHost(
             },
             onRemoveFolder = {
                 modalState.folderMenuTarget = null
-                onRemoveFolder(folder.id)
+                callbacks.onRemoveFolder(folder.id)
             }
         )
     }
+}
 
-    // Add / Move App to Folder Dialog
+@Composable
+private fun AppContextMenuDialogHost(
+    app: AppEntry,
+    target: AppMenuTarget,
+    state: LauncherUiState,
+    popupShortcutsFlow: StateFlow<PopupShortcutsUiState>,
+    modalState: HomeModalState,
+    rootBoundsProvider: () -> Rect?,
+    currentPageProvider: () -> Int,
+    activeIconShape: IconShape,
+    view: View,
+    callbacks: HomeDialogCallbacks
+) {
+    // Only collects popup shortcuts while the anchored popup is actually open!
+    val popupShortcuts by popupShortcutsFlow.collectAsStateWithLifecycle()
+    AppContextMenuDialog(
+        app = app,
+        anchorBounds = target.anchorBounds,
+        rootBounds = rootBoundsProvider(),
+        appIconProvider = callbacks.iconProvider,
+        iconShape = activeIconShape,
+        iconCacheVersion = state.iconCacheVersion,
+        shortcuts = popupShortcuts.shortcuts,
+        shortcutIconVersion = popupShortcuts.shortcutIconVersion,
+        shortcutIconProvider = callbacks.shortcutIconProvider,
+        isHidden = app.packageName in state.settings.hiddenApps,
+        canMovePage = target.itemId != null,
+        showAddToHome = state.settings.appDrawerEnabled && target.itemId == null && !target.isInDock,
+        onDismiss = { modalState.appMenuTarget = null },
+        onLaunchShortcut = { shortcut ->
+            val anchor = target.anchorBounds.toAndroidRect()
+            modalState.appMenuTarget = null
+            callbacks.onLaunchShortcut(shortcut.packageName, shortcut.shortcutId, anchor, view)
+        },
+        onPinShortcutToHome = { shortcut ->
+            modalState.appMenuTarget = null
+            callbacks.onPinShortcutToHome(shortcut, currentPageProvider())
+        },
+        onStartDragShortcut = if (state.settings.lockDesktop || state.isDrawerOpen || state.isT9SearchOpen) {
+            null
+        } else { ptrId, shortcut, rootPos, grabOffset, bounds ->
+            callbacks.onStartDragShortcut(ptrId, shortcut, rootPos, grabOffset, bounds)
+        },
+        onLaunchFloating = {
+            modalState.appMenuTarget = null
+            callbacks.onLaunchAppFloating(app.packageName)
+        },
+        onAppInfo = {
+            modalState.appMenuTarget = null
+            callbacks.onOpenAppInfo(app.packageName)
+        },
+        onEditApp = {
+            modalState.appMenuTarget = null
+            modalState.renameAppTarget = app
+        },
+        onAddToFolder = {
+            modalState.appMenuTarget = null
+            modalState.addToFolderPkg = app.packageName
+        },
+        onMovePage = {
+            val id = target.itemId
+            modalState.appMenuTarget = null
+            if (id != null) modalState.movePageItemId = id
+        },
+        onAddToHome = {
+            modalState.appMenuTarget = null
+            callbacks.onAddAppShortcutToHome(app.packageName, currentPageProvider())
+        },
+        onToggleHideApp = {
+            modalState.appMenuTarget = null
+            callbacks.onToggleHideApp(app.packageName)
+        },
+        onUninstall = {
+            modalState.appMenuTarget = null
+            callbacks.onUninstallApp(app.packageName)
+        }
+    )
+}
+
+@Composable
+private fun FolderManagementDialogsHost(
+    state: LauncherUiState,
+    modalState: HomeModalState,
+    currentPageProvider: () -> Int,
+    activeIconShape: IconShape,
+    callbacks: HomeDialogCallbacks
+) {
     modalState.addToFolderPkg?.let { pkg ->
         val folders = state.items.filterIsInstance<DesktopItem.FolderItem>()
         PickOrCreateFolderDialog(
@@ -546,7 +709,7 @@ internal fun HomeDialogsHost(
             onDismiss = { modalState.addToFolderPkg = null },
             onPickFolder = { folderId ->
                 modalState.addToFolderPkg = null
-                onAddAppToFolder(pkg, folderId)
+                callbacks.onAddAppToFolder(pkg, folderId)
             },
             onCreateNewFolder = {
                 modalState.addToFolderPkg = null
@@ -556,35 +719,32 @@ internal fun HomeDialogsHost(
         )
     }
 
-    // Create New Folder Dialog
     if (modalState.showCreateFolderDialog) {
         CreateFolderDialog(
             installedApps = state.installedApps,
-            iconProvider = iconProvider,
+            iconProvider = callbacks.iconProvider,
             iconCacheVersion = state.iconCacheVersion,
             iconShape = activeIconShape,
             preselectedPackages = listOfNotNull(modalState.createFolderPreselectedPkg),
             onDismiss = { modalState.showCreateFolderDialog = false },
             onConfirm = { name, selected, isLarge ->
                 modalState.showCreateFolderDialog = false
-                onCreateFolder(name, selected, isLarge, currentPageProvider())
+                callbacks.onCreateFolder(name, selected, isLarge, currentPageProvider())
             }
         )
     }
 
-    // Rename Folder Dialog
     modalState.renameFolderTarget?.let { folder ->
         RenameFolderDialog(
             currentName = folder.name,
             onDismiss = { modalState.renameFolderTarget = null },
             onConfirm = { newName ->
                 modalState.renameFolderTarget = null
-                onRenameFolder(folder.id, newName)
+                callbacks.onRenameFolder(folder.id, newName)
             }
         )
     }
 
-    // Rename App Dialog
     modalState.renameAppTarget?.let { app ->
         RenameAppDialog(
             currentName = app.label,
@@ -592,73 +752,78 @@ internal fun HomeDialogsHost(
             onDismiss = { modalState.renameAppTarget = null },
             onConfirm = { newName ->
                 modalState.renameAppTarget = null
-                onRenameApp(app.packageName, newName)
+                callbacks.onRenameApp(app.packageName, newName)
             },
             onResetDefault = {
                 modalState.renameAppTarget = null
-                onRenameApp(app.packageName, null)
+                callbacks.onRenameApp(app.packageName, null)
             }
         )
     }
 
-    // Manage Folder Apps Multi-Select Dialog
     modalState.manageFolderTarget?.let { folder ->
         ManageFolderAppsDialog(
             folderName = folder.name,
             installedApps = state.installedApps,
             initialSelected = folder.appPackages,
-            iconProvider = iconProvider,
+            iconProvider = callbacks.iconProvider,
             iconCacheVersion = state.iconCacheVersion,
             iconShape = activeIconShape,
             onDismiss = { modalState.manageFolderTarget = null },
             onConfirm = { selected ->
                 modalState.manageFolderTarget = null
-                onUpdateFolderApps(folder.id, selected)
+                callbacks.onUpdateFolderApps(folder.id, selected)
             }
         )
     }
+}
 
-    // Move Item to Page Picker
+@Composable
+private fun MoveAndBatchDialogsHost(
+    pageCount: Int,
+    modalState: HomeModalState,
+    currentPageProvider: () -> Int,
+    coroutineScope: CoroutineScope,
+    callbacks: HomeDialogCallbacks
+) {
     modalState.movePageItemId?.let { itemId ->
         MoveToPageDialog(
-            pageCount = state.pageCount.coerceAtLeast(1),
+            pageCount = pageCount.coerceAtLeast(1),
             onDismiss = { modalState.movePageItemId = null },
             onSelectPage = { targetPage ->
                 modalState.movePageItemId = null
-                onMoveItemToPage(itemId, targetPage)
+                callbacks.onMoveItemToPage(itemId, targetPage)
                 coroutineScope.launch {
                     delay(60L)
-                    onScrollToPage(targetPage)
+                    callbacks.onScrollToPage(targetPage)
                 }
             }
         )
     }
 
-    // Multi-Select Batch Move to Page Picker
     if (modalState.showBatchMovePageDialog) {
         MoveToPageDialog(
-            pageCount = state.pageCount.coerceAtLeast(1),
+            pageCount = pageCount.coerceAtLeast(1),
             onDismiss = { modalState.showBatchMovePageDialog = false },
             onSelectPage = { targetPage ->
                 modalState.showBatchMovePageDialog = false
-                onBatchMoveItemsToPage(modalState.selectedItemIds, targetPage)
+                callbacks.onBatchMoveItemsToPage(modalState.selectedItemIds, targetPage)
                 modalState.clearMultiSelect()
                 coroutineScope.launch {
                     delay(60L)
-                    onScrollToPage(targetPage)
+                    callbacks.onScrollToPage(targetPage)
                 }
             }
         )
     }
 
-    // Multi-Select Batch Create Folder Name Prompt
     if (modalState.showBatchCreateFolderDialog) {
         RenameFolderDialog(
             currentName = "Folder",
             onDismiss = { modalState.showBatchCreateFolderDialog = false },
             onConfirm = { folderName ->
                 modalState.showBatchCreateFolderDialog = false
-                onBatchCreateFolder(modalState.selectedItemIds, folderName, false, currentPageProvider())
+                callbacks.onBatchCreateFolder(modalState.selectedItemIds, folderName, false, currentPageProvider())
                 modalState.clearMultiSelect()
             }
         )

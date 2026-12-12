@@ -195,6 +195,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalWallpaperIsLight provides isLightWallpaper) {
                     HomeScreen(
                         state = state,
+                        popupShortcutsFlow = viewModel.popupShortcutsState,
                         homeButtonTick = homeButtonTick.intValue,
                         iconProvider = viewModel::getAppIcon,
                         shortcutIconProvider = viewModel::getShortcutIcon,

@@ -766,134 +766,37 @@ fun AppDrawerOverlay(
             )
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search apps",
-                        tint = TextSecondary
-                    )
-                },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Clear search",
-                                tint = TextSecondary
-                            )
-                        }
-                    }
-                },
-                placeholder = { Text("Search installed apps…", color = TextSecondary) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(
-                    onGo = {
-                        filtered.firstOrNull()?.let { top ->
-                            keyboardController?.hide()
-                            onLaunchApp(top.packageName, null)
-                        }
-                    }
-                ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accent,
-                    unfocusedBorderColor = ObsidianBorder,
-                    focusedContainerColor = PopupGlassSurface,
-                    unfocusedContainerColor = PopupGlassSurface,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary
-                ),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("app_drawer_search_input")
-            )
-            if (onOpenT9Search != null) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.16f))
-                        .border(1.dp, accent.copy(alpha = 0.45f), CircleShape)
-                        .clickable {
-                            onDismiss()
-                            onOpenT9Search()
-                        }
-                        .testTag("app_drawer_t9_button")
-                ) {
-                    Text(
-                        text = "T9",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = accent
-                    )
+        AppDrawerSearchBar(
+            query = query,
+            onQueryChange = onQueryChange,
+            onGoTopMatch = {
+                filtered.firstOrNull()?.let { top ->
+                    keyboardController?.hide()
+                    onLaunchApp(top.packageName, null)
                 }
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            IconButton(
-                onClick = requestDismiss,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(ObsidianCard)
-                    .testTag("app_drawer_close_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Close App Drawer",
-                    tint = TextPrimary
-                )
-            }
-        }
+            },
+            onOpenT9Search = onOpenT9Search?.let { openT9 ->
+                {
+                    onDismiss()
+                    openT9()
+                }
+            },
+            onDismiss = requestDismiss
+        )
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Local Zero-Permission Frequently Used Apps strip (only populated when Drawer is enabled)
         if (query.isBlank() && frequentApps.isNotEmpty()) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Frequently Used",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = TextSecondary,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp)
-                        .testTag("drawer_frequent_apps_row")
-                ) {
-                    frequentApps.take(5).forEach { app ->
-                        Box(modifier = Modifier.weight(1f)) {
-                            AppIconTile(
-                                app = app,
-                                iconProvider = iconProvider,
-                                iconCacheVersion = iconCacheVersion,
-                                iconShape = iconShape,
-                                badgeCount = notificationCounts[app.packageName] ?: 0,
-                                badgeMode = badgeMode,
-                                iconSize = 46.dp,
-                                onClick = { onLaunchApp(app.packageName, null) },
-                                onClickWithBounds = { bounds -> onLaunchApp(app.packageName, bounds) },
-                                onLongClick = { bounds -> onLongPressApp(app, bounds) }
-                            )
-                        }
-                    }
-                }
-                HorizontalDivider(
-                    color = ObsidianBorder.copy(alpha = 0.55f),
-                    modifier = Modifier.padding(bottom = 10.dp)
-                )
-            }
+            AppDrawerFrequentStrip(
+                frequentApps = frequentApps,
+                iconProvider = iconProvider,
+                iconCacheVersion = iconCacheVersion,
+                iconShape = iconShape,
+                notificationCounts = notificationCounts,
+                badgeMode = badgeMode,
+                onLaunchApp = onLaunchApp,
+                onLongPressApp = onLongPressApp
+            )
         }
 
         if (filtered.isEmpty()) {
@@ -943,83 +846,241 @@ fun AppDrawerOverlay(
                     }
                 }
 
-                // Right-edge A-Z Fast-Scrub Rail (One UI / Nova / Niagara style)
                 if (showFastScrub) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceEvenly,
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .fillMaxHeight()
-                            .width(22.dp)
-                            .padding(vertical = 8.dp)
-                            .pointerInput(alphabetIndex) {
-                                fun scrubAtY(y: Float) {
-                                    if (size.height <= 0 || alphabetIndex.isEmpty()) return
-                                    val fraction = (y / size.height.toFloat()).coerceIn(0f, 0.9999f)
-                                    val idx = (fraction * alphabetIndex.size).toInt()
-                                        .coerceIn(0, alphabetIndex.lastIndex)
-                                    val (letter, targetGridIndex) = alphabetIndex[idx]
-                                    if (activeScrubLetter != letter) {
-                                        activeScrubLetter = letter
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                        coroutineScope.launch {
-                                            gridState.scrollToItem(targetGridIndex)
-                                        }
-                                    }
-                                }
-                                detectVerticalDragGestures(
-                                    onDragStart = { offset -> scrubAtY(offset.y) },
-                                    onVerticalDrag = { change, _ ->
-                                        change.consume()
-                                        scrubAtY(change.position.y)
-                                    },
-                                    onDragEnd = { activeScrubLetter = null },
-                                    onDragCancel = { activeScrubLetter = null }
-                                )
-                            }
-                            .testTag("app_drawer_alphabet_rail")
-                    ) {
-                        alphabetIndex.forEach { (letter, targetIdx) ->
-                            val isSelected = activeScrubLetter == letter
-                            Text(
-                                text = letter.toString(),
-                                fontSize = if (isSelected) 11.sp else 9.5.sp,
-                                lineHeight = 11.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) accent else TextSecondary.copy(alpha = 0.78f),
-                                modifier = Modifier.clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                    coroutineScope.launch { gridState.scrollToItem(targetIdx) }
-                                }
-                            )
-                        }
-                    }
+                    AppDrawerAlphabetRail(
+                        alphabetIndex = alphabetIndex,
+                        activeScrubLetter = activeScrubLetter,
+                        onActiveScrubLetterChange = { activeScrubLetter = it },
+                        onJumpToIndex = { targetIdx ->
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            coroutineScope.launch { gridState.scrollToItem(targetIdx) }
+                        },
+                        accent = accent,
+                        onAccent = onAccent,
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    )
+                }
+            }
+        }
+    }
+}
 
-                    // Floating Material You Letter Bubble during thumb scrub
-                    activeScrubLetter?.let { letter ->
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 36.dp)
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(accent)
-                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
-                                .testTag("app_drawer_scrub_bubble")
-                        ) {
-                            Text(
-                                text = letter.toString(),
-                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                                color = onAccent
-                            )
-                        }
+@Composable
+private fun AppDrawerSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onGoTopMatch: () -> Unit,
+    onOpenT9Search: (() -> Unit)?,
+    onDismiss: () -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = "Search apps",
+                    tint = TextSecondary
+                )
+            },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Clear search",
+                            tint = TextSecondary
+                        )
                     }
                 }
+            },
+            placeholder = { Text("Search installed apps…", color = TextSecondary) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { onGoTopMatch() }),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = accent,
+                unfocusedBorderColor = ObsidianBorder,
+                focusedContainerColor = PopupGlassSurface,
+                unfocusedContainerColor = PopupGlassSurface,
+                focusedTextColor = TextPrimary,
+                unfocusedTextColor = TextPrimary
+            ),
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier
+                .weight(1f)
+                .testTag("app_drawer_search_input")
+        )
+        if (onOpenT9Search != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.16f))
+                    .border(1.dp, accent.copy(alpha = 0.45f), CircleShape)
+                    .clickable(onClick = onOpenT9Search)
+                    .testTag("app_drawer_t9_button")
+            ) {
+                Text(
+                    text = "T9",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accent
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        IconButton(
+            onClick = onDismiss,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(ObsidianCard)
+                .testTag("app_drawer_close_button")
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Close App Drawer",
+                tint = TextPrimary
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppDrawerFrequentStrip(
+    frequentApps: List<AppEntry>,
+    iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int,
+    iconShape: IconShape,
+    notificationCounts: Map<String, Int>,
+    badgeMode: NotificationBadgeMode,
+    onLaunchApp: (String, Rect?) -> Unit,
+    onLongPressApp: (AppEntry, Rect?) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "Frequently Used",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = TextSecondary,
+            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp)
+                .testTag("drawer_frequent_apps_row")
+        ) {
+            frequentApps.take(5).forEach { app ->
+                Box(modifier = Modifier.weight(1f)) {
+                    AppIconTile(
+                        app = app,
+                        iconProvider = iconProvider,
+                        iconCacheVersion = iconCacheVersion,
+                        iconShape = iconShape,
+                        badgeCount = notificationCounts[app.packageName] ?: 0,
+                        badgeMode = badgeMode,
+                        iconSize = 46.dp,
+                        onClick = { onLaunchApp(app.packageName, null) },
+                        onClickWithBounds = { bounds -> onLaunchApp(app.packageName, bounds) },
+                        onLongClick = { bounds -> onLongPressApp(app, bounds) }
+                    )
+                }
+            }
+        }
+        HorizontalDivider(
+            color = ObsidianBorder.copy(alpha = 0.55f),
+            modifier = Modifier.padding(bottom = 10.dp)
+        )
+    }
+}
+
+@Composable
+private fun AppDrawerAlphabetRail(
+    alphabetIndex: List<Pair<Char, Int>>,
+    activeScrubLetter: Char?,
+    onActiveScrubLetterChange: (Char?) -> Unit,
+    onJumpToIndex: (Int) -> Unit,
+    accent: Color,
+    onAccent: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        contentAlignment = Alignment.CenterEnd,
+        modifier = modifier.fillMaxHeight()
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(22.dp)
+                .padding(vertical = 8.dp)
+                .pointerInput(alphabetIndex) {
+                    fun scrubAtY(y: Float) {
+                        if (size.height <= 0 || alphabetIndex.isEmpty()) return
+                        val fraction = (y / size.height.toFloat()).coerceIn(0f, 0.9999f)
+                        val idx = (fraction * alphabetIndex.size).toInt()
+                            .coerceIn(0, alphabetIndex.lastIndex)
+                        val (letter, targetGridIndex) = alphabetIndex[idx]
+                        if (activeScrubLetter != letter) {
+                            onActiveScrubLetterChange(letter)
+                            onJumpToIndex(targetGridIndex)
+                        }
+                    }
+                    detectVerticalDragGestures(
+                        onDragStart = { offset -> scrubAtY(offset.y) },
+                        onVerticalDrag = { change, _ ->
+                            change.consume()
+                            scrubAtY(change.position.y)
+                        },
+                        onDragEnd = { onActiveScrubLetterChange(null) },
+                        onDragCancel = { onActiveScrubLetterChange(null) }
+                    )
+                }
+                .testTag("app_drawer_alphabet_rail")
+        ) {
+            alphabetIndex.forEach { (letter, targetIdx) ->
+                val isSelected = activeScrubLetter == letter
+                Text(
+                    text = letter.toString(),
+                    fontSize = if (isSelected) 11.sp else 9.5.sp,
+                    lineHeight = 11.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected) accent else TextSecondary.copy(alpha = 0.78f),
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        onJumpToIndex(targetIdx)
+                    }
+                )
+            }
+        }
+
+        activeScrubLetter?.let { letter ->
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .padding(end = 36.dp)
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(accent)
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                    .testTag("app_drawer_scrub_bubble")
+            ) {
+                Text(
+                    text = letter.toString(),
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    color = onAccent
+                )
             }
         }
     }

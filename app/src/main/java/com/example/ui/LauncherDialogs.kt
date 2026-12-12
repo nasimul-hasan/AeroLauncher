@@ -500,6 +500,7 @@ fun AppContextMenuDialog(
     iconShape: IconShape = IconShape.REALME_SQUIRCLE,
     iconCacheVersion: Int = 0,
     shortcuts: List<AppShortcutItem> = emptyList(),
+    shortcutIconVersion: Int = 0,
     shortcutIconProvider: (String, String) -> ImageBitmap? = { _, _ -> null },
     isHidden: Boolean = false,
     canMovePage: Boolean,
@@ -611,9 +612,12 @@ fun AppContextMenuDialog(
             HorizontalDivider(color = ObsidianBorder.copy(alpha = 0.65f))
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 shortcuts.forEach { shortcut ->
+                    val shortcutBmp = remember(shortcut.packageName, shortcut.shortcutId, shortcutIconVersion) {
+                        shortcutIconProvider(shortcut.packageName, shortcut.shortcutId)
+                    }
                     AppShortcutPopupRow(
                         shortcut = shortcut,
-                        iconBitmap = shortcutIconProvider(shortcut.packageName, shortcut.shortcutId),
+                        iconBitmap = shortcutBmp,
                         onLaunch = { onLaunchShortcut(shortcut) },
                         onPinToHome = { onPinShortcutToHome(shortcut) },
                         onStartDragShortcut = onStartDragShortcut

@@ -235,166 +235,272 @@ fun LauncherSettingsOverlay(
             .navigationBarsPadding()
             .testTag("launcher_settings_overlay")
     ) {
-        // Dynamic Top App Bar (Hub vs Sub-Page)
+        LauncherSettingsTopBar(
+            activeCategory = activeCategory,
+            settings = settings,
+            scalePercent = scalePercent,
+            accent = accent,
+            onBack = {
+                if (activeCategory != null) {
+                    activeCategory = null
+                } else {
+                    requestDismiss()
+                }
+            },
+            onRefreshPermissions = onRefreshPermissions
+        )
+
+        LauncherSettingsBody(
+            activeCategory = activeCategory,
+            settings = settings,
+            permissionStatus = permissionStatus,
+            allApps = allApps,
+            installedIconPacks = installedIconPacks,
+            iconProvider = iconProvider,
+            onSelectCategory = { activeCategory = it },
+            onDismiss = onDismiss,
+            onUpdateSettings = onUpdateSettings,
+            onOpenWidgets = onOpenWidgets,
+            onCreateFolder = onCreateFolder,
+            onChangeWallpaper = onChangeWallpaper,
+            onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
+            onOpenOverlaySettings = onOpenOverlaySettings,
+            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+            onCheckFreeform = {
+                onRefreshPermissions()
+                showFreeformDialog = true
+            },
+            onPreviewTapDot = onPreviewTapDot,
+            onOpenDefaultHomeSettings = onOpenDefaultHomeSettings,
+            onOpenHiddenApps = { showHiddenAppsDialog = true },
+            onExportBackup = { exportLauncher.launch("aerolauncher_backup.json") },
+            onImportBackup = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+            onRequestResetLayout = { showResetConfirm = true },
+            modifier = Modifier.weight(1f)
+        )
+    }
+
+    if (showHiddenAppsDialog || showFreeformDialog || showResetConfirm) {
+        LauncherSettingsDialogsHost(
+            settings = settings,
+            permissionStatus = permissionStatus,
+            allApps = allApps,
+            iconProvider = iconProvider,
+            accent = accent,
+            showHiddenAppsDialog = showHiddenAppsDialog,
+            showFreeformDialog = showFreeformDialog,
+            showResetConfirm = showResetConfirm,
+            onDismissHiddenApps = { showHiddenAppsDialog = false },
+            onDismissFreeform = { showFreeformDialog = false },
+            onDismissReset = { showResetConfirm = false },
+            onToggleHideApp = onToggleHideApp,
+            onOpenDeveloperOptions = onOpenDeveloperOptions,
+            onResetLayout = onResetLayout
+        )
+    }
+}
+
+@Composable
+private fun LauncherSettingsTopBar(
+    activeCategory: SettingsCategory?,
+    settings: LauncherSettings,
+    scalePercent: Int,
+    accent: Color,
+    onBack: () -> Unit,
+    onRefreshPermissions: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+            modifier = Modifier.weight(1f)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                IconButton(
-                    onClick = {
-                        if (activeCategory != null) {
-                            activeCategory = null
-                        } else {
-                            requestDismiss()
-                        }
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("settings_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = if (activeCategory != null) "Back to Categories" else "Back to Home",
-                        tint = TextPrimary
-                    )
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = activeCategory?.title ?: "AeroLauncher Settings",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = activeCategory?.subtitleHint
-                            ?: "${settings.gridColumns}×${settings.gridRows} Grid • $scalePercent% Icons • ${settings.iconShape.label}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
             IconButton(
-                onClick = onRefreshPermissions,
+                onClick = onBack,
                 modifier = Modifier
                     .size(48.dp)
-                    .testTag("settings_refresh_status")
+                    .testTag("settings_back_button")
             ) {
                 Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Refresh status",
-                    tint = accent
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = if (activeCategory != null) "Back to Categories" else "Back to Home",
+                    tint = TextPrimary
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = activeCategory?.title ?: "AeroLauncher Settings",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = activeCategory?.subtitleHint
+                        ?: "${settings.gridColumns}×${settings.gridRows} Grid • $scalePercent% Icons • ${settings.iconShape.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
-        // Scrollable Hub or Selected Sub-Page
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        IconButton(
+            onClick = onRefreshPermissions,
             modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .size(48.dp)
+                .testTag("settings_refresh_status")
         ) {
-            when (activeCategory) {
-                null -> {
-                    SettingsCategoryHub(
-                        settings = settings,
-                        permissionStatus = permissionStatus,
-                        installedIconPacks = installedIconPacks,
-                        onSelectCategory = { activeCategory = it },
-                        onOpenWidgets = {
-                            onDismiss()
-                            onOpenWidgets()
-                        },
-                        onCreateFolder = onCreateFolder,
-                        onChangeWallpaper = onChangeWallpaper
-                    )
-                }
-
-                SettingsCategory.HOME_GRID -> {
-                    HomeGridSettingsPage(
-                        settings = settings,
-                        allApps = allApps,
-                        iconProvider = iconProvider,
-                        onUpdateSettings = onUpdateSettings
-                    )
-                }
-
-                SettingsCategory.ICONS_LOOK -> {
-                    IconsLookSettingsPage(
-                        settings = settings,
-                        installedIconPacks = installedIconPacks,
-                        onUpdateSettings = onUpdateSettings
-                    )
-                }
-
-                SettingsCategory.GESTURES_BADGES -> {
-                    GesturesBadgesSettingsPage(
-                        settings = settings,
-                        permissionStatus = permissionStatus,
-                        onUpdateSettings = onUpdateSettings,
-                        onOpenNotificationListenerSettings = onOpenNotificationListenerSettings
-                    )
-                }
-
-                SettingsCategory.FLOATING_WINDOW -> {
-                    FloatingWindowSettingsPage(
-                        settings = settings,
-                        permissionStatus = permissionStatus,
-                        onUpdateSettings = onUpdateSettings,
-                        onOpenOverlaySettings = onOpenOverlaySettings,
-                        onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-                        onCheckFreeform = {
-                            onRefreshPermissions()
-                            showFreeformDialog = true
-                        },
-                        onPreviewTapDot = onPreviewTapDot
-                    )
-                }
-
-                SettingsCategory.APPS_BACKUP -> {
-                    AppsBackupSettingsPage(
-                        settings = settings,
-                        permissionStatus = permissionStatus,
-                        onOpenDefaultHomeSettings = onOpenDefaultHomeSettings,
-                        onOpenHiddenApps = { showHiddenAppsDialog = true },
-                        onExportBackup = { exportLauncher.launch("aerolauncher_backup.json") },
-                        onImportBackup = { importLauncher.launch(arrayOf("application/json", "*/*")) },
-                        onCreateFolder = onCreateFolder,
-                        onRequestResetLayout = { showResetConfirm = true }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
+            Icon(
+                imageVector = Icons.Default.Refresh,
+                contentDescription = "Refresh status",
+                tint = accent
+            )
         }
     }
+}
 
+@Composable
+private fun LauncherSettingsBody(
+    activeCategory: SettingsCategory?,
+    settings: LauncherSettings,
+    permissionStatus: SystemPermissionStatus,
+    allApps: List<AppEntry>,
+    installedIconPacks: List<IconPackInfo>,
+    iconProvider: ((String) -> ImageBitmap?)?,
+    onSelectCategory: (SettingsCategory) -> Unit,
+    onDismiss: () -> Unit,
+    onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onOpenWidgets: () -> Unit,
+    onCreateFolder: () -> Unit,
+    onChangeWallpaper: () -> Unit,
+    onOpenNotificationListenerSettings: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onCheckFreeform: () -> Unit,
+    onPreviewTapDot: () -> Unit,
+    onOpenDefaultHomeSettings: () -> Unit,
+    onOpenHiddenApps: () -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
+    onRequestResetLayout: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+        when (activeCategory) {
+            null -> {
+                SettingsCategoryHub(
+                    settings = settings,
+                    permissionStatus = permissionStatus,
+                    installedIconPacks = installedIconPacks,
+                    onSelectCategory = onSelectCategory,
+                    onOpenWidgets = {
+                        onDismiss()
+                        onOpenWidgets()
+                    },
+                    onCreateFolder = onCreateFolder,
+                    onChangeWallpaper = onChangeWallpaper
+                )
+            }
+
+            SettingsCategory.HOME_GRID -> {
+                HomeGridSettingsPage(
+                    settings = settings,
+                    allApps = allApps,
+                    iconProvider = iconProvider,
+                    onUpdateSettings = onUpdateSettings
+                )
+            }
+
+            SettingsCategory.ICONS_LOOK -> {
+                IconsLookSettingsPage(
+                    settings = settings,
+                    installedIconPacks = installedIconPacks,
+                    onUpdateSettings = onUpdateSettings
+                )
+            }
+
+            SettingsCategory.GESTURES_BADGES -> {
+                GesturesBadgesSettingsPage(
+                    settings = settings,
+                    permissionStatus = permissionStatus,
+                    onUpdateSettings = onUpdateSettings,
+                    onOpenNotificationListenerSettings = onOpenNotificationListenerSettings
+                )
+            }
+
+            SettingsCategory.FLOATING_WINDOW -> {
+                FloatingWindowSettingsPage(
+                    settings = settings,
+                    permissionStatus = permissionStatus,
+                    onUpdateSettings = onUpdateSettings,
+                    onOpenOverlaySettings = onOpenOverlaySettings,
+                    onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                    onCheckFreeform = onCheckFreeform,
+                    onPreviewTapDot = onPreviewTapDot
+                )
+            }
+
+            SettingsCategory.APPS_BACKUP -> {
+                AppsBackupSettingsPage(
+                    settings = settings,
+                    permissionStatus = permissionStatus,
+                    onOpenDefaultHomeSettings = onOpenDefaultHomeSettings,
+                    onOpenHiddenApps = onOpenHiddenApps,
+                    onExportBackup = onExportBackup,
+                    onImportBackup = onImportBackup,
+                    onCreateFolder = onCreateFolder,
+                    onRequestResetLayout = onRequestResetLayout
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun LauncherSettingsDialogsHost(
+    settings: LauncherSettings,
+    permissionStatus: SystemPermissionStatus,
+    allApps: List<AppEntry>,
+    iconProvider: ((String) -> ImageBitmap?)?,
+    accent: Color,
+    showHiddenAppsDialog: Boolean,
+    showFreeformDialog: Boolean,
+    showResetConfirm: Boolean,
+    onDismissHiddenApps: () -> Unit,
+    onDismissFreeform: () -> Unit,
+    onDismissReset: () -> Unit,
+    onToggleHideApp: (String) -> Unit,
+    onOpenDeveloperOptions: () -> Unit,
+    onResetLayout: () -> Unit
+) {
     if (showHiddenAppsDialog && iconProvider != null) {
         HiddenAppsManagerDialog(
             allApps = allApps,
             hiddenPackages = settings.hiddenApps,
             iconProvider = iconProvider,
             onToggleHideApp = onToggleHideApp,
-            onDismiss = { showHiddenAppsDialog = false }
+            onDismiss = onDismissHiddenApps
         )
     }
 
     if (showFreeformDialog) {
         AlertDialog(
-            onDismissRequest = { showFreeformDialog = false },
+            onDismissRequest = onDismissFreeform,
             containerColor = PopupGlassSurface,
             title = {
                 Text("Floating Window Diagnostics", color = TextPrimary)
@@ -420,14 +526,14 @@ fun LauncherSettingsOverlay(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    showFreeformDialog = false
+                    onDismissFreeform()
                     onOpenDeveloperOptions()
                 }) {
                     Text("Developer Options", color = accent)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showFreeformDialog = false }) {
+                TextButton(onClick = onDismissFreeform) {
                     Text("Close", color = TextSecondary)
                 }
             }
@@ -436,7 +542,7 @@ fun LauncherSettingsOverlay(
 
     if (showResetConfirm) {
         AlertDialog(
-            onDismissRequest = { showResetConfirm = false },
+            onDismissRequest = onDismissReset,
             containerColor = PopupGlassSurface,
             title = { Text("Reset Home Layout?", color = TextPrimary) },
             text = {
@@ -447,14 +553,14 @@ fun LauncherSettingsOverlay(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    showResetConfirm = false
+                    onDismissReset()
                     onResetLayout()
                 }) {
                     Text("Reset", color = DangerCoral, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showResetConfirm = false }) {
+                TextButton(onClick = onDismissReset) {
                     Text("Cancel", color = TextSecondary)
                 }
             }

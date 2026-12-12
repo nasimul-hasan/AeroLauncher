@@ -721,7 +721,6 @@ fun CompactFolderTile(
             )
     }
 
-    val folderContainerShape = iconShape.toComposeShape()
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top,
@@ -733,58 +732,16 @@ fun CompactFolderTile(
         if (topInset > 0.dp) {
             Spacer(modifier = Modifier.height(topInset))
         }
-        val miniIconSize = ((iconSize - 15.dp) / 3f).coerceIn(10.dp, 16.dp)
         Box(modifier = Modifier.pressScaleLayerIfActive(pressScaleState)) {
-            Box(
-                modifier = Modifier
-                    .size(iconSize)
-                    .clip(folderContainerShape)
-                    .background(FolderGlassSurface)
-                    .then(
-                        if (isDropTargetHighlighted) {
-                            Modifier.border(1.8.dp, MaterialTheme.colorScheme.primary, folderContainerShape)
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .padding(5.dp)
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(2.5.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    for (r in 0 until 3) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.5.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                        ) {
-                            for (c in 0 until 3) {
-                                val idx = r * 3 + c
-                                val pkg = folder.appPackages.getOrNull(idx)
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxSize()
-                                ) {
-                                    if (pkg != null) {
-                                        AppIconImage(
-                                            packageName = pkg,
-                                            label = appMap[pkg]?.label ?: pkg,
-                                            iconProvider = iconProvider,
-                                            size = miniIconSize,
-                                            iconShape = iconShape,
-                                            iconCacheVersion = iconCacheVersion
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            CompactFolderPreviewGrid(
+                folder = folder,
+                appMap = appMap,
+                iconProvider = iconProvider,
+                iconCacheVersion = iconCacheVersion,
+                iconShape = iconShape,
+                iconSize = iconSize,
+                isDropTargetHighlighted = isDropTargetHighlighted
+            )
             if (badgeCount > 0) {
                 NotificationBadgePill(
                     count = badgeCount,
@@ -812,6 +769,128 @@ fun CompactFolderTile(
             )
         }
     }
+}
+
+@Composable
+private fun CompactFolderPreviewGrid(
+    folder: DesktopItem.FolderItem,
+    appMap: Map<String, AppEntry>,
+    iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int,
+    iconShape: IconShape,
+    iconSize: Dp,
+    isDropTargetHighlighted: Boolean
+) {
+    val folderContainerShape = iconShape.toComposeShape()
+    val miniIconSize = ((iconSize - 15.dp) / 3f).coerceIn(10.dp, 16.dp)
+    Box(
+        modifier = Modifier
+            .size(iconSize)
+            .clip(folderContainerShape)
+            .background(FolderGlassSurface)
+            .then(
+                if (isDropTargetHighlighted) {
+                    Modifier.border(1.8.dp, MaterialTheme.colorScheme.primary, folderContainerShape)
+                } else {
+                    Modifier
+                }
+            )
+            .padding(5.dp)
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.5.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            for (r in 0 until 3) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    for (c in 0 until 3) {
+                        val pkg = folder.appPackages.getOrNull(r * 3 + c)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                        ) {
+                            if (pkg != null) {
+                                AppIconImage(
+                                    packageName = pkg,
+                                    label = appMap[pkg]?.label ?: pkg,
+                                    iconProvider = iconProvider,
+                                    size = miniIconSize,
+                                    iconShape = iconShape,
+                                    iconCacheVersion = iconCacheVersion
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun resolveLargeFolderSlotTap(
+    localPos: Offset,
+    boxHolder: TileCoordsHolder,
+    cardHolder: TileCoordsHolder,
+    callbacks: LargeFolderCallbackRef,
+    cardPaddingPx: Float
+) {
+    fun fireOpenFolder() {
+        val cb = callbacks.onOpenFolderWithBounds
+        if (cb != null) {
+            val c = boxHolder.coords ?: cardHolder.coords
+            cb(if (c != null && c.isAttached) c.boundsInRoot() else null)
+        } else {
+            callbacks.onOpenFolder()
+        }
+    }
+
+    val boxCoords = boxHolder.coords
+    val boxW = boxCoords?.size?.width?.toFloat() ?: 0f
+    val boxH = boxCoords?.size?.height?.toFloat() ?: 0f
+    val activeFolder = callbacks.folder ?: return
+    val overflow = activeFolder.appPackages.size > 9
+
+    if (boxW > cardPaddingPx * 2f && boxH > cardPaddingPx * 2f) {
+        val innerX = localPos.x - cardPaddingPx
+        val innerY = localPos.y - cardPaddingPx
+        val innerW = boxW - cardPaddingPx * 2f
+        val innerH = boxH - cardPaddingPx * 2f
+        if (innerX in 0f..innerW && innerY in 0f..innerH) {
+            val c = ((innerX / innerW) * 3f).toInt().coerceIn(0, 2)
+            val r = ((innerY / innerH) * 3f).toInt().coerceIn(0, 2)
+            val idx = r * 3 + c
+            when {
+                idx == 8 && overflow -> fireOpenFolder()
+                idx in 0 until activeFolder.appPackages.size -> {
+                    val pkg = activeFolder.appPackages[idx]
+                    val launchWithBounds = callbacks.onLaunchAppWithBounds
+                    if (launchWithBounds != null && boxCoords != null && boxCoords.isAttached) {
+                        val b = boxCoords.boundsInRoot()
+                        val slotW = innerW / 3f
+                        val slotH = innerH / 3f
+                        val slotLeft = b.left + cardPaddingPx + c * slotW
+                        val slotTop = b.top + cardPaddingPx + r * slotH
+                        launchWithBounds(
+                            pkg,
+                            Rect(slotLeft, slotTop, slotLeft + slotW, slotTop + slotH)
+                        )
+                    } else {
+                        callbacks.onLaunchApp(pkg)
+                    }
+                }
+                else -> fireOpenFolder()
+            }
+            return
+        }
+    }
+    fireOpenFolder()
 }
 
 /**
@@ -865,73 +944,15 @@ fun LargeFolderCard(
     var isCardPressed by remember { mutableStateOf(false) }
     val pressScaleState = rememberZeroIdlePressScale(isCardPressed)
 
-    val hasOverflow = folder.appPackages.size > 9
-
     val horizontalInset = ((cellWidth - iconSize) / 2f).coerceIn(4.dp, 12.dp)
     val maxAllowedCardHeight = (cellHeight * 2 - topInset - HOME_LABEL_GAP - HOME_LABEL_HEIGHT)
         .coerceAtLeast(100.dp)
     val alignedCardHeight = (cellHeight + iconSize).coerceAtMost(maxAllowedCardHeight)
-
     val cardWidth = (cellWidth * 2 - horizontalInset * 2).coerceAtLeast(100.dp)
     val slotIconSize = min(
         (cardWidth - 32.dp) / 3f,
         (alignedCardHeight - 32.dp) / 3f
     ).coerceAtLeast(20.dp)
-    val slotShape = iconShape.toComposeShape()
-    val overflowSubSize = ((slotIconSize - 8.dp) / 2f).coerceAtLeast(8.dp)
-
-    fun fireOpenFolder() {
-        val cb = callbacks.onOpenFolderWithBounds
-        if (cb != null) {
-            val c = boxHolder.coords ?: cardHolder.coords
-            cb(if (c != null && c.isAttached) c.boundsInRoot() else null)
-        } else {
-            callbacks.onOpenFolder()
-        }
-    }
-
-    fun handleCardTap(localPos: Offset) {
-        val boxCoords = boxHolder.coords
-        val boxW = boxCoords?.size?.width?.toFloat() ?: 0f
-        val boxH = boxCoords?.size?.height?.toFloat() ?: 0f
-        val activeFolder = callbacks.folder ?: return
-        val overflow = activeFolder.appPackages.size > 9
-
-        if (boxW > cardPaddingPx * 2f && boxH > cardPaddingPx * 2f) {
-            val innerX = localPos.x - cardPaddingPx
-            val innerY = localPos.y - cardPaddingPx
-            val innerW = boxW - cardPaddingPx * 2f
-            val innerH = boxH - cardPaddingPx * 2f
-            if (innerX in 0f..innerW && innerY in 0f..innerH) {
-                val c = ((innerX / innerW) * 3f).toInt().coerceIn(0, 2)
-                val r = ((innerY / innerH) * 3f).toInt().coerceIn(0, 2)
-                val idx = r * 3 + c
-                when {
-                    idx == 8 && overflow -> fireOpenFolder()
-                    idx in 0 until activeFolder.appPackages.size -> {
-                        val pkg = activeFolder.appPackages[idx]
-                        val launchWithBounds = callbacks.onLaunchAppWithBounds
-                        if (launchWithBounds != null && boxCoords != null && boxCoords.isAttached) {
-                            val b = boxCoords.boundsInRoot()
-                            val slotW = innerW / 3f
-                            val slotH = innerH / 3f
-                            val slotLeft = b.left + cardPaddingPx + c * slotW
-                            val slotTop = b.top + cardPaddingPx + r * slotH
-                            launchWithBounds(
-                                pkg,
-                                Rect(slotLeft, slotTop, slotLeft + slotW, slotTop + slotH)
-                            )
-                        } else {
-                            callbacks.onLaunchApp(pkg)
-                        }
-                    }
-                    else -> fireOpenFolder()
-                }
-                return
-            }
-        }
-        fireOpenFolder()
-    }
 
     val cardGestureModifier = if (dragCallbacks != null) {
         Modifier
@@ -940,7 +961,9 @@ fun LargeFolderCard(
                 detectLauncherTileGestures(
                     dragThresholdPx = dragThresholdPx,
                     getLayoutCoords = { boxHolder.coords ?: cardHolder.coords },
-                    onTap = { localPos -> handleCardTap(localPos) },
+                    onTap = { localPos ->
+                        resolveLargeFolderSlotTap(localPos, boxHolder, cardHolder, callbacks, cardPaddingPx)
+                    },
                     onPressedChange = { isCardPressed = it },
                     onPressHoldChange = { held ->
                         callbacks.dragCallbacks?.onPressHoldChange?.invoke(held)
@@ -951,29 +974,17 @@ fun LargeFolderCard(
                     },
                     onDragStart = { pointerId, fingerPos, _, fallbackBounds ->
                         val c = cardHolder.coords
-                        val cardBounds = if (c != null && c.isAttached) {
-                            c.boundsInRoot()
-                        } else {
-                            fallbackBounds
-                        }
+                        val cardBounds = if (c != null && c.isAttached) c.boundsInRoot() else fallbackBounds
                         val grabInCard = Offset(
                             x = (fingerPos.x - cardBounds.left).coerceIn(0f, cardBounds.width.coerceAtLeast(1f)),
                             y = (fingerPos.y - cardBounds.top).coerceIn(0f, cardBounds.height.coerceAtLeast(1f))
                         )
                         callbacks.dragCallbacks?.onDragStart?.invoke(pointerId, fingerPos, grabInCard, cardBounds)
                     },
-                    onDragMove = { fingerPos ->
-                        callbacks.dragCallbacks?.onDragMove?.invoke(fingerPos)
-                    },
-                    onDragEnd = {
-                        callbacks.dragCallbacks?.onDragEnd?.invoke()
-                    },
-                    onDragCancel = {
-                        callbacks.dragCallbacks?.onDragCancel?.invoke()
-                    },
-                    isRootTrackingDrag = {
-                        callbacks.dragCallbacks?.isRootTrackingDrag?.invoke() == true
-                    }
+                    onDragMove = { fingerPos -> callbacks.dragCallbacks?.onDragMove?.invoke(fingerPos) },
+                    onDragEnd = { callbacks.dragCallbacks?.onDragEnd?.invoke() },
+                    onDragCancel = { callbacks.dragCallbacks?.onDragCancel?.invoke() },
+                    isRootTrackingDrag = { callbacks.dragCallbacks?.isRootTrackingDrag?.invoke() == true }
                 )
             }
     } else {
@@ -983,7 +994,9 @@ fun LargeFolderCard(
                 detectLauncherTileGestures(
                     dragThresholdPx = Float.MAX_VALUE,
                     getLayoutCoords = { boxHolder.coords },
-                    onTap = { localPos -> handleCardTap(localPos) },
+                    onTap = { localPos ->
+                        resolveLargeFolderSlotTap(localPos, boxHolder, cardHolder, callbacks, cardPaddingPx)
+                    },
                     onPressedChange = { isCardPressed = it },
                     onLongPressMenu = { bounds ->
                         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -1030,96 +1043,14 @@ fun LargeFolderCard(
                     )
                     .padding(10.dp)
             ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    for (r in 0 until 3) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                        ) {
-                            for (c in 0 until 3) {
-                                val idx = r * 3 + c
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxSize()
-                                ) {
-                                    when {
-                                        idx == 8 && hasOverflow -> {
-                                            val overflowApps = folder.appPackages.drop(8).take(4)
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(slotIconSize)
-                                                    .clip(slotShape)
-                                                    .background(Color(0x2EFFFFFF))
-                                                    .padding(3.dp)
-                                                    .testTag("large_folder_more_${folder.id}")
-                                            ) {
-                                                Column(
-                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                                    modifier = Modifier.fillMaxSize()
-                                                ) {
-                                                    for (mr in 0 until 2) {
-                                                        Row(
-                                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                                            modifier = Modifier
-                                                                .weight(1f)
-                                                                .fillMaxWidth()
-                                                        ) {
-                                                            for (mc in 0 until 2) {
-                                                                val subPkg = overflowApps.getOrNull(mr * 2 + mc)
-                                                                Box(
-                                                                    contentAlignment = Alignment.Center,
-                                                                    modifier = Modifier
-                                                                        .weight(1f)
-                                                                        .fillMaxSize()
-                                                                ) {
-                                                                    if (subPkg != null) {
-                                                                        AppIconImage(
-                                                                            packageName = subPkg,
-                                                                            label = appMap[subPkg]?.label ?: subPkg,
-                                                                            iconProvider = iconProvider,
-                                                                            size = overflowSubSize,
-                                                                            iconShape = iconShape,
-                                                                            iconCacheVersion = iconCacheVersion
-                                                                        )
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        idx < folder.appPackages.size -> {
-                                            val pkg = folder.appPackages[idx]
-                                            val appLabel = appMap[pkg]?.label ?: pkg
-                                            AppIconImage(
-                                                packageName = pkg,
-                                                label = appLabel,
-                                                iconProvider = iconProvider,
-                                                size = slotIconSize,
-                                                iconShape = iconShape,
-                                                iconCacheVersion = iconCacheVersion,
-                                                modifier = Modifier.testTag("large_folder_app_${folder.id}_$idx")
-                                            )
-                                        }
-
-                                        else -> {
-                                            Spacer(modifier = Modifier.fillMaxSize())
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                LargeFolderIconGrid(
+                    folder = folder,
+                    appMap = appMap,
+                    iconProvider = iconProvider,
+                    iconCacheVersion = iconCacheVersion,
+                    iconShape = iconShape,
+                    slotIconSize = slotIconSize
+                )
             }
             if (badgeCount > 0) {
                 NotificationBadgePill(
@@ -1141,7 +1072,15 @@ fun LargeFolderCard(
                 .combinedClickable(
                     interactionSource = null,
                     indication = null,
-                    onClick = { fireOpenFolder() },
+                    onClick = {
+                        val cb = callbacks.onOpenFolderWithBounds
+                        if (cb != null) {
+                            val c = boxHolder.coords ?: cardHolder.coords
+                            cb(if (c != null && c.isAttached) c.boundsInRoot() else null)
+                        } else {
+                            callbacks.onOpenFolder()
+                        }
+                    },
                     onLongClick = {
                         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         val c = boxHolder.coords ?: cardHolder.coords
@@ -1157,6 +1096,129 @@ fun LargeFolderCard(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+}
+
+@Composable
+private fun LargeFolderIconGrid(
+    folder: DesktopItem.FolderItem,
+    appMap: Map<String, AppEntry>,
+    iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int,
+    iconShape: IconShape,
+    slotIconSize: Dp
+) {
+    val hasOverflow = folder.appPackages.size > 9
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        for (r in 0 until 3) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                for (c in 0 until 3) {
+                    val idx = r * 3 + c
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                    ) {
+                        when {
+                            idx == 8 && hasOverflow -> {
+                                LargeFolderOverflowTile(
+                                    folderId = folder.id,
+                                    overflowApps = folder.appPackages.drop(8).take(4),
+                                    appMap = appMap,
+                                    iconProvider = iconProvider,
+                                    iconCacheVersion = iconCacheVersion,
+                                    iconShape = iconShape,
+                                    slotIconSize = slotIconSize
+                                )
+                            }
+
+                            idx < folder.appPackages.size -> {
+                                val pkg = folder.appPackages[idx]
+                                AppIconImage(
+                                    packageName = pkg,
+                                    label = appMap[pkg]?.label ?: pkg,
+                                    iconProvider = iconProvider,
+                                    size = slotIconSize,
+                                    iconShape = iconShape,
+                                    iconCacheVersion = iconCacheVersion,
+                                    modifier = Modifier.testTag("large_folder_app_${folder.id}_$idx")
+                                )
+                            }
+
+                            else -> {
+                                Spacer(modifier = Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LargeFolderOverflowTile(
+    folderId: String,
+    overflowApps: List<String>,
+    appMap: Map<String, AppEntry>,
+    iconProvider: (String) -> ImageBitmap?,
+    iconCacheVersion: Int,
+    iconShape: IconShape,
+    slotIconSize: Dp
+) {
+    val slotShape = iconShape.toComposeShape()
+    val overflowSubSize = ((slotIconSize - 8.dp) / 2f).coerceAtLeast(8.dp)
+    Box(
+        modifier = Modifier
+            .size(slotIconSize)
+            .clip(slotShape)
+            .background(Color(0x2EFFFFFF))
+            .padding(3.dp)
+            .testTag("large_folder_more_$folderId")
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            for (mr in 0 until 2) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    for (mc in 0 until 2) {
+                        val subPkg = overflowApps.getOrNull(mr * 2 + mc)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                        ) {
+                            if (subPkg != null) {
+                                AppIconImage(
+                                    packageName = subPkg,
+                                    label = appMap[subPkg]?.label ?: subPkg,
+                                    iconProvider = iconProvider,
+                                    size = overflowSubSize,
+                                    iconShape = iconShape,
+                                    iconCacheVersion = iconCacheVersion
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
