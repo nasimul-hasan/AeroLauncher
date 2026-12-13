@@ -120,12 +120,12 @@ class MainActivity : ComponentActivity() {
             val d = resources.displayMetrics.density.coerceAtLeast(1f)
             val activeCols = viewModel.uiState.value.settings.gridColumns
             val activeRows = viewModel.uiState.value.settings.gridRows
-            val colSpan = if (info.targetCellWidth > 0) {
+            val colSpan = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && info.targetCellWidth > 0) {
                 info.targetCellWidth.coerceIn(1, activeCols)
             } else {
                 ((info.minWidth / d + 30f) / 70f).toInt().coerceIn(1, activeCols)
             }
-            val rowSpan = if (info.targetCellHeight > 0) {
+            val rowSpan = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && info.targetCellHeight > 0) {
                 info.targetCellHeight.coerceIn(1, activeRows)
             } else {
                 ((info.minHeight / d + 30f) / 70f).toInt().coerceIn(1, activeRows)

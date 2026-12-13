@@ -30,7 +30,7 @@ object FreeformLauncher {
     private const val KEY_LAUNCH_WINDOWING_MODE = "android.activity.windowingMode"
     private const val KEY_LAUNCH_BOUNDS = "android.activity.launchBounds"
 
-    @SuppressLint("PrivateApi")
+    @SuppressLint("PrivateApi", "WrongConstant")
     fun launchInFloatingWindow(context: Context, packageName: String): Boolean {
         val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
         if (launchIntent == null) {

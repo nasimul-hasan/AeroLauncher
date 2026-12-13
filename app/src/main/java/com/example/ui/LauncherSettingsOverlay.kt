@@ -51,11 +51,14 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,6 +95,7 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -114,6 +118,7 @@ fun LauncherSettingsOverlay(
     allApps: List<AppEntry> = emptyList(),
     installedIconPacks: List<IconPackInfo> = emptyList(),
     iconProvider: ((String) -> ImageBitmap?)? = null,
+    onSettledOpaqueChange: (Boolean) -> Unit = {},
     onDismiss: () -> Unit,
     onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onToggleHideApp: (String) -> Unit = {},
@@ -136,9 +141,12 @@ fun LauncherSettingsOverlay(
     var activeCategory by remember { mutableStateOf<SettingsCategory?>(null) }
     var isClosing by remember { mutableStateOf(false) }
 
-    val requestDismiss = remember(onDismiss) {
+    val requestDismiss = remember(onDismiss, onSettledOpaqueChange) {
         {
-            if (!isClosing) isClosing = true
+            if (!isClosing) {
+                onSettledOpaqueChange(false)
+                isClosing = true
+            }
         }
     }
 
@@ -160,6 +168,17 @@ fun LauncherSettingsOverlay(
             }
         }
     )
+
+    LaunchedEffect(springProgressState) {
+        snapshotFlow { !isClosing && springProgressState.value >= 0.99f }
+            .distinctUntilChanged()
+            .collect { settledOpaque ->
+                onSettledOpaqueChange(settledOpaque)
+            }
+    }
+    DisposableEffect(Unit) {
+        onDispose { onSettledOpaqueChange(false) }
+    }
 
     var showFreeformDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }

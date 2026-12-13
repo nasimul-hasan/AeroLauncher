@@ -47,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -54,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -697,8 +699,8 @@ fun HomeScreen(
 
     val gridPadHPx = remember(density) { with(density) { 10.dp.toPx() } }
     val gridPadVPx = remember(density) { with(density) { 4.dp.toPx() } }
-    val verticalSwipeThresholdPx = remember(density) { with(density) { 34.dp.toPx() } }
-    val verticalFlickMinPx = remember(density) { with(density) { 24.dp.toPx() } }
+    val verticalSwipeThresholdPx = remember(density) { with(density) { 26.dp.toPx() } }
+    val verticalFlickMinPx = remember(density) { with(density) { 18.dp.toPx() } }
 
     val activeNotificationCounts = if (state.settings.notificationBadgesEnabled) {
         state.notificationCounts
@@ -759,6 +761,11 @@ fun HomeScreen(
             }
             .background(Color.Transparent)
     ) {
+        var isDrawerSettledOpaque by remember { mutableStateOf(false) }
+        var isSettingsSettledOpaque by remember { mutableStateOf(false) }
+        val desktopOccluded = (state.isDrawerOpen && state.settings.appDrawerEnabled && isDrawerSettledOpaque) ||
+            (state.isSettingsOpen && isSettingsSettledOpaque)
+
         if (state.isLoading) {
             CircularProgressIndicator(
                 color = MaterialTheme.colorScheme.primary,
@@ -928,6 +935,11 @@ fun HomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .drawWithContent {
+                        if (!desktopOccluded) {
+                            drawContent()
+                        }
+                    }
                     .onGloballyPositioned { coords ->
                         if (coords.isAttached) {
                             homeColumnBoundsHolder.rect = coords.boundsInRoot()
@@ -953,7 +965,37 @@ fun HomeScreen(
                             val downTimeMs = down.uptimeMillis
                             var widgetChecked = false
                             var startedOnWidget = false
+                            var verticalLocked = false
                             val slop = viewConfiguration.touchSlop
+
+                            fun checkStartedOnWidget(): Boolean {
+                                if (widgetChecked) return startedOnWidget
+                                widgetChecked = true
+                                val colOrigin = homeColumnBoundsHolder.rect?.topLeft
+                                    ?: rootBoundsHolder.rect?.topLeft
+                                    ?: Offset.Zero
+                                val startRoot = colOrigin + startPos
+                                val g = gridBoundsHolder.rect
+                                if (g != null && g.width > 0f && g.height > 0f && g.contains(startRoot)) {
+                                    val pageItems = latestItemsByPage[pagerState.currentPage]
+                                    if (pageItems != null) {
+                                        val cols = latestState.settings.gridColumns
+                                            .coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS)
+                                        val rows = latestState.settings.gridRows
+                                            .coerceIn(MIN_GRID_ROWS, MAX_GRID_ROWS)
+                                        val col = (((startRoot.x - g.left) / g.width) * cols)
+                                            .toInt().coerceIn(0, cols - 1)
+                                        val row = (((startRoot.y - g.top) / g.height) * rows)
+                                            .toInt().coerceIn(0, rows - 1)
+                                        startedOnWidget = pageItems.any { item ->
+                                            item is DesktopItem.WidgetItem &&
+                                                col >= item.col && col < item.col + item.colSpan &&
+                                                row >= item.row && row < item.row + item.rowSpan
+                                        }
+                                    }
+                                }
+                                return startedOnWidget
+                            }
 
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -966,47 +1008,35 @@ fun HomeScreen(
                                 val absDx = abs(dx)
                                 val absDy = abs(dy)
 
-                                // Let horizontal page swipes proceed uninterrupted once clearly horizontal
-                                // or once HorizontalPager has already started scrolling horizontally.
-                                if (abs(pagerState.currentPageOffsetFraction) > 0.05f) break
-                                if (absDx > slop * 1.4f && absDx > absDy * 1.25f) break
+                                if (!verticalLocked) {
+                                    // Let horizontal page swipes proceed uninterrupted once clearly horizontal
+                                    // or once HorizontalPager has already started scrolling horizontally.
+                                    if (abs(pagerState.currentPageOffsetFraction) > 0.05f) break
+                                    if (absDx > slop * 2.4f && absDx > absDy * 1.45f) break
+
+                                    if (absDy > slop * 1.1f && absDy > absDx * 1.15f) {
+                                        if (checkStartedOnWidget()) break
+                                        val willHandleVertical = dy < 0f || latestState.settings.swipeDownNotifications
+                                        if (willHandleVertical && absDy > slop * 1.5f && absDy > absDx * 1.35f) {
+                                            verticalLocked = true
+                                        }
+                                    }
+                                }
+
+                                if (verticalLocked) {
+                                    change.consume()
+                                }
 
                                 val elapsedMs = (change.uptimeMillis - downTimeMs).coerceAtLeast(1L)
                                 val crossedDistance = absDy >= verticalSwipeThresholdPx &&
-                                    absDy > absDx * 1.15f
+                                    absDy > absDx * 1.05f
                                 val fastFlick = !change.pressed &&
                                     absDy >= verticalFlickMinPx &&
-                                    absDy > absDx * 1.25f &&
-                                    elapsedMs <= 240L
+                                    absDy > absDx * 1.15f &&
+                                    elapsedMs <= 280L
 
                                 if (crossedDistance || fastFlick) {
-                                    if (!widgetChecked) {
-                                        widgetChecked = true
-                                        val colOrigin = homeColumnBoundsHolder.rect?.topLeft
-                                            ?: rootBoundsHolder.rect?.topLeft
-                                            ?: Offset.Zero
-                                        val startRoot = colOrigin + startPos
-                                        val g = gridBoundsHolder.rect
-                                        if (g != null && g.width > 0f && g.height > 0f && g.contains(startRoot)) {
-                                            val pageItems = latestItemsByPage[pagerState.currentPage]
-                                            if (pageItems != null) {
-                                                val cols = latestState.settings.gridColumns
-                                                    .coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS)
-                                                val rows = latestState.settings.gridRows
-                                                    .coerceIn(MIN_GRID_ROWS, MAX_GRID_ROWS)
-                                                val col = (((startRoot.x - g.left) / g.width) * cols)
-                                                    .toInt().coerceIn(0, cols - 1)
-                                                val row = (((startRoot.y - g.top) / g.height) * rows)
-                                                    .toInt().coerceIn(0, rows - 1)
-                                                startedOnWidget = pageItems.any { item ->
-                                                    item is DesktopItem.WidgetItem &&
-                                                        col >= item.col && col < item.col + item.colSpan &&
-                                                        row >= item.row && row < item.row + item.rowSpan
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if (startedOnWidget) break
+                                    if (checkStartedOnWidget()) break
 
                                     val shouldTrigger = dy < 0f || latestState.settings.swipeDownNotifications
                                     if (shouldTrigger) {
@@ -1095,7 +1125,7 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onSetDrawerOpen(true) }
-                            .padding(vertical = 2.dp)
+                            .padding(vertical = 6.dp)
                             .testTag("open_app_drawer_pill")
                     ) {
                         Icon(
@@ -1199,8 +1229,10 @@ fun HomeScreen(
                 onUpdateDrawerQuery = onUpdateDrawerQuery,
                 onDrawerScrollingChanged = onDrawerScrollingChanged,
                 onSetDrawerOpen = onSetDrawerOpen,
+                onDrawerSettledOpaqueChange = { isDrawerSettledOpaque = it },
                 onSetT9SearchOpen = onSetT9SearchOpen,
                 onSetSettingsOpen = onSetSettingsOpen,
+                onSettingsSettledOpaqueChange = { isSettingsSettledOpaque = it },
                 onUpdateSettings = onUpdateSettings,
                 onToggleHideApp = onToggleHideApp,
                 onExportBackupJson = onExportBackupJson,
@@ -1439,10 +1471,8 @@ private fun DesktopPagerHost(
                 modalState.activeResizeWidgetId == null
         }
     }
-    // Progressive post-first-frame warm-up: Frame 1 composes ONLY Page 0 (~4x faster cold start!),
-    // then silently pre-warms Page 1 (+160ms) and remaining pages (+220ms) into cached GPU
-    // RenderNodes so page switching still runs at locked 60fps with zero drops.
-    val targetBeyondPages = (pageCount - 1).coerceIn(1, 3)
+    // Keep at most 1 adjacent page warm so widgets/pages off-screen don't bloat GPU/SF layers.
+    val targetBeyondPages = if (pageCount > 1) 1 else 0
     var warmBeyondPages by remember { mutableIntStateOf(0) }
     LaunchedEffect(targetBeyondPages) {
         if (warmBeyondPages >= targetBeyondPages) {

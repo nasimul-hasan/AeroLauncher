@@ -7,6 +7,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.DeadSystemException
 import android.os.SystemClock
 import android.os.TransactionTooLargeException
@@ -214,6 +215,7 @@ class WidgetController(
     }
 
     fun canReconfigure(appWidgetId: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
         val info = manager.getAppWidgetInfo(appWidgetId) ?: return false
         return info.configure != null &&
             (info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE) != 0
@@ -233,7 +235,8 @@ class WidgetController(
 
     private fun configureOrFinish() {
         val info = pendingInfo ?: return
-        val isOptional = (info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL) != 0
+        val isOptional = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL) != 0
         if (info.configure != null && !isOptional) {
             runCatching {
                 host.startAppWidgetConfigureActivityForResult(activity, pendingId, 0, REQ_CONFIGURE, null)
