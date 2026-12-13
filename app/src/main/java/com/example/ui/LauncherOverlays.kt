@@ -59,7 +59,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -89,6 +88,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
@@ -105,6 +107,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.AppEntry
@@ -708,9 +711,6 @@ private fun DrawerAppRowCanvas(
     val iconLoadTick = LocalIconLoadTick.current
     val coordsHolder = remember { DrawerRowCoordsHolder() }
     val ellipsisCache = remember(rowApps) { DrawerRowEllipsisCache() }
-    val bitmapCache = remember(rowApps, iconCacheVersion, iconProvider) {
-        Array<ImageBitmap?>(rowApps.size) { idx -> iconProvider(rowApps[idx].packageName) }
-    }
 
     val cornerFactor = when (iconShape) {
         IconShape.CIRCLE -> 0.50f
@@ -791,13 +791,7 @@ private fun DrawerAppRowCanvas(
             val centerX = colW * (i + 0.5f)
             val iconLeft = centerX - iconSize * 0.5f
 
-            var bmp = bitmapCache[i]
-            if (bmp == null) {
-                bmp = iconProvider(app.packageName)
-                if (bmp != null) {
-                    bitmapCache[i] = bmp
-                }
-            }
+            val bmp = iconProvider(app.packageName)
             if (bmp != null) {
                 drawImage(
                     image = bmp,
@@ -898,7 +892,6 @@ fun AppDrawerOverlay(
     badgeMode: NotificationBadgeMode = NotificationBadgeMode.DOT_ONLY,
     onQueryChange: (String) -> Unit,
     onDrawerScrollingChanged: (Boolean) -> Unit = {},
-    onSettledOpaqueChange: (Boolean) -> Unit = {},
     onOpenT9Search: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onLaunchApp: (String, Rect?) -> Unit,
@@ -906,8 +899,7 @@ fun AppDrawerOverlay(
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val onAccent = MaterialTheme.colorScheme.onPrimary
-    val opaqueSurface = MaterialTheme.colorScheme.surface
-    val translucentSurface = opaqueSurface.copy(alpha = 0.95f)
+    val drawerSurface = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
     val view = LocalView.current
     val density = LocalDensity.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -917,8 +909,8 @@ fun AppDrawerOverlay(
     var isClosing by remember { mutableStateOf(false) }
     var pullDownOffsetPx by remember { mutableFloatStateOf(0f) }
 
-    val pullDismissDistPx = remember(density) { with(density) { 36.dp.toPx() } }
-    val pullFlickMinDistPx = remember(density) { with(density) { 12.dp.toPx() } }
+    val pullDismissDistPx = remember(density) { with(density) { 44.dp.toPx() } }
+    val pullFlickMinDistPx = remember(density) { with(density) { 16.dp.toPx() } }
     val pullMaxOffsetPx = remember(density) { with(density) { 220.dp.toPx() } }
     val railExclusionPx = remember(density) { with(density) { 36.dp.toPx() } }
     val snapBackJobHolder = remember { object { var job: Job? = null } }
@@ -941,12 +933,14 @@ fun AppDrawerOverlay(
                 onDrawerScrollingChanged(scrolling)
             }
     }
+    DisposableEffect(Unit) {
+        onDispose { onDrawerScrollingChanged(false) }
+    }
 
-    val requestDismiss = remember(onDismiss, onSettledOpaqueChange) {
+    val requestDismiss = remember(onDismiss) {
         {
             if (!isClosing) {
                 snapBackJobHolder.job?.cancel()
-                onSettledOpaqueChange(false)
                 keyboardController?.hide()
                 isClosing = true
             }
@@ -1003,7 +997,6 @@ fun AppDrawerOverlay(
     val showFastScrub = alphabetIndex.size >= 4
     val latestShowFastScrub by rememberUpdatedState(showFastScrub)
     val latestHasList by rememberUpdatedState(gridReady && filtered.isNotEmpty())
-    val latestOnSettledOpaqueChange by rememberUpdatedState(onSettledOpaqueChange)
 
     val springProgressState = rememberFastOverlayProgress(
         targetValue = if (isClosing) 0f else 1f,
@@ -1016,32 +1009,66 @@ fun AppDrawerOverlay(
         }
     )
 
-    val isSettledOpaque by remember(springProgressState) {
-        derivedStateOf {
-            !isClosing && springProgressState.value >= 0.99f && pullDownOffsetPx <= 1f
-        }
-    }
-    LaunchedEffect(Unit) {
-        snapshotFlow { isSettledOpaque }
-            .distinctUntilChanged()
-            .collect { latestOnSettledOpaqueChange(it) }
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            onDrawerScrollingChanged(false)
-            latestOnSettledOpaqueChange(false)
+    // Interactive overscroll swipe-down-to-dismiss when user scrolls back to top of LazyColumn
+    // and continues pulling down in the same stroke.
+    val pullToDismissConnection = remember(listState, requestDismiss, snapPullBack) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                if (atTop && available.y > 0f && source == NestedScrollSource.UserInput && !isClosing) {
+                    snapBackJobHolder.job?.cancel()
+                    pullDownOffsetPx = (pullDownOffsetPx + available.y * 0.78f).coerceIn(0f, pullMaxOffsetPx)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (pullDownOffsetPx > 0f && available.y < 0f) {
+                    val newOffset = (pullDownOffsetPx + available.y).coerceAtLeast(0f)
+                    val used = pullDownOffsetPx - newOffset
+                    pullDownOffsetPx = newOffset
+                    return Offset(0f, -used)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (pullDownOffsetPx > 0f) {
+                    if (pullDownOffsetPx >= pullDismissDistPx ||
+                        (pullDownOffsetPx >= pullFlickMinDistPx && available.y >= 320f)
+                    ) {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        requestDismiss()
+                        return available
+                    }
+                    snapPullBack()
+                }
+                return Velocity.Zero
+            }
         }
     }
 
-    // Stationary outer Box keeps pointer coordinates fixed in screen space while the inner Column
-    // translates & scales, completely eliminating the pull-down coordinate feedback loop.
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { coords ->
                 if (coords.isAttached) {
                     drawerRootTopHolder.topY = coords.boundsInRoot().top
                 }
+            }
+            .graphicsLayer {
+                val p = springProgressState.value.coerceIn(0f, 1f)
+                val pullFactor = (1f - pullDownOffsetPx / 620f).coerceIn(0.68f, 1f)
+                alpha = p * pullFactor
+                translationY = (1f - p) * 140f + pullDownOffsetPx
+                val s = (0.93f + 0.07f * p) * (0.96f + 0.04f * pullFactor)
+                scaleX = s
+                scaleY = s
             }
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -1058,7 +1085,10 @@ fun AppDrawerOverlay(
                     val startRootY = drawerRootTopHolder.topY + down.position.y
                     val startedAboveList = !latestHasList || startRootY < listTopInRootHolder.topY
                     val startedAtListTop = listState.firstVisibleItemIndex == 0 &&
-                        listState.firstVisibleItemScrollOffset <= 4
+                        listState.firstVisibleItemScrollOffset == 0
+                    if (!startedAboveList && !startedAtListTop) {
+                        return@awaitEachGesture
+                    }
 
                     val startPos = down.position
                     val downTimeMs = down.uptimeMillis
@@ -1066,7 +1096,6 @@ fun AppDrawerOverlay(
                     val longPressMs = viewConfiguration.longPressTimeoutMillis
                     var isPulling = false
                     var lastY = startPos.y
-                    var reachedTopLatchY = if (startedAboveList || startedAtListTop) startPos.y else Float.NaN
                     val velocityTracker = VelocityTracker()
                     velocityTracker.addPosition(down.uptimeMillis, down.position)
 
@@ -1078,19 +1107,15 @@ fun AppDrawerOverlay(
                         if (!isPulling) {
                             val dx = change.position.x - startPos.x
                             val dy = change.position.y - startPos.y
-                            val stepDy = change.position.y - lastY
-                            lastY = change.position.y
-                            velocityTracker.addPosition(change.uptimeMillis, change.position)
-
                             if (!change.pressed) {
                                 val elapsedMs = (change.uptimeMillis - downTimeMs).coerceAtLeast(1L)
-                                val fastDownFlick = dy >= pullFlickMinDistPx &&
-                                    dy > abs(dx) * 1.1f &&
-                                    elapsedMs <= 280L
+                                val fastDownFlick = dy >= pullFlickMinDistPx * 1.4f &&
+                                    dy > abs(dx) * 1.25f &&
+                                    elapsedMs <= 240L
                                 if (fastDownFlick) {
-                                    val atTopNow = startedAboveList ||
-                                        (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 4)
-                                    if (atTopNow) {
+                                    val stillPullable = startedAboveList ||
+                                        (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0)
+                                    if (stillPullable) {
                                         change.consume()
                                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                         requestDismiss()
@@ -1100,44 +1125,23 @@ fun AppDrawerOverlay(
                             }
                             if (event.changes.count { it.pressed } > 1) break
                             // Never steal a deliberate long-press on an app icon
-                            if (change.uptimeMillis - downTimeMs >= longPressMs && abs(dy) < slop) break
+                            if (change.uptimeMillis - downTimeMs >= longPressMs) break
 
-                            if (startedAboveList || startedAtListTop) {
-                                if (dy < -slop * 1.2f) break
-                                if (abs(dx) > slop * 2.0f && abs(dx) > abs(dy) * 1.4f) break
+                            if (dy < -slop) break
+                            if (abs(dx) > slop * 1.4f && abs(dx) > abs(dy) * 1.25f) break
 
-                                if (dy > slop * 0.85f && dy > abs(dx) * 1.05f) {
-                                    val stillPullable = startedAboveList ||
-                                        (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 4)
-                                    if (!stillPullable) {
-                                        reachedTopLatchY = Float.NaN
-                                    } else {
-                                        isPulling = true
-                                        snapBackJobHolder.job?.cancel()
-                                        latestOnSettledOpaqueChange(false)
-                                        pullDownOffsetPx = (dy - slop * 0.5f).coerceIn(0f, pullMaxOffsetPx)
-                                        change.consume()
-                                    }
-                                }
-                            } else {
-                                // Started mid-list: if user scrolls back to top and keeps pulling down,
-                                // smoothly latch into pull-down dismiss in the same stroke.
-                                val atTopNow = listState.firstVisibleItemIndex == 0 &&
-                                    listState.firstVisibleItemScrollOffset <= 2
-                                if (atTopNow && stepDy > 0f) {
-                                    if (reachedTopLatchY.isNaN()) {
-                                        reachedTopLatchY = change.position.y
-                                    } else if (change.position.y - reachedTopLatchY > slop * 0.6f) {
-                                        isPulling = true
-                                        snapBackJobHolder.job?.cancel()
-                                        latestOnSettledOpaqueChange(false)
-                                        pullDownOffsetPx = (change.position.y - reachedTopLatchY)
-                                            .coerceIn(0f, pullMaxOffsetPx)
-                                        change.consume()
-                                    }
-                                } else if (!atTopNow) {
-                                    reachedTopLatchY = Float.NaN
-                                }
+                            if (dy > slop && dy > abs(dx) * 1.15f) {
+                                // Re-verify list is still at top before locking pull-down in list area
+                                val stillPullable = startedAboveList ||
+                                    (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0)
+                                if (!stillPullable) break
+
+                                isPulling = true
+                                snapBackJobHolder.job?.cancel()
+                                lastY = change.position.y
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                pullDownOffsetPx = (dy - slop).coerceIn(0f, pullMaxOffsetPx)
+                                change.consume()
                             }
                         } else {
                             velocityTracker.addPosition(change.uptimeMillis, change.position)
@@ -1148,7 +1152,7 @@ fun AppDrawerOverlay(
                             if (!change.pressed) {
                                 val vy = velocityTracker.calculateVelocity().y
                                 val shouldDismiss = pullDownOffsetPx >= pullDismissDistPx ||
-                                    (pullDownOffsetPx >= pullFlickMinDistPx && vy >= 220f)
+                                    (pullDownOffsetPx >= pullFlickMinDistPx && vy >= 320f)
                                 if (shouldDismiss) {
                                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                     requestDismiss()
@@ -1165,156 +1169,142 @@ fun AppDrawerOverlay(
                     }
                 }
             }
+            .background(drawerSurface)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .testTag("app_drawer_overlay")
     ) {
-        Column(
+        // Subtle drag handle pill at top (tap or swipe down anywhere on drawer to close)
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val p = springProgressState.value.coerceIn(0f, 1f)
-                    val pullFactor = (1f - pullDownOffsetPx / 620f).coerceIn(0.68f, 1f)
-                    alpha = p * pullFactor
-                    translationY = (1f - p) * 140f + pullDownOffsetPx
-                    val s = (0.93f + 0.07f * p) * (0.96f + 0.04f * pullFactor)
-                    scaleX = s
-                    scaleY = s
-                }
-                .drawBehind {
-                    drawRect(if (isSettledOpaque) opaqueSurface else translucentSurface)
-                }
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-                .testTag("app_drawer_overlay")
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = requestDismiss
+                )
+                .padding(top = 2.dp, bottom = 10.dp)
         ) {
-            // Subtle drag handle pill at top (tap or swipe down anywhere on drawer to close)
+            Box(
+                modifier = Modifier
+                    .width(38.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(TextSecondary.copy(alpha = 0.45f))
+            )
+        }
+
+        AppDrawerSearchBar(
+            query = query,
+            onQueryChange = onQueryChange,
+            onGoTopMatch = {
+                filtered.firstOrNull()?.let { top ->
+                    keyboardController?.hide()
+                    onLaunchApp(top.packageName, null)
+                }
+            },
+            onOpenT9Search = onOpenT9Search?.let { openT9 ->
+                {
+                    onDismiss()
+                    openT9()
+                }
+            },
+            onDismiss = requestDismiss
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (query.isBlank() && frequentApps.isNotEmpty()) {
+            AppDrawerFrequentStrip(
+                frequentApps = frequentApps,
+                iconProvider = iconProvider,
+                iconCacheVersion = iconCacheVersion,
+                iconShape = iconShape,
+                notificationCounts = notificationCounts,
+                badgeMode = badgeMode,
+                metrics = canvasMetrics,
+                hostView = view,
+                onLaunchApp = onLaunchApp,
+                onLongPressApp = onLongPressApp
+            )
+        }
+
+        if (!gridReady) {
+            Spacer(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
+        } else if (filtered.isEmpty()) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = requestDismiss
-                    )
-                    .padding(top = 2.dp, bottom = 10.dp)
+                modifier = Modifier.fillMaxSize()
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(38.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(TextSecondary.copy(alpha = 0.45f))
+                Text(
+                    text = "No matching apps found",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = TextSecondary
                 )
             }
-
-            AppDrawerSearchBar(
-                query = query,
-                onQueryChange = onQueryChange,
-                onGoTopMatch = {
-                    filtered.firstOrNull()?.let { top ->
-                        keyboardController?.hide()
-                        onLaunchApp(top.packageName, null)
+        } else {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords ->
+                        if (coords.isAttached) {
+                            listTopInRootHolder.topY = coords.boundsInRoot().top
+                        }
                     }
-                },
-                onOpenT9Search = onOpenT9Search?.let { openT9 ->
-                    {
-                        onDismiss()
-                        openT9()
+            ) {
+                CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(
+                            end = if (showFastScrub) 22.dp else 0.dp,
+                            bottom = 24.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(pullToDismissConnection)
+                    ) {
+                        items(
+                            items = appRows,
+                            key = { row -> row.first().packageName },
+                            contentType = { "drawer_row" }
+                        ) { rowApps ->
+                            DrawerAppRowCanvas(
+                                rowApps = rowApps,
+                                iconProvider = iconProvider,
+                                iconCacheVersion = iconCacheVersion,
+                                iconShape = iconShape,
+                                notificationCounts = notificationCounts,
+                                badgeMode = badgeMode,
+                                metrics = canvasMetrics,
+                                hostView = view,
+                                onLaunchApp = onLaunchApp,
+                                onLongPressApp = onLongPressApp
+                            )
+                        }
                     }
-                },
-                onDismiss = requestDismiss
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (query.isBlank() && frequentApps.isNotEmpty()) {
-                AppDrawerFrequentStrip(
-                    frequentApps = frequentApps,
-                    iconProvider = iconProvider,
-                    iconCacheVersion = iconCacheVersion,
-                    iconShape = iconShape,
-                    notificationCounts = notificationCounts,
-                    badgeMode = badgeMode,
-                    metrics = canvasMetrics,
-                    hostView = view,
-                    onLaunchApp = onLaunchApp,
-                    onLongPressApp = onLongPressApp
-                )
-            }
-
-            if (!gridReady) {
-                Spacer(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                )
-            } else if (filtered.isEmpty()) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Text(
-                        text = "No matching apps found",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = TextSecondary
-                    )
                 }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .onGloballyPositioned { coords ->
-                            if (coords.isAttached) {
-                                listTopInRootHolder.topY = coords.boundsInRoot().top
-                            }
-                        }
-                ) {
-                    CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
-                        LazyColumn(
-                            state = listState,
-                            contentPadding = PaddingValues(
-                                end = if (showFastScrub) 22.dp else 0.dp,
-                                bottom = 24.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            items(
-                                items = appRows,
-                                key = { row -> row.first().packageName },
-                                contentType = { "drawer_row" }
-                            ) { rowApps ->
-                                DrawerAppRowCanvas(
-                                    rowApps = rowApps,
-                                    iconProvider = iconProvider,
-                                    iconCacheVersion = iconCacheVersion,
-                                    iconShape = iconShape,
-                                    notificationCounts = notificationCounts,
-                                    badgeMode = badgeMode,
-                                    metrics = canvasMetrics,
-                                    hostView = view,
-                                    onLaunchApp = onLaunchApp,
-                                    onLongPressApp = onLongPressApp
-                                )
-                            }
-                        }
-                    }
 
-                    if (showFastScrub) {
-                        AppDrawerAlphabetRail(
-                            alphabetIndex = alphabetIndex,
-                            activeScrubLetter = activeScrubLetter,
-                            onActiveScrubLetterChange = { activeScrubLetter = it },
-                            onJumpToIndex = { targetRowIdx ->
-                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                coroutineScope.launch { listState.scrollToItem(targetRowIdx) }
-                            },
-                            accent = accent,
-                            onAccent = onAccent,
-                            modifier = Modifier.align(Alignment.CenterEnd)
-                        )
-                    }
+                if (showFastScrub) {
+                    AppDrawerAlphabetRail(
+                        alphabetIndex = alphabetIndex,
+                        activeScrubLetter = activeScrubLetter,
+                        onActiveScrubLetterChange = { activeScrubLetter = it },
+                        onJumpToIndex = { targetRowIdx ->
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            coroutineScope.launch { listState.scrollToItem(targetRowIdx) }
+                        },
+                        accent = accent,
+                        onAccent = onAccent,
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    )
                 }
             }
         }

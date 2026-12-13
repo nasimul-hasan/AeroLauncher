@@ -2,7 +2,6 @@ package com.example.ui
 
 import android.appwidget.AppWidgetProviderInfo
 import android.graphics.drawable.Drawable
-import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
 import androidx.compose.animation.AnimatedVisibility
@@ -183,12 +182,7 @@ fun WidgetView(
                 val sizeKey = w to h
                 if (v.lastReportedSize != sizeKey) {
                     v.lastReportedSize = sizeKey
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        v.updateAppWidgetSize(Bundle(), listOf(SizeF(w, h)))
-                    } else {
-                        @Suppress("DEPRECATION")
-                        v.updateAppWidgetSize(Bundle(), w.toInt(), h.toInt(), w.toInt(), h.toInt())
-                    }
+                    v.updateAppWidgetSize(Bundle(), listOf(SizeF(w, h)))
                 }
             },
         )
@@ -715,8 +709,8 @@ fun WidgetPickerSheet(
                                             }.getOrNull()
                                         }
                                     }
-                                    val spanX = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && info.targetCellWidth > 0) info.targetCellWidth else ((info.minWidth / ctx.resources.displayMetrics.density + 30) / 70).toInt().coerceIn(1, GRID_COLUMNS)
-                                    val spanY = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && info.targetCellHeight > 0) info.targetCellHeight else ((info.minHeight / ctx.resources.displayMetrics.density + 30) / 70).toInt().coerceIn(1, GRID_ROWS)
+                                    val spanX = if (info.targetCellWidth > 0) info.targetCellWidth else ((info.minWidth / ctx.resources.displayMetrics.density + 30) / 70).toInt().coerceIn(1, GRID_COLUMNS)
+                                    val spanY = if (info.targetCellHeight > 0) info.targetCellHeight else ((info.minHeight / ctx.resources.displayMetrics.density + 30) / 70).toInt().coerceIn(1, GRID_ROWS)
                                     HorizontalDivider(color = PopupBorder)
                                     Column(
                                         modifier = Modifier
